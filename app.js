@@ -5899,8 +5899,8 @@
 
   // ---------- Maps ----------
 
-  var MAP_COLS = 12;
-  var MAP_ROWS = 8;
+  var MAP_COLS = 48;
+  var MAP_ROWS = 32;
   var mapsList = [];
   var currentMapId = null;
   var mapCells = {};

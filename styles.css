@@ -1735,6 +1735,23 @@ button.danger:hover {
   border-radius: 12px;
 }
 
+/* World map full screen: the whole map view pins to the screen, so
+   the zoom row and the Full screen button stay usable while it is
+   open. The button is a toggle: Full screen to enter, Exit full
+   screen to leave. */
+#map-view.map-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: #211910;
+  overflow: auto;
+  padding: 0.75rem;
+  box-sizing: border-box;
+}
+#map-view.map-fullscreen .map-viewport {
+  max-height: calc(100dvh - 11rem);
+}
+
 .map-zoom {
   align-items: center;
   gap: 0.5rem;
@@ -1784,8 +1801,11 @@ button.danger:hover {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  grid-template-rows: repeat(8, 1fr);
+  /* Must match MAP_COLS / MAP_ROWS in app.js (48x32 since the 4x
+     rescale). Was 12x8, which laid the 1536 cells out 12 per row and
+     covered the map in fog. */
+  grid-template-columns: repeat(48, 1fr);
+  grid-template-rows: repeat(32, 1fr);
 }
 
 .map-cell {

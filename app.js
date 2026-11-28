@@ -6353,18 +6353,50 @@
     svg.innerHTML = shapes;
   }
 
-  function applyMapZoom() {
+  // Where the party is, as a fraction of the map (0-1). Used to
+  // centre the view when zooming. Falls back to the first marker,
+  // then the middle of the map.
+  function partyMapPoint() {
+    var mk = null;
+    if (partyLocations && partyLocations.length) {
+      var loc = partyLocations[0];
+      mk = mapMarkers.find(function (m) { return m.id === loc.marker_id; });
+    }
+    if (!mk && mapMarkers && mapMarkers.length) mk = mapMarkers[0];
+    if (mk) return { fx: (mk.x + 0.5) / MAP_COLS, fy: (mk.y + 0.5) / MAP_ROWS };
+    return { fx: 0.5, fy: 0.5 };
+  }
+
+  function centerMapOnParty() {
+    var viewport = $("map-viewport");
+    if (!viewport || mapZoom <= 1) return;
+    var pt = partyMapPoint();
+    var contentW = viewport.clientWidth * mapZoom;
+    var contentH = contentW * 2 / 3;
+    viewport.scrollLeft = Math.max(0, pt.fx * contentW - viewport.clientWidth / 2);
+    viewport.scrollTop = Math.max(0, pt.fy * contentH - viewport.clientHeight / 2);
+  }
+
+  function applyMapZoom(centerOnParty) {
     var wrap = $("map-wrap");
     if (!wrap) return;
-    wrap.style.transform = "scale(" + mapZoom + ")";
-    wrap.style.transformOrigin = "top left";
+    // Zoom by resizing the wrap, not transform: scale(). A transform
+    // scales the 1px grid borders too, so at 1.5x/2x they land on
+    // fractional pixels and the grid goes uneven, and the markers
+    // balloon with it. Resizing keeps borders at 1px and markers at
+    // their fixed size, and the grid stays even at every zoom.
+    wrap.style.transform = "";
+    wrap.style.width = (mapZoom * 100) + "%";
     var label = $("map-zoom-level");
     if (label) label.textContent = mapZoom.toFixed(1) + "x";
+    if (centerOnParty) centerMapOnParty();
   }
 
   function setMapZoom(z, smooth) {
     mapZoom = Math.min(3, Math.max(1, smooth ? z : Math.round(z * 2) / 2));
-    applyMapZoom();
+    // Pinch zoom (smooth) centres on the pinch point itself, in
+    // initMapGestures below. Button and wheel zoom centre on the party.
+    applyMapZoom(!smooth);
   }
 
   async function addMap(e) {
@@ -6926,6 +6958,9 @@
       if (!view) return;
       var on = view.classList.toggle("map-fullscreen");
       $("map-fullscreen-btn").textContent = on ? "Exit full screen" : "Full screen";
+      // The viewport changes size in full screen, so re-centre on the
+      // party once the new layout has settled.
+      if (on && mapZoom > 1) setTimeout(centerMapOnParty, 0);
     });
     $("map-viewport").addEventListener("wheel", function (e) {
       if (!e.ctrlKey) return;

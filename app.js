@@ -6921,6 +6921,12 @@
     $("map-zoom-in").addEventListener("click", function () { setMapZoom(mapZoom + 0.5); });
     $("map-zoom-out").addEventListener("click", function () { setMapZoom(mapZoom - 0.5); });
     $("map-zoom-reset").addEventListener("click", function () { setMapZoom(1); });
+    $("map-fullscreen-btn").addEventListener("click", function () {
+      var view = $("map-view");
+      if (!view) return;
+      var on = view.classList.toggle("map-fullscreen");
+      $("map-fullscreen-btn").textContent = on ? "Exit full screen" : "Full screen";
+    });
     $("map-viewport").addEventListener("wheel", function (e) {
       if (!e.ctrlKey) return;
       e.preventDefault();

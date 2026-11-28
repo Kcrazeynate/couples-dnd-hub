@@ -1838,16 +1838,16 @@ button.danger:hover {
 }
 
 .map-marker .pin {
-  width: 9px;
-  height: 9px;
+  width: 6px;
+  height: 6px;
   background: #d9a441;
-  border: 2px solid #211910;
+  border: 1.5px solid #211910;
   border-radius: 50%;
 }
 
 .map-marker .map-icon {
-  width: 18px;
-  height: 18px;
+  width: 13px;
+  height: 13px;
   background: rgba(33, 25, 16, 0.88);
   border: 1.5px solid #d9a441;
   border-radius: 50%;
@@ -1858,8 +1858,8 @@ button.danger:hover {
 }
 
 .map-marker .map-icon svg {
-  width: 12px;
-  height: 12px;
+  width: 9px;
+  height: 9px;
   fill: currentColor;
 }
 
@@ -2025,14 +2025,14 @@ header {
   touch-action: none;
 }
 .map-marker.party-here .pin {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
   box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.55), 0 0 10px 4px rgba(217, 164, 65, 0.5);
 }
 
 .map-marker.party-here .map-icon {
-  width: 21px;
-  height: 21px;
+  width: 15px;
+  height: 15px;
   box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.55), 0 0 10px 4px rgba(217, 164, 65, 0.5);
   animation: party-ring 1.6s ease-in-out infinite;
 }
@@ -2043,15 +2043,15 @@ header {
 }
 
 .map-marker.highlight .pin {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
   box-shadow: 0 0 0 4px rgba(217, 164, 65, 0.35), 0 0 14px 5px rgba(217, 164, 65, 0.65);
   animation: pin-pulse 1s ease-in-out infinite;
 }
 
 .map-marker.highlight .map-icon {
-  width: 21px;
-  height: 21px;
+  width: 15px;
+  height: 15px;
   box-shadow: 0 0 0 4px rgba(217, 164, 65, 0.35), 0 0 14px 5px rgba(217, 164, 65, 0.65);
   animation: pin-pulse 1s ease-in-out infinite;
 }
@@ -2390,8 +2390,8 @@ header {
 }
 
 .party-token {
-  width: 14px;
-  height: 14px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--party-color, #d9a441);
   border: 2px solid #211910;

@@ -7213,6 +7213,11 @@
       var view = $("map-view");
       if (!view) return;
       view.classList.toggle("map-fullscreen", on);
+      // The floating buttons live outside #map-view, so the
+      // full-screen rules on the map view never reached them. The
+      // body class lets CSS hide them (and the music panel and nav
+      // menu) while the map is full screen.
+      document.body.classList.toggle("map-fullscreen-on", on);
       $("map-fullscreen-btn").setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
       var fsControls = $("map-fs-controls");
       if (fsControls) fsControls.classList.toggle("hidden", !on);

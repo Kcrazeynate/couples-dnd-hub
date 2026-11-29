@@ -3682,11 +3682,15 @@ body.light .ai-sub-toggle .nav-menu-sub-chevron {
   border-color: #67946a;
 }
 
-/* Theme row in the More submenu: a label plus three small option
-   buttons. Dark defaults here; the body.light rules below are the
-   light version. */
+/* Theme row in the More submenu: the label on its own line, with
+   the three small option buttons in a row under it. The menu is
+   narrow, so label plus buttons in one row overflowed and cut off
+   the Dark button; the label now takes the full first line and the
+   buttons share the second line evenly. Dark defaults here; the
+   body.light rules below are the light version. */
 .theme-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   padding: 0.8rem 0.9rem;
@@ -3694,13 +3698,13 @@ body.light .ai-sub-toggle .nav-menu-sub-chevron {
 }
 
 .theme-label {
-  flex: 1;
+  flex: 1 1 100%;
   color: #f2e9d5;
   font-size: 1rem;
 }
 
 .theme-option {
-  flex: 0 0 auto;
+  flex: 1 1 0;
   margin-top: 0;
   padding: 0.35rem 0.6rem;
   font-size: 0.9rem;

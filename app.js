@@ -1600,8 +1600,18 @@
     battle: loadCombatants,
     maps: loadMaps,
     music: renderMusicTab,
-    campaigns: loadCampaigns
+    campaigns: loadCampaigns,
+    settings: loadSettings
   };
+
+  // Settings has no list to load, but the Background test card is
+  // DM/owner only, so its visibility is set when the page opens,
+  // and the Account line shows who is signed in.
+  function loadSettings() {
+    loadBackgroundTestSection();
+    var account = $("settings-account");
+    if (account) account.textContent = currentUser ? ("Signed in as " + currentUser.email) : "";
+  }
 
   function switchTab(name, push) {
     document.querySelectorAll(".tab-btn").forEach(function (b) {
@@ -7193,7 +7203,7 @@
 
     // ---------- theme: Auto / Light / Dark ----------
     // The functions live near applyBackground (top level); this is
-    // the wiring. The Theme row is in the More submenu, available
+    // the wiring. The Theme row is on the Settings page, available
     // to every player, not DM-only. Follow the device while the
     // preference is auto: a system theme change (iOS day/night
     // switch, PC theme change) re-applies.
@@ -7237,10 +7247,10 @@
     document.querySelectorAll("[data-mode-option]").forEach(function (btn) {
       btn.addEventListener("click", function () { setHubMode(btn.dataset.modeOption); });
     });
-    // Players do not get the DM mode button at all.
+    // Players do not get the DM mode button at all. There is one in the
+    // menu and one on the Settings page, so hide every match.
     if (!isDm()) {
-      var dmOpt = document.querySelector('[data-mode-option="dm"]');
-      if (dmOpt) dmOpt.classList.add("hidden");
+      document.querySelectorAll('[data-mode-option="dm"]').forEach(function (b) { b.classList.add("hidden"); });
     }
     // Restore the saved mode (default View). A saved DM mode only comes
     // back for a DM.
@@ -7365,6 +7375,8 @@
     });
     var signoutBtn = $("signout-btn");
     if (signoutBtn) signoutBtn.addEventListener("click", signOut);
+    var settingsSignoutBtn = $("settings-signout-btn");
+    if (settingsSignoutBtn) settingsSignoutBtn.addEventListener("click", signOut);
     // Preview as visitor: one floating toggle, DM-only. It is hidden
     // for players and when signed out, like the DM mode button.
     // Tapping it shows the store window as a visitor sees it; tapping

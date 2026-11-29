@@ -1319,7 +1319,7 @@
       if (note) note.textContent = "Back to live.";
     } else {
       bgTestOverride = state;
-      var label = state === "idle" ? "No mission" : (state === "mission" ? "On a mission" : (state === "combat" ? "Battle" : "Rest"));
+      var label = state === "opening" ? "Opening" : (state === "travel" ? "Travel" : (state === "combat" ? "Battle" : "Rest"));
       if (note) note.textContent = "Showing " + label + " (test only).";
     }
     applyBackground();
@@ -2478,76 +2478,65 @@
   var mapViewOverride = null;
   var mapView = "world";
 
-  // Page background, by what the party is doing. Three sets, each a
-  // left/right pair in assets/:
-  //   idle    - no Active quest yet (armies facing off, before the mission)
-  //   mission - an Active quest, no battle (the original battle art)
-  //   combat  - a battle is active (knights fighting orcs)
-  // "Between missions" already has a meaning in this app: no Active
-  // quests (see offerCharacterMove). The background follows the same
-  // signals the music already follows, and loadQuests / loadCombatants
-  // re-run on Realtime changes, so every phone swaps in place with
-  // no reload. All six images are preloaded on startup so the swap
-  // does not flash.
-  // Background sets, by what the party is doing. Precedence in
-  // applyBackground: a real battle, then the music mood the DM
-  // picked (Combat -> combat, Travel -> mission, Rest / Camp ->
-  // rest), then an Active quest -> mission, then idle. The mood
-  // wins over the quest so the DM's pick is what shows: picking
-  // Combat music shows the fight art even on a mission, and
-  // picking Rest / Camp at a campsite shows the camps. The camps
-  // art is the leather-tooled version (generated-image__11),
-  // colour-corrected to the original's mean/std like the other
-  // two sets.
-  var BG_SETS = {
-    idle: { left: "assets/bg-idle-left.png", right: "assets/bg-idle-right.png" },
-    mission: { left: "assets/bg-battle-left.png", right: "assets/bg-battle-right.png" },
-    combat: { left: "assets/bg-combat-left.png", right: "assets/bg-combat-right.png" },
-    rest: { left: "assets/bg-rest-left.png", right: "assets/bg-rest-right.png" }
+  // Page background, by music mood. One set per mood, each a
+  // left/right pair in assets/, in both themes: the Dark sets are
+  // Nathan's scenes rendered as tooled leather in dark brown, the
+  // Light sets are the same scenes as white line art. Moods, by
+  // music mood id:
+  //   opening - the village at dawn, before the story starts
+  //   travel  - the party on the road, goblins lurking
+  //   combat  - the battle (also shown while a battle is active)
+  //   dungeon - the stone corridor below
+  //   town    - Town / Tavern, the inn
+  //   rest    - Camp, the party around the fire
+  // The background follows the music mood the DM picks, and
+  // loadQuests / loadCombatants re-run on Realtime changes, so
+  // every phone swaps in place with no reload. A real battle
+  // forces the combat image whatever the mood is. The mood wins
+  // over the quest: picking Combat music shows the fight art even
+  // on a mission, and picking Rest / Camp at a campsite shows the
+  // camps. Only the current theme's halves are preloaded on
+  // startup; the other theme loads when the theme switches.
+  var BG_SETS_DARK = {
+    opening: { left: "assets/bg-opening-dark-left.png", right: "assets/bg-opening-dark-right.png" },
+    travel: { left: "assets/bg-travel-dark-left.png", right: "assets/bg-travel-dark-right.png" },
+    combat: { left: "assets/bg-combat-dark-left.png", right: "assets/bg-combat-dark-right.png" },
+    dungeon: { left: "assets/bg-dungeon-dark-left.png", right: "assets/bg-dungeon-dark-right.png" },
+    town: { left: "assets/bg-town-dark-left.png", right: "assets/bg-town-dark-right.png" },
+    rest: { left: "assets/bg-rest-dark-left.png", right: "assets/bg-rest-dark-right.png" }
   };
-  // Light theme background sets: Nathan's white line-art images, one
-  // per state, same shape as BG_SETS. Only mission (travel) exists
-  // so far (the village at dawn, bg-travel-light-*); the rest are
-  // null until he hands them over, and applyBackground falls back
-  // to plain parchment for those states. Do not invent images here.
   var BG_SETS_LIGHT = {
-    idle: null,
-    mission: { left: "assets/bg-travel-light-left.png", right: "assets/bg-travel-light-right.png" },
-    combat: null,
-    rest: null
+    opening: { left: "assets/bg-opening-light-left.png", right: "assets/bg-opening-light-right.png" },
+    travel: { left: "assets/bg-travel-light-left.png", right: "assets/bg-travel-light-right.png" },
+    combat: { left: "assets/bg-combat-light-left.png", right: "assets/bg-combat-light-right.png" },
+    dungeon: { left: "assets/bg-dungeon-light-left.png", right: "assets/bg-dungeon-light-right.png" },
+    town: { left: "assets/bg-town-light-left.png", right: "assets/bg-town-light-right.png" },
+    rest: { left: "assets/bg-rest-light-left.png", right: "assets/bg-rest-light-right.png" }
   };
   var hasActiveQuest = false;
-  var currentBgState = null;
+  var currentBgMood = null;
   var currentBgTheme = null;
   var bgFadeTimer = null;
 
   function applyBackground() {
-    var state = bgTestOverride || (battleActive ? "combat" : (musicMood === "combat" ? "combat" : (musicMood === "travel" ? "mission" : (musicMood === "rest" ? "rest" : (hasActiveQuest ? "mission" : "idle")))));
+    // A real battle forces combat; otherwise the current music
+    // mood's image in the current theme. Every mood has an image
+    // in both themes; the opening image is the safe fallback if a
+    // mood is ever unmapped.
+    var mood = bgTestOverride || (battleActive ? "combat" : musicMood);
     var theme = resolveTheme();
-    if (state === currentBgState && theme === currentBgTheme) return;
-    var first = currentBgState === null;
-    currentBgState = state;
+    if (mood === currentBgMood && theme === currentBgTheme) return;
+    var first = currentBgMood === null;
+    currentBgMood = mood;
     currentBgTheme = theme;
-    var set = theme === "light" ? BG_SETS_LIGHT[state] : BG_SETS[state];
+    var table = theme === "light" ? BG_SETS_LIGHT : BG_SETS_DARK;
+    var set = table[mood] || table.opening;
     var left = $("bg-art-left");
     var right = $("bg-art-right");
     var leftB = $("bg-art-left-b");
     var rightB = $("bg-art-right-b");
     if (!left || !right || !leftB || !rightB) return;
     if (bgFadeTimer) clearTimeout(bgFadeTimer);
-    if (!set) {
-      // Light mode with no art for this state yet: plain parchment.
-      // Clear both layers at once, no morph; the parchment body
-      // shows through (the light CSS makes the layers transparent
-      // and hides the dark #bg-fade strip).
-      left.style.backgroundImage = "none";
-      right.style.backgroundImage = "none";
-      leftB.style.backgroundImage = "none";
-      rightB.style.backgroundImage = "none";
-      leftB.style.opacity = "0";
-      rightB.style.opacity = "0";
-      return;
-    }
     if (first) {
       // First load: set the base layer directly, no morph.
       left.style.backgroundImage = 'url("' + set.left + '")';
@@ -2580,23 +2569,26 @@
     }, 3600);
   }
 
-  function preloadBackgrounds() {
-    Object.keys(BG_SETS).forEach(function (key) {
-      ["left", "right"].forEach(function (side) {
-        var img = new Image();
-        img.src = BG_SETS[key][side];
-      });
-    });
-    // Light sets: only the ones that exist (null until Nathan hands
-    // the image over), same as the dark preload above.
-    Object.keys(BG_SETS_LIGHT).forEach(function (key) {
-      var set = BG_SETS_LIGHT[key];
+  // Preload one theme's halves, once per theme. Startup preloads
+  // only the current theme (12 images); the other theme loads when
+  // the theme switches, so the page never preloads all 24 at once.
+  var bgPreloadedTheme = {};
+  function preloadBackgroundTheme(themeName) {
+    if (bgPreloadedTheme[themeName]) return;
+    bgPreloadedTheme[themeName] = true;
+    var table = themeName === "light" ? BG_SETS_LIGHT : BG_SETS_DARK;
+    Object.keys(table).forEach(function (key) {
+      var set = table[key];
       if (!set) return;
       ["left", "right"].forEach(function (side) {
         var img = new Image();
         img.src = set[side];
       });
     });
+  }
+
+  function preloadBackgrounds() {
+    preloadBackgroundTheme(resolveTheme());
   }
 
   // ---------- theme: Auto / Light / Dark ----------
@@ -2643,6 +2635,9 @@
     var logo = document.querySelector(".app-logo-mark");
     if (logo) logo.src = theme === "light" ? "assets/logo-mark-ink.png?v=2" : "assets/logo-mark.png?v=2";
     updateThemeButtons();
+    // Load this theme's art before the background swaps, so the
+    // morph has the images ready instead of flashing them in.
+    preloadBackgroundTheme(theme);
     applyBackground();
   }
 
@@ -4420,8 +4415,9 @@
       list.innerHTML = '<p class="error">Could not load quests.</p>';
       return;
     }
-    // A mission is started when any quest is Active. That is also
-    // what picks the page background (see applyBackground).
+    // A mission is started when any quest is Active. That is what
+    // gates moving a character out (see offerCharacterMove); the
+    // page background follows the music mood instead.
     hasActiveQuest = (res.data || []).some(function (q) { return q.status === "Active"; });
     applyBackground();
     if (!res.data.length) {

@@ -3459,8 +3459,14 @@ body.light #bg-art-right-b {
   background-color: transparent;
 }
 
+/* Light mode gets its own fade strip in parchment, mirroring the
+   dark one: without it there is no backing color behind the
+   boards, the two art halves meet at the centre seam and read as
+   one full-bleed picture, and the headings sit straight on the
+   busy line art. The strip covers the middle behind the boards
+   so the text reads, and only the side art shows. */
 body.light #bg-fade {
-  display: none;
+  background: linear-gradient(to right, transparent, #f3ead3 12%, #f3ead3 88%, transparent);
 }
 
 /* Sign-in gate follows the theme too. */

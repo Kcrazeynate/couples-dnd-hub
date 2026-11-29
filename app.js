@@ -1319,7 +1319,8 @@
       if (note) note.textContent = "Back to live.";
     } else {
       bgTestOverride = state;
-      var label = state === "opening" ? "Opening" : (state === "travel" ? "Travel" : (state === "combat" ? "Battle" : "Rest"));
+      var labels = { opening: "Opening", travel: "Travel", combat: "Battle", rest: "Rest", dungeon: "Dungeon" };
+      var label = labels[state] || state;
       if (note) note.textContent = "Showing " + label + " (test only).";
     }
     applyBackground();

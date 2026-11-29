@@ -2528,7 +2528,7 @@
       right.style.backgroundImage = 'url("' + set.right + '")';
       leftB.style.opacity = "0";
       rightB.style.opacity = "0";
-    }, 900);
+    }, 1700);
   }
 
   function preloadBackgrounds() {

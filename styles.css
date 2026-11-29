@@ -254,19 +254,18 @@ p {
   box-sizing: border-box;
 }
 
-/* Page background battle art: the generated leather battle scene,
-   shown in full colour, filling the screen. It is split into two
-   halves (assets/bg-battle-left.png, good, and
-   assets/bg-battle-right.png, evil), each 2x upscaled from its half
-   of the original. Each half fills its side of the viewport
-   (50vw by full height) with background-size cover, so the art
-   fills the screen on any size. The halves are anchored to the
-   centre seam (left half shows its right edge, right half shows
-   its left edge) so the two leaders meet in the middle. The divs
+/* Page background art: one scene per music mood, in a dark leather
+   version and a white line-art version (see applyBackground in
+   app.js). Each scene is split into two halves, one per side of
+   the viewport (50vw by full height) with background-size cover,
+   so the art fills the screen on any size. The halves are anchored
+   to the centre seam (left half shows its right edge, right half
+   shows its left edge) so the scene meets in the middle. The divs
    are pinned top and bottom to the viewport, not centred with a
    transform, so they stay put when the mobile browser chrome
    shows or hides. The fade band covers the middle behind the
-   boards so posts stay readable. */
+   boards so posts stay readable. The opening dark halves below are
+   the pre-JavaScript default; app.js sets the real scene on load. */
 #bg-art-left,
 #bg-art-right,
 #bg-art-left-b,
@@ -299,14 +298,14 @@ p {
 #bg-art-left,
 #bg-art-left-b {
   left: 0;
-  background-image: url("assets/bg-battle-left.png");
+  background-image: url("assets/bg-opening-dark-left.png");
   background-position: right center;
 }
 
 #bg-art-right,
 #bg-art-right-b {
   right: 0;
-  background-image: url("assets/bg-battle-right.png");
+  background-image: url("assets/bg-opening-dark-right.png");
   background-position: left center;
 }
 
@@ -3451,9 +3450,8 @@ body.light .link-btn:hover {
 }
 
 /* Background layers: no dark brown sides and no centre strip in
-   light mode. When a light set exists the art covers the layers;
-   when it does not, applyBackground clears the images and the
-   parchment body shows through. */
+   light mode. The light line-art sets cover the layers; the
+   parchment body shows through only if a set is ever missing. */
 body.light #bg-art-left,
 body.light #bg-art-right,
 body.light #bg-art-left-b,

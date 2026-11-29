@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=121">
+<link rel="stylesheet" href="styles.css?v=122">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -861,6 +861,13 @@
           <button type="button" data-tab="campaigns" class="tab-btn">Open Campaign Settings</button>
         </div>
       </div>
+      <h3>How to Play</h3>
+      <div class="card">
+        <p class="hint">How the Table works: the board, the log, characters, dice, battle, and maps.</p>
+        <div class="row">
+          <button type="button" data-tab="howto" class="tab-btn">Open How to Play</button>
+        </div>
+      </div>
       <h3>Account</h3>
       <div class="card">
         <p class="hint" id="settings-account"></p>
@@ -897,27 +904,10 @@
       <button type="button" data-tab="log" class="tab-btn">Campaign Log</button>
       <button type="button" data-tab="quests" class="tab-btn">Quests</button>
     </div>
-    <!-- Collapsing submenus: Modes, AI, More. Each group header is a
-         flat row like the tabs; tapping it expands or collapses just
-         that group. The Dungeon Master mode row only appears for the
-         DM (role owner or dm); players never see it. -->
-    <div class="nav-menu-sub" data-submenu="modes">
-      <button type="button" class="nav-menu-sub-toggle" aria-expanded="false">
-        <span class="nav-menu-sub-label">Modes</span>
-        <span class="nav-menu-sub-chevron" aria-hidden="true"></span>
-      </button>
-      <div class="nav-menu-btns nav-menu-sub-rows">
-        <button type="button" data-mode-option="view" class="mode-option">View</button>
-        <button type="button" data-mode-option="interact" class="mode-option">Interact</button>
-        <button type="button" data-mode-option="dm" class="mode-option">Dungeon Master</button>
-      </div>
-    </div>
-    <!-- Quick links: the pages that are not main tabs. Settings holds
-         Theme, Background test, Dice, Notifications, Music, Account
-         and the AI pages. -->
+    <!-- Settings holds Theme, Modes, Background test, Dice,
+         Notifications, Music, Campaign Settings, Account and the
+         AI pages, plus a link to How to Play. -->
     <div class="nav-menu-btns nav-menu-quick">
-      <button type="button" data-tab="howto" class="tab-btn">How to Play</button>
-      <button type="button" data-tab="campaigns" class="tab-btn">Campaign Settings</button>
       <button type="button" data-tab="settings" class="tab-btn">Settings</button>
     </div>
   </nav>

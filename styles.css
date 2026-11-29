@@ -1838,9 +1838,12 @@ button.danger:hover {
    lets the art fill the viewport and zooming genuinely get closer.
    Players still see solid fog outside Edit mode, and a DM previewing
    as a visitor does too. Edit mode is covered by the same rule: only
-   the DM can edit, and the map-editing class is kept as its hook. */
-.map-view.map-editing .map-cell.fog,
-.map-view.map-dm .map-cell.fog {
+   the DM can edit, and the map-editing class is kept as its hook.
+   (Selectors use #map-view: the div carries that id but no
+   map-view class, so a .map-view selector never matches and the
+   fog stayed solid even with map-dm / map-editing set.) */
+#map-view.map-editing .map-cell.fog,
+#map-view.map-dm .map-cell.fog {
   background: rgba(33, 25, 16, 0.45);
 }
 

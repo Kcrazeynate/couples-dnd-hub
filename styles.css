@@ -1828,6 +1828,22 @@ button.danger:hover {
   background: #211910;
 }
 
+/* The DM sees the map art through the fog, so the map fills the
+   frame at any zoom instead of reading as a small lit patch in a
+   dark frame. That is what full screen at 3x was showing: the wrap
+   really was 3x the viewport and the art really was 3x bigger, but
+   only 63 of 1536 cells are revealed, so the visible art was a
+   9x7-cell patch and the other 96% of the frame was solid fog.
+   Lifting the fog for the DM (who runs the game and places markers)
+   lets the art fill the viewport and zooming genuinely get closer.
+   Players still see solid fog outside Edit mode, and a DM previewing
+   as a visitor does too. Edit mode is covered by the same rule: only
+   the DM can edit, and the map-editing class is kept as its hook. */
+.map-view.map-editing .map-cell.fog,
+.map-view.map-dm .map-cell.fog {
+  background: rgba(33, 25, 16, 0.45);
+}
+
 .map-cell.revealed {
   background: transparent;
 }
@@ -1846,6 +1862,11 @@ button.danger:hover {
   align-items: center;
   pointer-events: auto;
   cursor: pointer;
+}
+
+.map-marker.dragging {
+  opacity: 0.65;
+  cursor: grabbing;
 }
 
 .map-marker .pin {

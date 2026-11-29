@@ -291,7 +291,7 @@ p {
 #bg-art-right-b {
   z-index: 1;
   opacity: 0;
-  transition: opacity 1.6s ease;
+  transition: opacity 5s ease;
 }
 
 #bg-art-left,
@@ -323,7 +323,7 @@ p {
      below them it would fade away and back with the morph, exposing
      the centre seam where the two art halves meet. With the strip
      on top, the brown behind the boards stays constant and opaque
-     through the whole 1.6s morph and only the art on the sides
+     through the whole 5s morph and only the art on the sides
      cross-fades. */
   z-index: 1;
   pointer-events: none;

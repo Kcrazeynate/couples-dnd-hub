@@ -1743,24 +1743,104 @@ button.danger:hover {
   border-radius: 12px;
 }
 
-/* World map full screen: the whole map view pins to the screen, so
-   the zoom row and the Full screen button stay usable while it is
-   open. The button is a toggle: Full screen to enter, Exit full
-   screen to leave. */
+/* World map full screen: the whole map view pins to the screen and
+   the map fills it. The use case is a second screen laid flat on
+   the table, so the map is the whole view: the zoom row, the hint,
+   the measure panel and the places list are hidden, and the only
+   controls are three small buttons floating over the map itself
+   (zoom out, zoom in, exit). The map is fitted to the screen by
+   script (see mapFitScale in app.js): the 3:2 map fills the
+   limiting dimension and centres in the other, so it never
+   distorts and never renders as a strip. (The old rule reserved
+   11rem for the rows and panels that stayed in flow, which in
+   landscape left the map about a third of the screen tall.) */
 #map-view.map-fullscreen {
   position: fixed;
   inset: 0;
   z-index: 300;
   background: #211910;
-  overflow: auto;
-  padding: 0.75rem;
+  overflow: hidden;
+  padding: 0;
   box-sizing: border-box;
 }
+#map-view.map-fullscreen .map-modes,
+#map-view.map-fullscreen #map-mode-hint,
+#map-view.map-fullscreen .map-zoom,
+#map-view.map-fullscreen #map-measure-result,
+#map-view.map-fullscreen #places-edit-toggle,
+#map-view.map-fullscreen #current-area,
+#map-view.map-fullscreen h3,
+#map-view.map-fullscreen #map-markers-list,
+#map-view.map-fullscreen #map-places-unmarked-wrap {
+  display: none;
+}
 #map-view.map-fullscreen .map-viewport {
-  /* Full screen fills the screen instead of the 3:2 frame. */
+  /* The viewport is the whole screen; the wrap inside it is sized
+     by mapFitScale, and margin auto centres it in the dimension
+     that has slack. When zoomed past the screen the auto margins
+     collapse to zero and the viewport scrolls normally. */
   aspect-ratio: auto;
-  height: calc(100dvh - 11rem);
-  max-height: calc(100dvh - 11rem);
+  height: 100dvh;
+  max-height: none;
+  width: 100vw;
+  margin: 0;
+  border-radius: 0;
+  display: flex;
+}
+#map-view.map-fullscreen .map-wrap {
+  /* flex: none keeps the viewport from shrinking the wrap below
+     its fitted width when it is wider than the screen. */
+  flex: none;
+  margin: auto;
+  border: none;
+  border-radius: 0;
+}
+
+/* Floating full-screen controls: the only controls over the map in
+   full screen. Small, translucent, top right, so the map stays the
+   view. Zoom out, zoom in, and the collapse-arrows button to exit. */
+.map-fs-controls {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  gap: 0.5rem;
+  z-index: 10;
+}
+.map-fs-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(33, 25, 16, 0.85);
+  color: #f2e9d5;
+  border: 1px solid #d9a441;
+  border-radius: 8px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.map-fs-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  display: block;
+}
+
+/* The full-screen toggle in the zoom row is the expand-arrows icon,
+   not a text button. In full screen the same arrows point inward
+   on the floating exit button. */
+.map-fs-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem 0.6rem;
+}
+.map-fs-toggle-btn svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  display: block;
 }
 
 .map-zoom {

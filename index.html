@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=114">
+<link rel="stylesheet" href="styles.css?v=115">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -25,6 +25,26 @@
 </script>
 </head>
 <body class="mode-view">
+  <!-- Theme, before first paint: read the saved preference (auto /
+       light / dark, key hub-theme) and the device's own light/dark
+       setting, and put body.light on now so the parchment never
+       flashes dark. app.js re-applies the same choice on startup
+       (logo, buttons, background art) and listens for system
+       changes while the preference is auto. -->
+  <script>
+    (function () {
+      try {
+        var pref = window.localStorage.getItem("hub-theme") || "auto";
+        var dark = pref === "dark" || (pref !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        window.__hubThemeLight = !dark;
+        if (!dark) {
+          document.body.classList.add("light");
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", "#f3ead3");
+        }
+      } catch (e) {}
+    })();
+  </script>
 
 <!-- Page background battle art: the good-vs-evil line art as a mask,
      showing in the design color over the dark charcoal page. The art
@@ -193,6 +213,20 @@
 <div id="app" class="hidden">
   <header>
     <img class="app-logo-mark" src="assets/logo-mark.png?v=2" alt="The Quest Table logo, a twenty-sided die and a warhammer">
+    <!-- Light theme: the cream mark is unreadable on parchment, so
+         swap in the ink mark before first paint when the early
+         theme script resolved light. app.js keeps this in sync
+         whenever the theme changes. -->
+    <script>
+      (function () {
+        try {
+          if (window.__hubThemeLight) {
+            var img = document.querySelector(".app-logo-mark");
+            if (img) img.src = "assets/logo-mark-ink.png?v=2";
+          }
+        } catch (e) {}
+      })();
+    </script>
     <h1>The Quest Table</h1>
     <p class="subtitle" id="campaign-subtitle">Our shared campaign</p>
     <div class="title-flourish"><i></i></div>
@@ -835,6 +869,16 @@
         <button type="button" data-tab="npcs" class="tab-btn">NPCs</button>
         <button type="button" data-tab="music" class="tab-btn">Music</button>
         <button type="button" data-tab="campaigns" class="tab-btn">Campaign Settings</button>
+        <!-- Theme: a per-device setting, so every player sees it, not
+             DM-only. Auto follows the device (iOS Appearance, Windows
+             or Mac theme); Light and Dark override it. Saved in
+             localStorage as hub-theme. -->
+        <div class="theme-row" role="group" aria-label="Theme">
+          <span class="theme-label">Theme</span>
+          <button type="button" data-theme-option="auto" class="theme-option">Auto</button>
+          <button type="button" data-theme-option="light" class="theme-option">Light</button>
+          <button type="button" data-theme-option="dark" class="theme-option">Dark</button>
+        </div>
         <button type="button" data-tab="howto" class="tab-btn">How to Play</button>
         <button type="button" id="signout-btn" class="tab-btn">Sign out</button>
       </div>
@@ -1047,6 +1091,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=157"></script>
+<script src="app.js?v=158"></script>
 </body>
 </html>

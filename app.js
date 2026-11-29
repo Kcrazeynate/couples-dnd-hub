@@ -2453,6 +2453,68 @@
   var mapViewOverride = null;
   var mapView = "world";
 
+  // Page background, by what the party is doing. Three sets, each a
+  // left/right pair in assets/:
+  //   idle    - no Active quest yet (armies facing off, before the mission)
+  //   mission - an Active quest, no battle (the original battle art)
+  //   combat  - a battle is active (knights fighting orcs)
+  // "Between missions" already has a meaning in this app: no Active
+  // quests (see offerCharacterMove). The background follows the same
+  // signals the music already follows, and loadQuests / loadCombatants
+  // re-run on Realtime changes, so every phone swaps in place with
+  // no reload. All six images are preloaded on startup so the swap
+  // does not flash.
+  var BG_SETS = {
+    idle: { left: "assets/bg-idle-left.png", right: "assets/bg-idle-right.png" },
+    mission: { left: "assets/bg-battle-left.png", right: "assets/bg-battle-right.png" },
+    combat: { left: "assets/bg-combat-left.png", right: "assets/bg-combat-right.png" }
+  };
+  var hasActiveQuest = false;
+  var currentBgState = null;
+  var bgFadeTimer = null;
+
+  function applyBackground() {
+    var state = battleActive ? "combat" : (hasActiveQuest ? "mission" : "idle");
+    if (state === currentBgState) return;
+    var first = currentBgState === null;
+    currentBgState = state;
+    var set = BG_SETS[state];
+    var left = $("bg-art-left");
+    var right = $("bg-art-right");
+    var leftB = $("bg-art-left-b");
+    var rightB = $("bg-art-right-b");
+    if (!left || !right || !leftB || !rightB) return;
+    if (bgFadeTimer) clearTimeout(bgFadeTimer);
+    if (first) {
+      // First load: set the base layer directly, no morph.
+      left.style.backgroundImage = 'url("' + set.left + '")';
+      right.style.backgroundImage = 'url("' + set.right + '")';
+      return;
+    }
+    // Morph: the new image goes on the top layer and fades in over
+    // the old one. Once it is fully in, copy it down to the base
+    // layer and reset the top layer, ready for the next change.
+    leftB.style.backgroundImage = 'url("' + set.left + '")';
+    rightB.style.backgroundImage = 'url("' + set.right + '")';
+    leftB.style.opacity = "1";
+    rightB.style.opacity = "1";
+    bgFadeTimer = setTimeout(function () {
+      left.style.backgroundImage = 'url("' + set.left + '")';
+      right.style.backgroundImage = 'url("' + set.right + '")';
+      leftB.style.opacity = "0";
+      rightB.style.opacity = "0";
+    }, 900);
+  }
+
+  function preloadBackgrounds() {
+    Object.keys(BG_SETS).forEach(function (key) {
+      ["left", "right"].forEach(function (side) {
+        var img = new Image();
+        img.src = BG_SETS[key][side];
+      });
+    });
+  }
+
   function areaMapLabel(url) {
     var opt = AREA_MAP_OPTIONS.find(function (o) { return o.url === url; });
     return opt ? opt.label : null;
@@ -4139,6 +4201,10 @@
       list.innerHTML = '<p class="error">Could not load quests.</p>';
       return;
     }
+    // A mission is started when any quest is Active. That is also
+    // what picks the page background (see applyBackground).
+    hasActiveQuest = (res.data || []).some(function (q) { return q.status === "Active"; });
+    applyBackground();
     if (!res.data.length) {
       list.innerHTML = '<p class="empty">No quests yet.</p>';
       return;
@@ -4702,6 +4768,7 @@
         musicPreCombatMood = null;
       }
     }
+    applyBackground();
     updateMapView();
   }
 
@@ -6759,6 +6826,7 @@
   function initApp() {
     initDb();
     subscribeLive();
+    preloadBackgrounds();
 
     // ---------- floating hamburger menu ----------
     // The tab grid is gone. One button floats bottom-right; tapping it

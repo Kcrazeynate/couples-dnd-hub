@@ -1728,8 +1728,16 @@ button.danger:hover {
   pointer-events: none;
 }
 
+/* The frame must stay a fixed size at every zoom: its height comes
+   from its own width (the map is 3:2, so at zoom 1 the wrap fills
+   it exactly) and never from the wrap inside it. Zoom only grows
+   the wrap, which then scrolls inside this fixed viewport. Without
+   this the viewport was content-sized, so it grew taller with the
+   zoomed wrap and the party ended up at the bottom of a tall foggy
+   frame instead of centred. */
 .map-viewport {
   overflow: auto;
+  aspect-ratio: 3 / 2;
   max-height: 75vh;
   margin: 0.75rem 0;
   border-radius: 12px;
@@ -1749,6 +1757,9 @@ button.danger:hover {
   box-sizing: border-box;
 }
 #map-view.map-fullscreen .map-viewport {
+  /* Full screen fills the screen instead of the 3:2 frame. */
+  aspect-ratio: auto;
+  height: calc(100dvh - 11rem);
   max-height: calc(100dvh - 11rem);
 }
 

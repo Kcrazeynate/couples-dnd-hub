@@ -2490,12 +2490,15 @@
   // no reload. All six images are preloaded on startup so the swap
   // does not flash.
   // Background sets, by what the party is doing. Precedence in
-  // applyBackground: battle, then mission, then rest, then idle.
-  // "rest" follows the music mood: when the DM sets the mood to
-  // Rest / Camp, the camps show; any other mood falls through to
-  // the quest/battle logic. The camps art is the leather-tooled
-  // version (generated-image__11), colour-corrected to the
-  // original's mean/std like the other two sets.
+  // applyBackground: a real battle, then the music mood the DM
+  // picked (Combat -> combat, Travel -> mission, Rest / Camp ->
+  // rest), then an Active quest -> mission, then idle. The mood
+  // wins over the quest so the DM's pick is what shows: picking
+  // Combat music shows the fight art even on a mission, and
+  // picking Rest / Camp at a campsite shows the camps. The camps
+  // art is the leather-tooled version (generated-image__11),
+  // colour-corrected to the original's mean/std like the other
+  // two sets.
   var BG_SETS = {
     idle: { left: "assets/bg-idle-left.png", right: "assets/bg-idle-right.png" },
     mission: { left: "assets/bg-battle-left.png", right: "assets/bg-battle-right.png" },
@@ -2507,7 +2510,7 @@
   var bgFadeTimer = null;
 
   function applyBackground() {
-    var state = bgTestOverride || (battleActive ? "combat" : (hasActiveQuest ? "mission" : (musicMood === "rest" ? "rest" : "idle")));
+    var state = bgTestOverride || (battleActive ? "combat" : (musicMood === "combat" ? "combat" : (musicMood === "travel" ? "mission" : (musicMood === "rest" ? "rest" : (hasActiveQuest ? "mission" : "idle")))));
     if (state === currentBgState) return;
     var first = currentBgState === null;
     currentBgState = state;

@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=103">
+<link rel="stylesheet" href="styles.css?v=104">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -635,7 +635,7 @@
           <span id="map-zoom-level" class="zoom-level">1.0x</span>
           <button type="button" id="map-zoom-in" class="zoom-btn" aria-label="Zoom in">+</button>
           <button type="button" id="map-zoom-reset" class="zoom-btn">Reset</button>
-          <button type="button" id="map-fullscreen-btn" class="zoom-btn">Full screen</button>
+          <button type="button" id="map-fullscreen-btn" class="zoom-btn map-fs-toggle-btn" aria-label="Full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
         </div>
         <div id="map-viewport" class="map-viewport">
           <div id="map-wrap" class="map-wrap">
@@ -645,6 +645,11 @@
             <svg id="map-measure-svg" class="map-measure-svg" aria-hidden="true"></svg>
             <div id="map-tooltip" class="map-tooltip hidden"></div>
           </div>
+        </div>
+        <div id="map-fs-controls" class="map-fs-controls hidden">
+          <button type="button" id="map-fs-zoom-out" class="map-fs-btn" aria-label="Zoom out">-</button>
+          <button type="button" id="map-fs-zoom-in" class="map-fs-btn" aria-label="Zoom in">+</button>
+          <button type="button" id="map-fs-exit" class="map-fs-btn" aria-label="Exit full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>
         </div>
         <div id="map-measure-result" class="map-measure-result">
           <span id="map-measure-text">Tap Measure, then tap two squares or places to see distance and travel time.</span>
@@ -1008,6 +1013,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=146"></script>
+<script src="app.js?v=147"></script>
 </body>
 </html>

@@ -5918,6 +5918,10 @@
   var suppressMapClick = false;
   var npcsByName = {};
   var mapZoom = 1;
+  // Full-screen table display: when locked, the map cannot be
+  // panned or pinch/wheel zoomed by accident; the menu zoom buttons
+  // still work. Reset when leaving full screen.
+  var mapLocked = false;
   var measureA = null;
   var measureB = null;
   var milesPerSquare = 12;
@@ -7103,8 +7107,8 @@
     $("map-zoom-reset").addEventListener("click", function () { setMapZoom(1); });
     // Full screen is a CSS class on #map-view (no Fullscreen API, so
     // it works on iPhone Safari). In full screen the map fills the
-    // screen and the only controls are the three small floating
-    // buttons over the map; the zoom row and the other panels are
+    // screen and the only control is the hamburger menu button
+    // floating in the corner; the zoom row and the other panels are
     // hidden by CSS. Entering or leaving changes the viewport size,
     // so the map is re-fitted to the screen once the new layout has
     // settled.
@@ -7115,6 +7119,13 @@
       $("map-fullscreen-btn").setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
       var fsControls = $("map-fs-controls");
       if (fsControls) fsControls.classList.toggle("hidden", !on);
+      if (!on) {
+        // Leaving full screen unlocks the map and closes the menu,
+        // so the normal view is never stuck locked.
+        mapLocked = false;
+        updateFsLockButton();
+        setFsMenu(false);
+      }
       setTimeout(function () { applyMapZoom(mapZoom > 1); }, 0);
     }
     $("map-fullscreen-btn").addEventListener("click", function () {
@@ -7122,10 +7133,74 @@
       if (!view) return;
       setMapFullscreen(!view.classList.contains("map-fullscreen"));
     });
+    // The full-screen hamburger menu: the only control over the map
+    // in full screen. Zoom in/out, lock the map's position so it
+    // cannot be panned by accident on the table screen, snap to a
+    // location, and exit. The menu stays open for repeated zoom
+    // taps; picking a location or exiting closes it.
+    function setFsMenu(open) {
+      var menu = $("map-fs-menu");
+      var btn = $("map-fs-menu-btn");
+      if (!menu || !btn) return;
+      menu.classList.toggle("hidden", !open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) renderFsLocations();
+    }
+    var fsMenuBtn = $("map-fs-menu-btn");
+    if (fsMenuBtn) fsMenuBtn.addEventListener("click", function () {
+      var menu = $("map-fs-menu");
+      setFsMenu(!menu || menu.classList.contains("hidden"));
+    });
     var fsZoomIn = $("map-fs-zoom-in");
     if (fsZoomIn) fsZoomIn.addEventListener("click", function () { setMapZoom(mapZoom + 0.5); });
     var fsZoomOut = $("map-fs-zoom-out");
     if (fsZoomOut) fsZoomOut.addEventListener("click", function () { setMapZoom(mapZoom - 0.5); });
+    function updateFsLockButton() {
+      var lockBtn = $("map-fs-lock");
+      if (!lockBtn) return;
+      lockBtn.setAttribute("aria-pressed", mapLocked ? "true" : "false");
+      lockBtn.textContent = mapLocked ? "Unlock map position" : "Lock map position";
+    }
+    var fsLock = $("map-fs-lock");
+    if (fsLock) fsLock.addEventListener("click", function () {
+      mapLocked = !mapLocked;
+      updateFsLockButton();
+    });
+    // Snap the map to a point: if the map is fitted to the screen,
+    // zoom in first so the snap is visible, then centre on it.
+    function centerMapOnPoint(fx, fy) {
+      var viewport = $("map-viewport");
+      if (!viewport) return;
+      if (mapZoom <= 1) setMapZoom(1.5);
+      setTimeout(function () {
+        var contentW = viewport.clientWidth * mapZoom * mapFitScale();
+        var contentH = contentW * 2 / 3;
+        viewport.scrollLeft = Math.max(0, fx * contentW - viewport.clientWidth / 2);
+        viewport.scrollTop = Math.max(0, fy * contentH - viewport.clientHeight / 2);
+      }, 0);
+    }
+    function renderFsLocations() {
+      var list = $("map-fs-locations");
+      if (!list) return;
+      var html = '<button type="button" class="map-fs-menu-item" data-fs-loc="party">Party location</button>';
+      mapMarkers.forEach(function (mk, i) {
+        html += '<button type="button" class="map-fs-menu-item" data-fs-loc="' + i + '">' + escapeHtml(mk.label || "Place") + '</button>';
+      });
+      list.innerHTML = html;
+      list.querySelectorAll("[data-fs-loc]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var key = btn.getAttribute("data-fs-loc");
+          if (key === "party") {
+            var pt = partyMapPoint();
+            centerMapOnPoint(pt.fx, pt.fy);
+          } else {
+            var mk = mapMarkers[parseInt(key, 10)];
+            if (mk) centerMapOnPoint(fineCoord(mk.x) / MAP_COLS, fineCoord(mk.y) / MAP_ROWS);
+          }
+          setFsMenu(false);
+        });
+      });
+    }
     var fsExit = $("map-fs-exit");
     if (fsExit) fsExit.addEventListener("click", function () { setMapFullscreen(false); });
     // Rotating the phone changes the screen aspect ratio, so re-fit
@@ -7135,6 +7210,7 @@
       if (view && view.classList.contains("map-fullscreen")) applyMapZoom(false);
     });
     $("map-viewport").addEventListener("wheel", function (e) {
+      if (mapLocked) return;
       if (!e.ctrlKey) return;
       e.preventDefault();
       setMapZoom(mapZoom + (e.deltaY < 0 ? 0.5 : -0.5));
@@ -7172,6 +7248,9 @@
       var pinchStart = null;
       var dragged = false;
       viewport.addEventListener("pointerdown", function (e) {
+        // A locked map cannot be panned or pinched by accident on
+        // the table screen. Taps still work (they open places).
+        if (mapLocked) return;
         try { viewport.setPointerCapture(e.pointerId); } catch (err) {}
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         if (pointers.size === 1) {

@@ -291,7 +291,7 @@ p {
 #bg-art-right-b {
   z-index: 1;
   opacity: 0;
-  transition: opacity 0.8s ease;
+  transition: opacity 1.6s ease;
 }
 
 #bg-art-left,
@@ -3118,6 +3118,39 @@ body.store #bg-fade {
   padding: 0 1rem 3rem;
   position: relative;
   z-index: 1;
+  /* The camps art sits behind the page on wide screens, so the
+     column carries its own parchment, keeping the text readable
+     over the line art. */
+  background-color: #f3ead3;
+  box-shadow: 0 0 60px rgba(60, 40, 10, 0.35);
+}
+
+/* Landing background: the two camps split in half, one on each
+   side of the page, like the in-app battle art. Hidden everywhere
+   except the store window, where the #home column covers the
+   middle of the scene and the camps show in the side margins. */
+#home-bg-left,
+#home-bg-right {
+  display: none;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: 50vw;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+}
+#home-bg-left {
+  left: 0;
+  background-image: url("assets/home-bg-left.jpg");
+}
+#home-bg-right {
+  right: 0;
+  background-image: url("assets/home-bg-right.jpg");
+}
+body.store #home-bg-left,
+body.store #home-bg-right {
+  display: block;
 }
 
 /* Hero: the landing page top. The title keeps the blackletter brand
@@ -3132,9 +3165,8 @@ body.store #bg-fade {
 
 .home-hero-img {
   width: 100%;
-  aspect-ratio: 1925 / 817;
-  object-fit: contain;
-  background-color: #f3ead3;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
   display: block;
   border-radius: 16px;
   margin-top: 1.5rem;

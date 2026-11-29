@@ -3307,7 +3307,10 @@ body.store #home .card .meta {
 }
 .home-title-row h2 {
   margin: 0;
-  flex: 1;
+  /* Full width, so the Share and Campaign settings buttons
+     always sit together on the row below the name instead of
+     one of them wrapping down on a narrow portrait phone. */
+  flex: 1 1 100%;
 }
 
 .home-auth-row {

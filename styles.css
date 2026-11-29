@@ -315,7 +315,17 @@ p {
   left: 50%;
   width: min(760px, 100vw);
   transform: translateX(-50%);
-  z-index: 0;
+  /* z-index 1, same as the crossfade layers and #app, resolved by
+     DOM order: #bg-fade comes after the -b layers and before #app,
+     so it paints above the crossfade layers and below the boards.
+     It must stay above the -b layers: during a morph the -b layers
+     fade in over everything beneath them, and if this strip were
+     below them it would fade away and back with the morph, exposing
+     the centre seam where the two art halves meet. With the strip
+     on top, the brown behind the boards stays constant and opaque
+     through the whole 1.6s morph and only the art on the sides
+     cross-fades. */
+  z-index: 1;
   pointer-events: none;
   background: linear-gradient(to right, transparent, #211910 12%, #211910 88%, transparent);
 }

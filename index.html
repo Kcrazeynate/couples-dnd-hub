@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=120">
+<link rel="stylesheet" href="styles.css?v=121">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -252,15 +252,6 @@
       <h2>Message Board</h2>
       <p class="hint">Messages between Rick, Angela's Muse, Nathan, and Angela. Pick Question when you need an answer, Decision when a choice is on the table.</p>
       <p id="live-status" class="hint live-off">Live updates: connecting...</p>
-      <div class="push-card" id="push-card">
-        <p class="title">Notifications</p>
-        <p>Get a notification on this phone when someone posts on the board.</p>
-        <div class="row">
-          <input type="text" id="push-label" placeholder="Name for this phone, for example Angela" autocomplete="off">
-          <button type="button" id="push-toggle">Turn on notifications</button>
-        </div>
-        <p class="hint" id="push-status"></p>
-      </div>
       <div id="messages-list" class="list"></div>
       <form id="message-form" class="form" data-mode="interact">
         <label for="message-author">Posting as</label>
@@ -563,35 +554,6 @@
         </select>
         <p class="hint">Advantage keeps the higher of two d20s, disadvantage the lower. Picking it sets the dice to 2d20.</p>
       </form>
-      <details id="dice3d-style" class="dice3d-style hidden">
-        <summary>Design</summary>
-        <label for="felt-color-select">Felt color</label>
-        <select id="felt-color-select" class="style-select"></select>
-        <label for="felt-design-select">Felt design</label>
-        <select id="felt-design-select" class="style-select"></select>
-        <label for="design-color-select">Design color</label>
-        <select id="design-color-select" class="style-select"></select>
-        <label for="design-upload">Your own design</label>
-        <input type="file" id="design-upload" accept="image/*">
-        <p class="hint">Black line art on a white background. It is turned into a design in your chosen design colour, and saved on this device only.</p>
-        <button type="button" id="design-remove" class="hidden">Remove my design</button>
-        <label>Design size</label>
-        <div class="row">
-          <button type="button" id="design-zoom-out">−</button>
-          <span id="design-zoom-label" class="zoom-label">100%</span>
-          <button type="button" id="design-zoom-in">+</button>
-          <button type="button" id="design-zoom-reset">Reset</button>
-        </div>
-        <label for="die-color-select">Die color</label>
-        <select id="die-color-select" class="style-select"></select>
-        <label for="die-design-select">Die design</label>
-        <select id="die-design-select" class="style-select"></select>
-        <label for="tray-select">Tray</label>
-        <select id="tray-select" class="style-select"></select>
-        <label for="tray-shape-select">Tray shape</label>
-        <select id="tray-shape-select" class="style-select"></select>
-        <p class="hint">Your style is remembered on this device.</p>
-      </details>
       <h3>Roll log</h3>
       <div id="rolls-list" class="list"></div>
     </section>
@@ -751,20 +713,6 @@
           <p class="hint" id="campaign-name-note"></p>
         </div>
       </div>
-      <div id="background-test-section" class="hidden">
-        <h3>Background test</h3>
-        <div class="card">
-          <p class="hint">Try each background and watch it morph in. This only changes what you see on this phone, it does not change any quest or battle, and it does not affect anyone else. Back to live returns to the real background.</p>
-          <div class="row">
-            <button type="button" data-bg-test="opening">No mission</button>
-            <button type="button" data-bg-test="travel">On a mission</button>
-            <button type="button" data-bg-test="combat">Battle</button>
-            <button type="button" data-bg-test="rest">Rest</button>
-            <button type="button" data-bg-test="live">Back to live</button>
-          </div>
-          <p class="hint" id="background-test-note"></p>
-        </div>
-      </div>
       <div id="campaign-invite-section">
         <h3>Invite</h3>
         <p class="hint">Share this campaign with an invite link. A private campaign still needs its join code; a public campaign lets anyone with the link join.</p>
@@ -814,6 +762,122 @@
         <button type="button" id="campaign-signout-btn">Sign out</button>
       </div>
     </section>
+
+    <section id="tab-settings" class="tab-panel">
+      <h2>Settings</h2>
+      <p class="hint">How the Table looks and behaves on this phone. Most of these are per-device, so they do not affect anyone else.</p>
+      <h3>Theme</h3>
+      <div class="card">
+        <!-- Theme: a per-device setting, so every player sees it, not
+             DM-only. Auto follows the device (iOS Appearance, Windows
+             or Mac theme); Light and Dark override it. Saved in
+             localStorage as hub-theme. -->
+        <div class="theme-row" role="group" aria-label="Theme">
+          <span class="theme-label">Theme</span>
+          <button type="button" data-theme-option="auto" class="theme-option">Auto</button>
+          <button type="button" data-theme-option="light" class="theme-option">Light</button>
+          <button type="button" data-theme-option="dark" class="theme-option">Dark</button>
+        </div>
+        <p class="hint">Auto follows this device. Light and Dark override it. Saved on this device only.</p>
+      </div>
+      <h3>Modes</h3>
+      <div class="card">
+        <p class="hint">View just looks around. Interact lets you post and roll. Dungeon Master runs the game.</p>
+        <div class="row">
+          <button type="button" data-mode-option="view" class="mode-option">View</button>
+          <button type="button" data-mode-option="interact" class="mode-option">Interact</button>
+          <button type="button" data-mode-option="dm" class="mode-option">Dungeon Master</button>
+        </div>
+      </div>
+      <div id="background-test-section" class="hidden">
+        <h3>Background test</h3>
+        <div class="card">
+          <p class="hint">Try each background and watch it morph in. This only changes what you see on this phone, it does not change any quest or battle, and it does not affect anyone else. Back to live returns to the real background.</p>
+          <div class="row">
+            <button type="button" data-bg-test="opening">No mission</button>
+            <button type="button" data-bg-test="travel">On a mission</button>
+            <button type="button" data-bg-test="combat">Battle</button>
+            <button type="button" data-bg-test="rest">Rest</button>
+            <button type="button" data-bg-test="live">Back to live</button>
+          </div>
+          <p class="hint" id="background-test-note"></p>
+        </div>
+      </div>
+      <h3>Dice</h3>
+      <div class="card">
+        <p class="hint">How your dice look on this device. The design is remembered on this phone only.</p>
+        <details id="dice3d-style" class="dice3d-style hidden">
+          <summary>Design</summary>
+          <label for="felt-color-select">Felt color</label>
+          <select id="felt-color-select" class="style-select"></select>
+          <label for="felt-design-select">Felt design</label>
+          <select id="felt-design-select" class="style-select"></select>
+          <label for="design-color-select">Design color</label>
+          <select id="design-color-select" class="style-select"></select>
+          <label for="design-upload">Your own design</label>
+          <input type="file" id="design-upload" accept="image/*">
+          <p class="hint">Black line art on a white background. It is turned into a design in your chosen design colour, and saved on this device only.</p>
+          <button type="button" id="design-remove" class="hidden">Remove my design</button>
+          <label>Design size</label>
+          <div class="row">
+            <button type="button" id="design-zoom-out">−</button>
+            <span id="design-zoom-label" class="zoom-label">100%</span>
+            <button type="button" id="design-zoom-in">+</button>
+            <button type="button" id="design-zoom-reset">Reset</button>
+          </div>
+          <label for="die-color-select">Die color</label>
+          <select id="die-color-select" class="style-select"></select>
+          <label for="die-design-select">Die design</label>
+          <select id="die-design-select" class="style-select"></select>
+          <label for="tray-select">Tray</label>
+          <select id="tray-select" class="style-select"></select>
+          <label for="tray-shape-select">Tray shape</label>
+          <select id="tray-shape-select" class="style-select"></select>
+          <p class="hint">Your style is remembered on this device.</p>
+        </details>
+        <p class="hint">Roll on the Dice tab, with the floating dice button.</p>
+      </div>
+      <h3>Notifications</h3>
+      <div class="push-card" id="push-card">
+        <p class="title">Notifications</p>
+        <p>Get a notification on this phone when someone posts on the board.</p>
+        <div class="row">
+          <input type="text" id="push-label" placeholder="Name for this phone, for example Angela" autocomplete="off">
+          <button type="button" id="push-toggle">Turn on notifications</button>
+        </div>
+        <p class="hint" id="push-status"></p>
+      </div>
+      <h3>Music</h3>
+      <div class="card">
+        <p class="hint">Ambient music for the table. The DM picks the mood and every phone with the Table open follows it. Volume and pause are per phone, so anyone can turn it off for themselves.</p>
+        <div class="row">
+          <button type="button" data-tab="music" class="tab-btn">Open Music</button>
+        </div>
+      </div>
+      <h3>Campaign Settings</h3>
+      <div class="card">
+        <p class="hint">Invite links, the campaign name, members, and starting a new campaign.</p>
+        <div class="row">
+          <button type="button" data-tab="campaigns" class="tab-btn">Open Campaign Settings</button>
+        </div>
+      </div>
+      <h3>Account</h3>
+      <div class="card">
+        <p class="hint" id="settings-account"></p>
+        <div class="row">
+          <button type="button" id="settings-signout-btn">Sign out</button>
+        </div>
+      </div>
+      <h3>AI</h3>
+      <div class="card">
+        <p class="hint">Talk to the DM, read the campaign state, or check the AI guide. Most players will not need these.</p>
+        <div class="row">
+          <button type="button" data-tab="aiguide" class="tab-btn">AI Guide</button>
+          <button type="button" data-tab="state" class="tab-btn">State</button>
+          <button type="button" data-tab="aichat" class="tab-btn">AI Chat</button>
+        </div>
+      </div>
+    </section>
   </main>
 
 </div>
@@ -848,40 +912,13 @@
         <button type="button" data-mode-option="dm" class="mode-option">Dungeon Master</button>
       </div>
     </div>
-    <div class="nav-menu-sub" data-submenu="ai">
-      <button type="button" class="nav-menu-sub-toggle ai-sub-toggle" aria-expanded="false">
-        <span class="nav-menu-sub-label">AI</span>
-        <span class="nav-menu-sub-chevron" aria-hidden="true"></span>
-      </button>
-      <div class="nav-menu-btns nav-menu-sub-rows">
-        <button type="button" data-tab="aiguide" class="tab-btn ai-tab">AI Guide</button>
-        <button type="button" data-tab="state" class="tab-btn ai-tab">State</button>
-        <button type="button" data-tab="aichat" class="tab-btn ai-tab">AI Chat</button>
-      </div>
-    </div>
-    <div class="nav-menu-sub" data-submenu="more">
-      <button type="button" class="nav-menu-sub-toggle" aria-expanded="false">
-        <span class="nav-menu-sub-label">More</span>
-        <span class="nav-menu-sub-chevron" aria-hidden="true"></span>
-      </button>
-      <div class="nav-menu-btns nav-menu-sub-rows">
-        <button type="button" data-tab="companions" class="tab-btn">Companions</button>
-        <button type="button" data-tab="npcs" class="tab-btn">NPCs</button>
-        <button type="button" data-tab="music" class="tab-btn">Music</button>
-        <button type="button" data-tab="campaigns" class="tab-btn">Campaign Settings</button>
-        <!-- Theme: a per-device setting, so every player sees it, not
-             DM-only. Auto follows the device (iOS Appearance, Windows
-             or Mac theme); Light and Dark override it. Saved in
-             localStorage as hub-theme. -->
-        <div class="theme-row" role="group" aria-label="Theme">
-          <span class="theme-label">Theme</span>
-          <button type="button" data-theme-option="auto" class="theme-option">Auto</button>
-          <button type="button" data-theme-option="light" class="theme-option">Light</button>
-          <button type="button" data-theme-option="dark" class="theme-option">Dark</button>
-        </div>
-        <button type="button" data-tab="howto" class="tab-btn">How to Play</button>
-        <button type="button" id="signout-btn" class="tab-btn">Sign out</button>
-      </div>
+    <!-- Quick links: the pages that are not main tabs. Settings holds
+         Theme, Background test, Dice, Notifications, Music, Account
+         and the AI pages. -->
+    <div class="nav-menu-btns nav-menu-quick">
+      <button type="button" data-tab="howto" class="tab-btn">How to Play</button>
+      <button type="button" data-tab="campaigns" class="tab-btn">Campaign Settings</button>
+      <button type="button" data-tab="settings" class="tab-btn">Settings</button>
     </div>
   </nav>
   <div id="music-panel" class="music-panel hidden" aria-label="Music controls">
@@ -1091,6 +1128,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=160"></script>
+<script src="app.js?v=161"></script>
 </body>
 </html>

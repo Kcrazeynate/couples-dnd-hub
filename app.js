@@ -1300,6 +1300,31 @@
   // No migration is needed: name is already a column on campaigns,
   // and the public update policy already covers it, the same as the
   // invite settings above.
+  // Background test, DM/owner only. The buttons force one background
+  // on this phone only, so the morph can be tried without changing
+  // any quest or battle. "Back to live" clears the override and the
+  // real state takes over again.
+  var bgTestOverride = null;
+
+  function loadBackgroundTestSection() {
+    var section = $("background-test-section");
+    if (!section) return;
+    section.classList.toggle("hidden", !isDm());
+  }
+
+  function setBackgroundTest(state) {
+    var note = $("background-test-note");
+    if (state === "live") {
+      bgTestOverride = null;
+      if (note) note.textContent = "Back to live.";
+    } else {
+      bgTestOverride = state;
+      var label = state === "idle" ? "No mission" : (state === "mission" ? "On a mission" : "Battle");
+      if (note) note.textContent = "Showing " + label + " (test only).";
+    }
+    applyBackground();
+  }
+
   function loadRenameSection() {
     var section = $("campaign-rename-section");
     var input = $("campaign-name-input");
@@ -2474,7 +2499,7 @@
   var bgFadeTimer = null;
 
   function applyBackground() {
-    var state = battleActive ? "combat" : (hasActiveQuest ? "mission" : "idle");
+    var state = bgTestOverride || (battleActive ? "combat" : (hasActiveQuest ? "mission" : "idle"));
     if (state === currentBgState) return;
     var first = currentBgState === null;
     currentBgState = state;
@@ -6652,6 +6677,7 @@
     }
     await loadInviteSection();
     loadRenameSection();
+    loadBackgroundTestSection();
     list.innerHTML = myCampaigns.map(function (c) {
       var role = "";
       myMemberships.forEach(function (m) { if (m.campaign_id === c.id) role = m.role; });
@@ -6827,6 +6853,9 @@
     initDb();
     subscribeLive();
     preloadBackgrounds();
+    document.querySelectorAll("[data-bg-test]").forEach(function (btn) {
+      btn.addEventListener("click", function () { setBackgroundTest(btn.dataset.bgTest); });
+    });
 
     // ---------- floating hamburger menu ----------
     // The tab grid is gone. One button floats bottom-right; tapping it

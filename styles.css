@@ -3416,7 +3416,7 @@ body.light h1 {
 
 body.light h2,
 body.light h3 {
-  color: #4a3413;
+  color: #2e2010;
   text-shadow: none;
 }
 
@@ -3432,7 +3432,7 @@ body.light .subtitle,
 body.light .meta,
 body.light .card .meta,
 body.light .aichat-bubble .meta {
-  color: #6b5a3a;
+  color: #4a3413;
 }
 
 body.light header {

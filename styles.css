@@ -286,12 +286,14 @@ p {
 /* Crossfade layer: a second copy of the art sits above the base
    layer. To change background, the new image goes on this layer
    and it fades in over the old one, so the art morphs into the
-   next instead of dipping to dark and back. */
+   next instead of dipping to dark and back. Linear, not ease: over
+   5s an ease curve visibly stalls, rushes, then crawls; linear
+   keeps the long fade at one even rate. */
 #bg-art-left-b,
 #bg-art-right-b {
   z-index: 1;
   opacity: 0;
-  transition: opacity 5s ease;
+  transition: opacity 5s linear;
 }
 
 #bg-art-left,

@@ -363,6 +363,22 @@ header h1 {
   margin-bottom: 0.15rem;
 }
 
+/* Logo mark: the d20 and warhammer, drawn from Nathan's generated
+   mark. The app header uses the cream mark on the dark tavern
+   background; the landing hero uses the ink mark on parchment. */
+.app-logo-mark {
+  width: 84px;
+  height: auto;
+  display: block;
+  margin: 0 auto 0.25rem;
+}
+.home-logo-mark {
+  width: 120px;
+  height: auto;
+  display: block;
+  margin: 0 auto 0.5rem;
+}
+
 header .subtitle {
   font-size: 1.1rem;
   font-style: italic;

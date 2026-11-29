@@ -1319,7 +1319,7 @@
       if (note) note.textContent = "Back to live.";
     } else {
       bgTestOverride = state;
-      var labels = { opening: "Opening", travel: "Travel", combat: "Battle", rest: "Rest", dungeon: "Dungeon" };
+      var labels = { opening: "Opening", travel: "Travel", combat: "Battle", rest: "Rest", dungeon: "Dungeon", town: "Town" };
       var label = labels[state] || state;
       if (note) note.textContent = "Showing " + label + " (test only).";
     }

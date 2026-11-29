@@ -2537,7 +2537,7 @@
       // Reset the top layer instantly, not with a second fade: the
       // base now shows the same image, so an instant reset is
       // invisible, and it leaves the layer clean for the next morph
-      // instead of sitting in a 5s fade-out that a new morph would
+      // instead of sitting in a 3.5s fade-out that a new morph would
       // pop into at partial opacity.
       leftB.style.transition = "none";
       rightB.style.transition = "none";
@@ -2547,7 +2547,7 @@
       void rightB.offsetWidth;
       leftB.style.transition = "";
       rightB.style.transition = "";
-    }, 5100);
+    }, 3600);
   }
 
   function preloadBackgrounds() {

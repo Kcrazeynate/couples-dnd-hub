@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=123">
+<link rel="stylesheet" href="styles.css?v=124">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -362,7 +362,7 @@
     </section>
 
     <section id="tab-characters" class="tab-panel">
-      <h2>Characters</h2>
+      <h2>Player Characters</h2>
       <p class="hint">Player characters. Tap Edit to build or change a character. More players can join with the form below; a new character waits for the DM to approve it.</p>
       <div id="characters-list" class="list"></div>
       <div id="pending-list"></div>
@@ -423,7 +423,7 @@
       </div>
       <div class="card">
         <p class="title">Joining the party</p>
-        <p>New players build their character on the Characters tab, using the Add Player form if there is no slot for you yet, and join the party where it currently is. The DM will place you. A new character waits for the DM to approve it before it can play.</p>
+        <p>New players build their character on the Player characters tab, using the Add Player form if there is no slot for you yet, and join the party where it currently is. The DM will place you. A new character waits for the DM to approve it before it can play.</p>
       </div>
       <div class="card">
         <p class="title">The campaign right now</p>
@@ -446,8 +446,8 @@
         <p>The State tab is what an AI reads first. It holds current affairs only, in short facts: where the party is, the situation, the current goal, open threads, what is waiting on whom, key facts, and the party. It is the regular check, and it stays lean. The Archive below it holds past scenes, newest first, with the facts that are no longer current and what changed in each scene (XP, gold, items). When a player asks about the past, for example whether they got their XP from a battle days ago, check the Archive (and the log entry's changes) to verify it. Do not put past detail into the regular State read; the State is current affairs and the important stuff only.</p>
       </div>
       <div class="card">
-        <p class="title">Characters</p>
-        <p>The Characters tab is the real sheet: computed modifiers, saves, all 18 skills, HP, temp HP, hit dice, death saves, attacks, spells, and features. Read your character's sheet before you act, and check the others when you need to know what they can do. Log entries can change XP, gold, HP, items, level, and temp HP, and the sheet updates from the log.</p>
+        <p class="title">Player characters</p>
+        <p>The Player characters tab is the real sheet: computed modifiers, saves, all 18 skills, HP, temp HP, hit dice, death saves, attacks, spells, and features. Read your character's sheet before you act, and check the others when you need to know what they can do. Log entries can change XP, gold, HP, items, level, and temp HP, and the sheet updates from the log.</p>
       </div>
       <div class="card">
         <p class="title">Dice</p>
@@ -462,8 +462,8 @@
         <p>Only the DM moves the character tokens on the area map, based on what the players say on the Turn log. Players never move their own token. On the site, tokens can only be dragged while the Maps tab Edit list is on. Before moving a token, check two things. First, movement: the distance in squares times 5 feet, against the character's speed on their card. If the move is farther than their speed, ask the player if they still want to make it, or tell them their character can't move that far. Dashing doubles the speed. Second, opportunity attacks: if the character moves out of an enemy's reach, leaving a square next to an enemy, that enemy gets an opportunity attack, unless the character Disengaged. The site flags both of these when a token is dragged, so the DM sees them before confirming the move. A token's position lives on its combatant row (grid_x, grid_y).</p>
       </div>
       <div class="card">
-        <p class="title">Quests, NPCs, Maps</p>
-        <p>Quests show what is active and what is done. NPCs are people the party has met; places are on the Maps tab. The map has fog of war, only revealed squares are known.</p>
+        <p class="title">Quest logs, NPCs, Maps</p>
+        <p>Quest logs show what is active and what is done. NPCs are people the party has met; places are on the Maps tab. The map has fog of war, only revealed squares are known.</p>
       </div>
       <div class="card">
         <p class="title">Talking to the DM</p>
@@ -472,7 +472,7 @@
     </section>
 
     <section id="tab-quests" class="tab-panel">
-      <h2>Quests</h2>
+      <h2>Quest Logs</h2>
       <p class="hint">Active hooks, leads, and finished quests.</p>
       <button type="button" id="quests-edit-toggle" class="edit-toggle-btn" data-mode="dm">Edit list</button>
       <form id="quest-form" class="form" data-mode="dm">
@@ -892,18 +892,18 @@
   <div id="menu-backdrop" class="menu-backdrop hidden"></div>
   <nav id="nav-menu" class="nav-menu hidden" aria-label="Campaign menu">
     <!-- Most-used tabs, always visible, in the order the player
-         reaches for them: Home, Characters, Battle, Maps, Quests.
-         Dice is not listed here: the floating dice button, always
-         visible, is the way in. The two logs live together under
-         Logs: the Turn log (the conversation, questions and
-         decisions as they happen) and the Campaign Log (the
-         official record of what happened). -->
+         reaches for them: Home, Battle Tracker, Maps. Dice is not
+         listed here: the floating dice button, always visible, is
+         the way in. The logs live together under Logs: the Turn log
+         (the conversation, questions and decisions as they happen),
+         the Campaign Log (the official record of what happened),
+         and the Quest logs. The people live together under
+         Characters: the player characters, the companions, and
+         the NPCs. -->
     <div class="nav-menu-btns nav-menu-top">
       <button type="button" data-tab="home" class="tab-btn active">Home</button>
-      <button type="button" data-tab="characters" class="tab-btn">Characters</button>
-      <button type="button" data-tab="battle" class="tab-btn">Battle</button>
+      <button type="button" data-tab="battle" class="tab-btn">Battle Tracker</button>
       <button type="button" data-tab="maps" class="tab-btn">Maps</button>
-      <button type="button" data-tab="quests" class="tab-btn">Quests</button>
     </div>
     <div class="nav-menu-sub" data-submenu="logs">
       <button type="button" class="nav-menu-sub-toggle" aria-expanded="false">
@@ -913,6 +913,18 @@
       <div class="nav-menu-btns nav-menu-sub-rows">
         <button type="button" data-tab="board" class="tab-btn">Turn log</button>
         <button type="button" data-tab="log" class="tab-btn">Campaign Log</button>
+        <button type="button" data-tab="quests" class="tab-btn">Quest logs</button>
+      </div>
+    </div>
+    <div class="nav-menu-sub" data-submenu="characters">
+      <button type="button" class="nav-menu-sub-toggle" aria-expanded="false">
+        <span class="nav-menu-sub-label">Characters</span>
+        <span class="nav-menu-sub-chevron" aria-hidden="true"></span>
+      </button>
+      <div class="nav-menu-btns nav-menu-sub-rows">
+        <button type="button" data-tab="characters" class="tab-btn">Player characters</button>
+        <button type="button" data-tab="companions" class="tab-btn">Companions</button>
+        <button type="button" data-tab="npcs" class="tab-btn">NPCs</button>
       </div>
     </div>
     <!-- Settings holds Theme, Modes, Background test, Dice,

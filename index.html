@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=105">
+<link rel="stylesheet" href="styles.css?v=106">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -129,7 +129,7 @@
       <button type="button" id="home-signup-btn" class="home-signup-btn">Sign up free</button>
       <button type="button" id="home-signin-link" class="link-btn">Sign in</button>
     </div>
-    <img class="home-hero-img" src="assets/campaign-icespire-peak.webp" alt="A white dragon over a snow-capped peak, the world of a Dungeons and Dragons campaign">
+    <img class="home-hero-img" src="assets/home-hero-camp.jpg" alt="Two camps facing each other across a valley, drawn in ink on parchment">
   </header>
   <main>
     <section class="home-section">
@@ -709,6 +709,19 @@
           <p class="hint" id="campaign-name-note"></p>
         </div>
       </div>
+      <div id="background-test-section" class="hidden">
+        <h3>Background test</h3>
+        <div class="card">
+          <p class="hint">Try each background and watch it morph in. This only changes what you see on this phone, it does not change any quest or battle, and it does not affect anyone else. Back to live returns to the real background.</p>
+          <div class="row">
+            <button type="button" data-bg-test="idle">No mission</button>
+            <button type="button" data-bg-test="mission">On a mission</button>
+            <button type="button" data-bg-test="combat">Battle</button>
+            <button type="button" data-bg-test="live">Back to live</button>
+          </div>
+          <p class="hint" id="background-test-note"></p>
+        </div>
+      </div>
       <div id="campaign-invite-section">
         <h3>Invite</h3>
         <p class="hint">Share this campaign with an invite link. A private campaign still needs its join code; a public campaign lets anyone with the link join.</p>
@@ -1022,6 +1035,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=148"></script>
+<script src="app.js?v=149"></script>
 </body>
 </html>

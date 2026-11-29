@@ -6491,11 +6491,32 @@
     return { fx: 0.5, fy: 0.5 };
   }
 
+  // Full-screen fit: how wide the map is at zoom 1, as a fraction
+  // of the viewport width. The map is 3:2 (MAP_COLS/MAP_ROWS). In
+  // full screen the script reads the screen aspect ratio and fits
+  // the limiting dimension: on a wide screen the height limits, so
+  // the map is narrower than the viewport; on a tall screen the
+  // width limits and the fraction is 1. Outside full screen the map
+  // is always full viewport width, so the fraction is 1. Centring
+  // in the slack dimension is margin auto on the wrap (see
+  // styles.css).
+  function mapFitScale() {
+    var view = $("map-view");
+    var viewport = $("map-viewport");
+    if (!view || !viewport || !view.classList.contains("map-fullscreen")) return 1;
+    var vw = viewport.clientWidth;
+    var vh = viewport.clientHeight;
+    if (!vw || !vh) return 1;
+    var screenAspect = vw / vh;
+    var mapAspect = MAP_COLS / MAP_ROWS;
+    return screenAspect >= mapAspect ? mapAspect / screenAspect : 1;
+  }
+
   function centerMapOnParty() {
     var viewport = $("map-viewport");
     if (!viewport || mapZoom <= 1) return;
     var pt = partyMapPoint();
-    var contentW = viewport.clientWidth * mapZoom;
+    var contentW = viewport.clientWidth * mapZoom * mapFitScale();
     var contentH = contentW * 2 / 3;
     viewport.scrollLeft = Math.max(0, pt.fx * contentW - viewport.clientWidth / 2);
     viewport.scrollTop = Math.max(0, pt.fy * contentH - viewport.clientHeight / 2);
@@ -6509,8 +6530,11 @@
     // fractional pixels and the grid goes uneven, and the markers
     // balloon with it. Resizing keeps borders at 1px and markers at
     // their fixed size, and the grid stays even at every zoom.
+    // In full screen the base width is the fitted size (see
+    // mapFitScale), so zoom 1 fills the screen instead of
+    // overflowing it.
     wrap.style.transform = "";
-    wrap.style.width = (mapZoom * 100) + "%";
+    wrap.style.width = (mapZoom * mapFitScale() * 100) + "%";
     var label = $("map-zoom-level");
     if (label) label.textContent = mapZoom.toFixed(1) + "x";
     if (centerOnParty) centerMapOnParty();
@@ -7077,14 +7101,38 @@
     $("map-zoom-in").addEventListener("click", function () { setMapZoom(mapZoom + 0.5); });
     $("map-zoom-out").addEventListener("click", function () { setMapZoom(mapZoom - 0.5); });
     $("map-zoom-reset").addEventListener("click", function () { setMapZoom(1); });
+    // Full screen is a CSS class on #map-view (no Fullscreen API, so
+    // it works on iPhone Safari). In full screen the map fills the
+    // screen and the only controls are the three small floating
+    // buttons over the map; the zoom row and the other panels are
+    // hidden by CSS. Entering or leaving changes the viewport size,
+    // so the map is re-fitted to the screen once the new layout has
+    // settled.
+    function setMapFullscreen(on) {
+      var view = $("map-view");
+      if (!view) return;
+      view.classList.toggle("map-fullscreen", on);
+      $("map-fullscreen-btn").setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
+      var fsControls = $("map-fs-controls");
+      if (fsControls) fsControls.classList.toggle("hidden", !on);
+      setTimeout(function () { applyMapZoom(mapZoom > 1); }, 0);
+    }
     $("map-fullscreen-btn").addEventListener("click", function () {
       var view = $("map-view");
       if (!view) return;
-      var on = view.classList.toggle("map-fullscreen");
-      $("map-fullscreen-btn").textContent = on ? "Exit full screen" : "Full screen";
-      // The viewport changes size in full screen, so re-centre on the
-      // party once the new layout has settled.
-      if (on && mapZoom > 1) setTimeout(centerMapOnParty, 0);
+      setMapFullscreen(!view.classList.contains("map-fullscreen"));
+    });
+    var fsZoomIn = $("map-fs-zoom-in");
+    if (fsZoomIn) fsZoomIn.addEventListener("click", function () { setMapZoom(mapZoom + 0.5); });
+    var fsZoomOut = $("map-fs-zoom-out");
+    if (fsZoomOut) fsZoomOut.addEventListener("click", function () { setMapZoom(mapZoom - 0.5); });
+    var fsExit = $("map-fs-exit");
+    if (fsExit) fsExit.addEventListener("click", function () { setMapFullscreen(false); });
+    // Rotating the phone changes the screen aspect ratio, so re-fit
+    // the map while full screen is open.
+    window.addEventListener("resize", function () {
+      var view = $("map-view");
+      if (view && view.classList.contains("map-fullscreen")) applyMapZoom(false);
     });
     $("map-viewport").addEventListener("wheel", function (e) {
       if (!e.ctrlKey) return;
@@ -7134,6 +7182,11 @@
           pinchStart = {
             dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
             zoom: mapZoom,
+            // The fit scale at pinch start: content pixels are
+            // viewport width * zoom * base, so the pinch math has to
+            // divide and multiply by it too (it is 1 outside full
+            // screen and constant while the pinch lasts).
+            base: mapFitScale(),
             midX: (pts[0].x + pts[1].x) / 2 - viewport.getBoundingClientRect().left,
             midY: (pts[0].y + pts[1].y) / 2 - viewport.getBoundingClientRect().top,
             scrollLeft: viewport.scrollLeft,
@@ -7160,12 +7213,12 @@
             var rect = viewport.getBoundingClientRect();
             var midX = (pts2[0].x + pts2[1].x) / 2 - rect.left;
             var midY = (pts2[0].y + pts2[1].y) / 2 - rect.top;
-            var contentX = (pinchStart.scrollLeft + pinchStart.midX) / pinchStart.zoom;
-            var contentY = (pinchStart.scrollTop + pinchStart.midY) / pinchStart.zoom;
+            var contentX = (pinchStart.scrollLeft + pinchStart.midX) / (pinchStart.zoom * pinchStart.base);
+            var contentY = (pinchStart.scrollTop + pinchStart.midY) / (pinchStart.zoom * pinchStart.base);
             dragged = true;
             setMapZoom(pinchStart.zoom * dist / pinchStart.dist, true);
-            viewport.scrollLeft = contentX * mapZoom - midX;
-            viewport.scrollTop = contentY * mapZoom - midY;
+            viewport.scrollLeft = contentX * mapZoom * pinchStart.base - midX;
+            viewport.scrollTop = contentY * mapZoom * pinchStart.base - midY;
           }
         }
       });

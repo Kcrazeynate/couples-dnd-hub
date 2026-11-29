@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=107">
+<link rel="stylesheet" href="styles.css?v=108">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -120,6 +120,12 @@
      campaigns, why join, sign up). Signed in, the app opens on the
      Home tab instead, which is the overview. The gate is only the
      sign-in screen now, reached from the buttons below. -->
+<!-- Landing page background: the two camps, split like the
+     in-app battle art, one half on each side of the page. Shown
+     only on the store window (body.store); the #home column sits
+     over the middle of the scene. -->
+<div id="home-bg-left" aria-hidden="true"></div>
+<div id="home-bg-right" aria-hidden="true"></div>
 <div id="home" class="hidden">
   <header class="home-hero">
     <h1>The Quest Table</h1>
@@ -129,7 +135,7 @@
       <button type="button" id="home-signup-btn" class="home-signup-btn">Sign up free</button>
       <button type="button" id="home-signin-link" class="link-btn">Sign in</button>
     </div>
-    <img class="home-hero-img" src="assets/home-hero-camp.jpg" alt="Two camps facing each other across a valley, drawn in ink on parchment">
+    <img class="home-hero-img" src="assets/campaign-icespire-peak.webp" alt="A white dragon over a snow-capped peak, the world of a Dungeons and Dragons campaign">
   </header>
   <main>
     <section class="home-section">
@@ -1035,6 +1041,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=150"></script>
+<script src="app.js?v=151"></script>
 </body>
 </html>

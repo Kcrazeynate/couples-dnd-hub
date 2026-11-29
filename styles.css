@@ -1747,8 +1747,8 @@ button.danger:hover {
    the map fills it. The use case is a second screen laid flat on
    the table, so the map is the whole view: the zoom row, the hint,
    the measure panel and the places list are hidden, and the only
-   controls are three small buttons floating over the map itself
-   (zoom out, zoom in, exit). The map is fitted to the screen by
+   control is one hamburger menu button floating in the corner.
+   The map is fitted to the screen by
    script (see mapFitScale in app.js): the 3:2 map fills the
    limiting dimension and centres in the other, so it never
    distorts and never renders as a strip. (The old rule reserved
@@ -1796,15 +1796,14 @@ button.danger:hover {
   border-radius: 0;
 }
 
-/* Floating full-screen controls: the only controls over the map in
-   full screen. Small, translucent, top right, so the map stays the
-   view. Zoom out, zoom in, and the collapse-arrows button to exit. */
+/* Floating full-screen controls: in full screen the only control
+   is the hamburger menu button in the corner. Opening it gives
+   zoom in/out, lock the map's position, snap to a location, and
+   exit. Small and translucent, so the map stays the view. */
 .map-fs-controls {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
-  display: flex;
-  gap: 0.5rem;
   z-index: 10;
 }
 .map-fs-btn {
@@ -1822,15 +1821,69 @@ button.danger:hover {
   font-weight: 700;
   cursor: pointer;
 }
+/* The generic button:hover is light gold and stays stuck on iOS
+   after a tap; keep the floating button dark in every state. */
+.map-fs-btn:hover,
+.map-fs-btn:active {
+  background: rgba(33, 25, 16, 0.95);
+  border-color: #d9a441;
+}
 .map-fs-btn svg {
   width: 1.25rem;
   height: 1.25rem;
   display: block;
 }
+.map-fs-menu {
+  position: absolute;
+  top: 3.25rem;
+  right: 0;
+  min-width: 13rem;
+  background: rgba(33, 25, 16, 0.95);
+  border: 1px solid #d9a441;
+  border-radius: 10px;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.map-fs-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: #f2e9d5;
+  border: none;
+  border-radius: 6px;
+  padding: 0.6rem 0.7rem;
+  font-size: 1rem;
+  cursor: pointer;
+}
+.map-fs-menu-item:hover,
+.map-fs-menu-item:active {
+  background: #342f27;
+}
+.map-fs-menu-item[aria-pressed="true"] {
+  color: #f0c96a;
+}
+.map-fs-menu-item svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  display: block;
+  flex: none;
+}
+.map-fs-menu-label {
+  color: #b3a284;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.5rem 0.7rem 0.2rem;
+}
 
 /* The full-screen toggle in the zoom row is the expand-arrows icon,
    not a text button. In full screen the same arrows point inward
-   on the floating exit button. */
+   on the menu's Exit item. */
 .map-fs-toggle-btn {
   display: inline-flex;
   align-items: center;

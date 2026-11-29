@@ -1319,7 +1319,7 @@
       if (note) note.textContent = "Back to live.";
     } else {
       bgTestOverride = state;
-      var label = state === "idle" ? "No mission" : (state === "mission" ? "On a mission" : "Battle");
+      var label = state === "idle" ? "No mission" : (state === "mission" ? "On a mission" : (state === "combat" ? "Battle" : "Rest"));
       if (note) note.textContent = "Showing " + label + " (test only).";
     }
     applyBackground();
@@ -2489,17 +2489,25 @@
   // re-run on Realtime changes, so every phone swaps in place with
   // no reload. All six images are preloaded on startup so the swap
   // does not flash.
+  // Background sets, by what the party is doing. Precedence in
+  // applyBackground: battle, then mission, then rest, then idle.
+  // "rest" follows the music mood: when the DM sets the mood to
+  // Rest / Camp, the camps show; any other mood falls through to
+  // the quest/battle logic. The camps art is the leather-tooled
+  // version (generated-image__11), colour-corrected to the
+  // original's mean/std like the other two sets.
   var BG_SETS = {
     idle: { left: "assets/bg-idle-left.png", right: "assets/bg-idle-right.png" },
     mission: { left: "assets/bg-battle-left.png", right: "assets/bg-battle-right.png" },
-    combat: { left: "assets/bg-combat-left.png", right: "assets/bg-combat-right.png" }
+    combat: { left: "assets/bg-combat-left.png", right: "assets/bg-combat-right.png" },
+    rest: { left: "assets/bg-rest-left.png", right: "assets/bg-rest-right.png" }
   };
   var hasActiveQuest = false;
   var currentBgState = null;
   var bgFadeTimer = null;
 
   function applyBackground() {
-    var state = bgTestOverride || (battleActive ? "combat" : (hasActiveQuest ? "mission" : "idle"));
+    var state = bgTestOverride || (battleActive ? "combat" : (hasActiveQuest ? "mission" : (musicMood === "rest" ? "rest" : "idle")));
     if (state === currentBgState) return;
     var first = currentBgState === null;
     currentBgState = state;
@@ -5812,6 +5820,7 @@
       if (mood !== musicMood) {
         musicMood = mood;
         musicShuffleQueue(mood);
+        applyBackground();
       }
       musicSharedTrack = res.data.track || null;
       musicSharedStartedAt = res.data.started_at ? Date.parse(res.data.started_at) : null;
@@ -5902,11 +5911,13 @@
     }
     musicUpdateUI();
     musicLoadSkipVotes();
+    applyBackground();
   }
   async function setMusicMood(mood) {
     if (!MUSIC_TRACKS.hasOwnProperty(mood)) return;
     var changed = mood !== musicMood;
     musicMood = mood;
+    applyBackground();
     if (changed) musicShuffleQueue(mood);
     musicUpdateUI();
     if (musicReady) {

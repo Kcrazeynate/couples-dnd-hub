@@ -61,7 +61,7 @@ Caveats:
 
 - Joining someone's game is always free. Players never pay to join.
 - The host (the DM or campaign owner) pays for the tier. How many players can join depends on whether the host paid.
-- Free tier: 1 campaign, up to 5 players, core features (board, log, characters, dice, battle, maps, music, AI chat with BYOK).
+- Free tier: 1 campaign, party of two max, core features (board, log, characters, dice, battle, maps, music, AI chat with BYOK), or join a paid hosted campaign.
 - Paid tier: more players, more campaigns, more storage, priority support, custom themes. Exact price still to be set.
 - The price takes BYOK into account: each group pays for their own AI API usage, so the subscription only covers hosting and infrastructure, not AI calls. It is priced lower than a service that includes AI.
 - Or: free for all while it is small, add paid tiers once there is demand. Do not charge until it is proven.

@@ -323,12 +323,15 @@ p {
      fade in over everything beneath them, and if this strip were
      below them it would fade away and back with the morph, exposing
      the centre seam where the two art halves meet. With the strip
-     on top, the brown behind the boards stays constant and opaque
-     through the whole 3.5s morph and only the art on the sides
-     cross-fades. */
+     on top, the wash behind the boards stays constant through the
+     whole 3.5s morph and only the art cross-fades beneath it.
+     The middle is a wash, not a solid block: the dark brown is
+     semi-transparent, so the art shows through faintly and the
+     whole picture stays visible, while the text still reads.
+     Mirrors the light mode parchment wash. */
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(to right, transparent, #211910 12%, #211910 88%, transparent);
+  background: linear-gradient(to right, transparent, rgba(33, 25, 16, 0.85) 12%, rgba(33, 25, 16, 0.85) 88%, transparent);
 }
 
 /* App frame */

@@ -287,13 +287,13 @@ p {
    layer. To change background, the new image goes on this layer
    and it fades in over the old one, so the art morphs into the
    next instead of dipping to dark and back. Linear, not ease: over
-   5s an ease curve visibly stalls, rushes, then crawls; linear
+   3.5s an ease curve visibly stalls, rushes, then crawls; linear
    keeps the long fade at one even rate. */
 #bg-art-left-b,
 #bg-art-right-b {
   z-index: 1;
   opacity: 0;
-  transition: opacity 5s linear;
+  transition: opacity 3.5s linear;
 }
 
 #bg-art-left,
@@ -325,7 +325,7 @@ p {
      below them it would fade away and back with the morph, exposing
      the centre seam where the two art halves meet. With the strip
      on top, the brown behind the boards stays constant and opaque
-     through the whole 5s morph and only the art on the sides
+     through the whole 3.5s morph and only the art on the sides
      cross-fades. */
   z-index: 1;
   pointer-events: none;

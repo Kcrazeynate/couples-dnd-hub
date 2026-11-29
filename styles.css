@@ -3384,3 +3384,349 @@ body.store #home .card .meta {
 .home-move p:last-child {
   margin-bottom: 0;
 }
+
+/* Light theme: the landing page parchment scheme for the whole
+   signed-in app. Dark is the default CSS; these overrides only
+   apply with body.light. Colours follow the store window
+   (body.store): parchment #f3ead3 / #f6ecd7, ink #2b2113, deep
+   gold #8a6414 / #7a5c1e headings, muted #6b5a3a, cards #fffdf6
+   with #e3d6b8 borders. The store window itself is already light
+   in both modes and is untouched. The map picture surface (map
+   art, fog, tooltips, fullscreen, floating map controls) and the
+   dice faces stay dark: they are pictures and objects, not page
+   surfaces. Gold buttons and gold active states are unchanged:
+   they read on parchment as well as on dark wood. */
+body.light {
+  color: #2b2113;
+  background-color: #f3ead3;
+  background-image:
+    radial-gradient(ellipse 90% 360px at 50% -60px, rgba(217, 164, 65, 0.18), rgba(217, 164, 65, 0) 70%),
+    linear-gradient(#f7f0dd 0%, #f3ead3 220px);
+}
+
+body.light h1 {
+  color: #2e2010;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6), 0 0 24px rgba(217, 164, 65, 0.25);
+}
+
+body.light h2,
+body.light h3 {
+  color: #4a3413;
+  text-shadow: none;
+}
+
+/* The home tab h2 carries an ID-level dark text-shadow from the
+   shared #home h2 rule; it needs its own override to clear it. */
+body.light #tab-home h2 {
+  text-shadow: none;
+}
+
+body.light .hint,
+body.light .empty,
+body.light .subtitle,
+body.light .meta,
+body.light .card .meta,
+body.light .aichat-bubble .meta {
+  color: #6b5a3a;
+}
+
+body.light header {
+  border-bottom-color: #cbb98e;
+}
+
+body.light header .subtitle {
+  color: #7a5c1e;
+}
+
+body.light .error {
+  color: #a33327;
+}
+
+body.light .link-btn {
+  color: #7a5c1e;
+}
+
+body.light .link-btn:hover {
+  color: #5a4312;
+}
+
+/* Background layers: no dark brown sides and no centre strip in
+   light mode. When a light set exists the art covers the layers;
+   when it does not, applyBackground clears the images and the
+   parchment body shows through. */
+body.light #bg-art-left,
+body.light #bg-art-right,
+body.light #bg-art-left-b,
+body.light #bg-art-right-b {
+  background-color: transparent;
+}
+
+body.light #bg-fade {
+  display: none;
+}
+
+/* Sign-in gate follows the theme too. */
+body.light .gate-box {
+  background: #fffdf6;
+  border: 1px solid #e3d6b8;
+  box-shadow: 0 4px 24px rgba(60, 40, 10, 0.18);
+}
+
+body.light .gate-box h1 {
+  color: #2e2010;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6), 0 0 24px rgba(217, 164, 65, 0.25);
+}
+
+/* Cards, forms, and panels: parchment cards with soft shadows. */
+body.light .card,
+body.light .form,
+body.light .aichat-bubble,
+body.light .modal-box,
+body.light .dice-result,
+body.light .dice3d-style,
+body.light .campaign-card,
+body.light .home-do-card,
+body.light #tab-home .card {
+  background: #fffdf6;
+  border-color: #e3d6b8;
+  box-shadow: 0 2px 12px rgba(60, 40, 10, 0.08);
+  color: #2b2113;
+}
+
+body.light .music-panel {
+  background: rgba(255, 253, 246, 0.96);
+  border-color: #e3d6b8;
+  box-shadow: 0 12px 32px rgba(60, 40, 10, 0.25);
+  color: #2b2113;
+}
+
+body.light .card .title {
+  color: #2b2113;
+}
+
+body.light .form label {
+  color: #7a5c1e;
+}
+
+body.light .music-panel-title {
+  color: #7a5c1e;
+}
+
+body.light .aichat-bubble.aichat-rick {
+  background: #fbf3dd;
+  border-color: #e3d6b8;
+  border-left-color: #d9a441;
+}
+
+/* Forms. */
+body.light input,
+body.light select,
+body.light textarea {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}
+
+/* Tab and picker chips: parchment chips; the gold active state is
+   unchanged. */
+body.light .tab-btn {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}
+
+body.light .tab-btn:hover {
+  background: #f7f0dd;
+}
+
+body.light .tab-btn.ai-tab {
+  background: #eef3e6;
+  border-color: #b9cba8;
+  color: #4a6b3f;
+}
+
+body.light .tab-btn.ai-tab:hover {
+  background: #e2ecd6;
+}
+
+body.light .dice-buttons button {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}
+
+body.light .map-tab,
+body.light .mode-btn,
+body.light .area-map-btn,
+body.light .edit-toggle-btn,
+body.light .lightbox-close,
+body.light .music-btn,
+body.light .mood-btn,
+body.light .music-track-toggle,
+body.light .follow-select,
+body.light .style-select,
+body.light .carousel-arrow,
+body.light .back-to-top {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}
+
+body.light .music-btn:hover,
+body.light .mood-btn:hover {
+  background: #f7f0dd;
+}
+
+body.light .aichat-play {
+  color: #7a5c1e;
+}
+
+body.light .aichat-play:hover {
+  background: #f7f0dd;
+  border-color: #d9a441;
+}
+
+body.light .mood-btn {
+  color: #7a5c1e;
+  border-color: #cbb98e;
+}
+
+/* Score boxes: parchment insets instead of dark chips. */
+body.light .score,
+body.light .sheet-score,
+body.light .combat-stat {
+  background: #f7f0dd;
+  border-color: #e3d6b8;
+  color: #2b2113;
+}
+
+body.light .score strong,
+body.light .sheet-score .score-name {
+  color: #6b5a3a;
+}
+
+body.light .sheet-score .mod {
+  color: #8a6414;
+}
+
+body.light .dice3d-tray {
+  background: #f7f0dd;
+  border-color: #e3d6b8;
+}
+
+/* Image placeholders: a pale fill while the picture loads. */
+body.light .char-img,
+body.light .npc-img,
+body.light .npc-pic {
+  background: #e8dcc0;
+  border-color: #cbb98e;
+}
+
+/* Nav menu: a parchment panel with ink rows. */
+body.light .nav-menu {
+  background: rgba(255, 253, 246, 0.97);
+  border-color: #e3d6b8;
+  box-shadow: 0 12px 32px rgba(60, 40, 10, 0.25);
+}
+
+body.light .nav-menu .tab-btn,
+body.light .nav-menu .mode-option {
+  color: #2b2113;
+  border-bottom-color: rgba(43, 33, 19, 0.08);
+}
+
+body.light .nav-menu .tab-btn:hover,
+body.light .nav-menu .mode-option:hover {
+  background: rgba(122, 92, 30, 0.08);
+}
+
+body.light .nav-menu .tab-btn.active,
+body.light .nav-menu .mode-option.active {
+  background: rgba(217, 164, 65, 0.18);
+  color: #7a5c1e;
+}
+
+body.light .nav-menu .tab-btn.ai-tab {
+  color: #4a6b3f;
+}
+
+body.light .nav-menu .tab-btn.ai-tab:hover {
+  background: rgba(93, 138, 90, 0.08);
+}
+
+body.light .nav-menu .tab-btn.ai-tab.active {
+  background: rgba(93, 138, 90, 0.18);
+  color: #4a6b3f;
+}
+
+body.light .nav-menu-sub-toggle {
+  color: #2b2113;
+  border-bottom-color: rgba(43, 33, 19, 0.08);
+}
+
+body.light .nav-menu-sub-toggle:hover {
+  background: rgba(122, 92, 30, 0.06);
+}
+
+body.light .nav-menu-sub-toggle.ai-sub-toggle {
+  color: #4a6b3f;
+}
+
+body.light .nav-menu-sub-toggle.ai-sub-toggle:hover {
+  background: rgba(93, 138, 90, 0.06);
+}
+
+body.light .nav-menu-sub-chevron {
+  border-color: #6b5a3a;
+}
+
+body.light .ai-sub-toggle .nav-menu-sub-chevron {
+  border-color: #67946a;
+}
+
+/* Theme row in the More submenu: a label plus three small option
+   buttons. Dark defaults here; the body.light rules below are the
+   light version. */
+.theme-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.8rem 0.9rem;
+  border-bottom: 1px solid rgba(242, 233, 213, 0.08);
+}
+
+.theme-label {
+  flex: 1;
+  color: #f2e9d5;
+  font-size: 1rem;
+}
+
+.theme-option {
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9rem;
+  background: #342f27;
+  color: #f2e9d5;
+  border: 1px solid #57503f;
+}
+
+.theme-option.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+body.light .theme-row {
+  border-bottom-color: rgba(43, 33, 19, 0.08);
+}
+
+body.light .theme-label {
+  color: #2b2113;
+}
+
+body.light .theme-option {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}

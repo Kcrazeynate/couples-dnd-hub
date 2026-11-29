@@ -3095,7 +3095,7 @@
   }
 
   function worldCoord(x, y) {
-    return "World " + colLetters(x) + (y + 1);
+    return "World " + colLetters(Math.floor(x)) + (Math.floor(y) + 1);
   }
 
   function areaCoord(gridX, gridY, areaLabel) {
@@ -3142,8 +3142,8 @@
       // covering it with a token.
       if (document.querySelector('.map-marker[data-marker-id="' + loc.marker_id + '"]')) return "";
       var color = PARTY_COLORS[i % PARTY_COLORS.length];
-      var left = ((mk.x + 0.5) / MAP_COLS * 100).toFixed(2);
-      var top = ((mk.y + 0.5) / MAP_ROWS * 100).toFixed(2);
+      var left = (fineCoord(mk.x) / MAP_COLS * 100).toFixed(2);
+      var top = (fineCoord(mk.y) / MAP_ROWS * 100).toFixed(2);
       return '<div class="party-marker" data-party-idx="' + i + '" style="left:' + left + '%;top:' + top + '%;--party-color:' + color + '">' +
         '<span class="party-token"></span><span class="party-label">' + escapeHtml(loc.label) + '</span></div>';
     }).join("");
@@ -3175,8 +3175,8 @@
     if (partyEntryTitle) html += '<p class="tip-notes">As of "' + escapeHtml(partyEntryTitle) + '"' + (partyEntryDate ? ' (' + escapeHtml(fmtTime(partyEntryDate)) + ')' : '') + '</p>';
     tip.innerHTML = html;
     var wrap = $("map-wrap");
-    var px = mk ? (mk.x + 0.5) / MAP_COLS * wrap.clientWidth : wrap.clientWidth / 2;
-    var pinY = mk ? (mk.y + 0.5) / MAP_ROWS * wrap.clientHeight : wrap.clientHeight / 2;
+    var px = mk ? fineCoord(mk.x) / MAP_COLS * wrap.clientWidth : wrap.clientWidth / 2;
+    var pinY = mk ? fineCoord(mk.y) / MAP_ROWS * wrap.clientHeight : wrap.clientHeight / 2;
     tip.classList.remove("hidden");
     tip.classList.remove("below");
     tip.style.transform = "";
@@ -5981,6 +5981,12 @@
     if (!map) return;
     var wrap = $("map-wrap");
     wrap.style.backgroundImage = map.image_url ? 'url("' + map.image_url + '")' : "none";
+    // The DM sees the map art through the fog (see styles.css
+    // .map-dm), so the map fills the frame at any zoom, including
+    // full screen at 3x, instead of reading as a small lit patch in
+    // a dark frame. Players see solid fog; a DM previewing as a
+    // visitor does too.
+    $("map-view").classList.toggle("map-dm", isDm() && !previewMode);
     mapCells = {};
     renderMapGrid();
     $("map-markers").innerHTML = "";
@@ -6023,8 +6029,13 @@
     }
     grid.innerHTML = html;
     grid.querySelectorAll(".map-cell").forEach(function (cell) {
-      cell.addEventListener("click", function () {
-        onMapCellClick(parseInt(cell.dataset.x, 10), parseInt(cell.dataset.y, 10));
+      cell.addEventListener("click", function (ev) {
+        // Pass the exact tap point, not just the square: placing a
+        // marker uses the fractional point, reveal/hide/measure use
+        // the square it falls in.
+        var pt = mapPointFromEvent(ev);
+        if (pt) onMapCellClick(pt.x, pt.y, pt.fx, pt.fy);
+        else onMapCellClick(parseInt(cell.dataset.x, 10), parseInt(cell.dataset.y, 10));
       });
     });
   }
@@ -6058,8 +6069,8 @@
     }
     tip.innerHTML = html;
     var wrap = $("map-wrap");
-    var px = (mk.x + 0.5) / MAP_COLS * wrap.clientWidth;
-    var pinY = (mk.y + 0.5) / MAP_ROWS * wrap.clientHeight;
+    var px = fineCoord(mk.x) / MAP_COLS * wrap.clientWidth;
+    var pinY = fineCoord(mk.y) / MAP_ROWS * wrap.clientHeight;
     tip.classList.remove("hidden");
     tip.classList.remove("below");
     tip.style.transform = "";
@@ -6147,11 +6158,117 @@
     return '<svg viewBox="0 0 24 24" aria-hidden="true">' + MAP_ICONS[key] + '</svg>';
   }
 
+  // A marker's stored position is a precise point in cell units: 23.5
+  // is the centre of square 23, 23.25 is a quarter of the way across
+  // it. Rows written before fine positions existed are plain integers
+  // and still mean the square centre, so they read back as +0.5 until
+  // the migration rewrites them to the centre in fine units. Every
+  // reader must use fineCoord, never mk.x + 0.5 directly, or markers
+  // drift half a square once the stored value goes fractional.
+  function fineCoord(v) {
+    return Number.isInteger(v) ? v + 0.5 : v;
+  }
+
+  // The exact point inside the map for a pointer event, in cell units
+  // (fractional). Used to place and drag markers at a precise spot
+  // instead of snapping to the square centre. Rounds to 2 decimals;
+  // a value landing exactly on a whole number is nudged 0.01 in so it
+  // can never be mistaken for a legacy integer (square centre), and
+  // the result is clamped just inside the map edges.
+  function roundFine(v) {
+    var r = Math.round(v * 100) / 100;
+    if (Number.isInteger(r)) r += 0.01;
+    return r;
+  }
+  function mapPointFromEvent(ev) {
+    var wrap = $("map-wrap");
+    if (!wrap) return null;
+    var rect = wrap.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    var fx = Math.max(0.01, Math.min(MAP_COLS - 0.01, roundFine((ev.clientX - rect.left) / rect.width * MAP_COLS)));
+    var fy = Math.max(0.01, Math.min(MAP_ROWS - 0.01, roundFine((ev.clientY - rect.top) / rect.height * MAP_ROWS)));
+    return { x: Math.floor(fx), y: Math.floor(fy), fx: fx, fy: fy };
+  }
+
+  // Dragging a world map marker to a precise point, mirroring the
+  // battle-token drag: only in Add Place mode while editing the map
+  // (DM only). The pointer is kept out of the viewport's pan/pinch
+  // handling, the marker follows the pointer live, and the exact spot
+  // is written back on release. A tap without moving is not a drag:
+  // it falls through to the click handler, which opens the tooltip.
+  var markerDrag = null;
+  function onMarkerPointerDown(ev) {
+    if (!mapEdit || mapMode !== "marker") return;
+    var id = ev.currentTarget.dataset.markerId;
+    var mk = mapMarkers.find(function (m) { return m.id === id; });
+    if (!mk) return;
+    // Keep this pointer out of the viewport's pan/pinch handling.
+    // No preventDefault here: a tap without moving must still produce
+    // its click, so the tooltip opens as usual.
+    ev.stopPropagation();
+    markerDrag = {
+      id: id,
+      startX: mk.x,
+      startY: mk.y,
+      moved: false,
+      startClientX: ev.clientX,
+      startClientY: ev.clientY
+    };
+    ev.currentTarget.classList.add("dragging");
+    ev.currentTarget.setPointerCapture(ev.pointerId);
+    ev.currentTarget.addEventListener("pointermove", onMarkerPointerMove);
+    ev.currentTarget.addEventListener("pointerup", onMarkerPointerUp);
+    ev.currentTarget.addEventListener("pointercancel", onMarkerPointerUp);
+  }
+  function onMarkerPointerMove(ev) {
+    if (!markerDrag) return;
+    var pt = mapPointFromEvent(ev);
+    if (!pt) return;
+    if (Math.abs(ev.clientX - markerDrag.startClientX) > 6 || Math.abs(ev.clientY - markerDrag.startClientY) > 6) {
+      markerDrag.moved = true;
+    }
+    var el = document.querySelector('.map-marker[data-marker-id="' + markerDrag.id + '"]');
+    if (el) {
+      el.style.left = (pt.fx / MAP_COLS * 100).toFixed(2) + "%";
+      el.style.top = (pt.fy / MAP_ROWS * 100).toFixed(2) + "%";
+    }
+    markerDrag.fx = pt.fx;
+    markerDrag.fy = pt.fy;
+  }
+  async function onMarkerPointerUp(ev) {
+    var drag = markerDrag;
+    markerDrag = null;
+    var el = ev.currentTarget;
+    el.classList.remove("dragging");
+    el.removeEventListener("pointermove", onMarkerPointerMove);
+    el.removeEventListener("pointerup", onMarkerPointerUp);
+    el.removeEventListener("pointercancel", onMarkerPointerUp);
+    if (!drag || !drag.moved) return; // Tap: let the click handler open the tooltip.
+    var mk = mapMarkers.find(function (m) { return m.id === drag.id; });
+    if (!mk) { renderMapMarkers(); return; }
+    var fx = (typeof drag.fx === "number") ? drag.fx : fineCoord(mk.x);
+    var fy = (typeof drag.fy === "number") ? drag.fy : fineCoord(mk.y);
+    if (fx === mk.x && fy === mk.y) { renderMapMarkers(); return; }
+    // Suppress the click that follows the drag, so it does not open
+    // the tooltip for a marker that just moved.
+    suppressMapClick = true;
+    setTimeout(function () { suppressMapClick = false; }, 150);
+    var res = await db.from("map_markers").update({ x: fx, y: fy }).eq("id", drag.id);
+    if (res.error) {
+      alert("Could not move that place. Check the connection and try again.");
+      renderMapMarkers();
+      return;
+    }
+    mk.x = fx;
+    mk.y = fy;
+    renderMapMarkers();
+  }
+
   function renderMapMarkers() {
     var layer = $("map-markers");
     layer.innerHTML = mapMarkers.map(function (mk) {
-      var left = ((mk.x + 0.5) / MAP_COLS * 100).toFixed(2);
-      var top = ((mk.y + 0.5) / MAP_ROWS * 100).toFixed(2);
+      var left = (fineCoord(mk.x) / MAP_COLS * 100).toFixed(2);
+      var top = (fineCoord(mk.y) / MAP_ROWS * 100).toFixed(2);
       var icon = mapIconFor(mk.kind);
       var inner = icon ? '<span class="map-icon">' + icon + '</span>' : '<span class="pin"></span>';
       return '<div class="map-marker" data-marker-id="' + mk.id + '" style="left:' + left + '%;top:' + top + '%">' + inner + '</div>';
@@ -6167,6 +6284,7 @@
         }
         toggleMapTooltip(el.dataset.markerId);
       });
+      el.addEventListener("pointerdown", onMarkerPointerDown);
     });
     applyPartyHighlight();
     var list = $("map-markers-list");
@@ -6262,7 +6380,7 @@
     });
   }
 
-  async function onMapCellClick(x, y) {
+  async function onMapCellClick(x, y, fx, fy) {
     if (!configured) return setupNeeded();
     var key = x + "," + y;
     closeMapTooltip();
@@ -6305,7 +6423,12 @@
       if (!label || !label.trim()) return;
       var kindInput = prompt("Kind (" + MAP_KINDS.join(", ") + "). Leave blank for a plain dot:", "Place");
       var kind = normMapKind(kindInput);
-      var resMark = await db.from("map_markers").insert({ campaign_id: campaignId(),  map_id: currentMapId, x: x, y: y, label: label.trim(), kind: kind });
+      // Place at the exact tapped point inside the square, not the
+      // square centre, so a place can sit on its feature (a riverbank,
+      // a road). Falls back to the centre for calls without a point.
+      var px = (typeof fx === "number") ? fx : x + 0.5;
+      var py = (typeof fy === "number") ? fy : y + 0.5;
+      var resMark = await db.from("map_markers").insert({ campaign_id: campaignId(),  map_id: currentMapId, x: px, y: py, label: label.trim(), kind: kind });
       if (resMark.error) {
         alert("Could not add the place. Check the connection and try again.");
         return;
@@ -6315,7 +6438,8 @@
   }
 
   function markerAt(x, y) {
-    return mapMarkers.find(function (m) { return m.x === x && m.y === y; });
+    // A marker lives in a square if its precise point falls inside it.
+    return mapMarkers.find(function (m) { return Math.floor(m.x) === Math.floor(x) && Math.floor(m.y) === Math.floor(y); });
   }
 
   function pointName(p) {
@@ -6332,12 +6456,12 @@
       text.textContent = "Tap Measure, then tap two squares or places to see distance and travel time.";
       return;
     }
-    var ax = ((measureA.x + 0.5) / MAP_COLS * 100).toFixed(2);
-    var ay = ((measureA.y + 0.5) / MAP_ROWS * 100).toFixed(2);
+    var ax = (fineCoord(measureA.x) / MAP_COLS * 100).toFixed(2);
+    var ay = (fineCoord(measureA.y) / MAP_ROWS * 100).toFixed(2);
     var shapes = '<circle cx="' + ax + '%" cy="' + ay + '%" r="6" class="measure-dot"/>';
     if (measureB) {
-      var bx = ((measureB.x + 0.5) / MAP_COLS * 100).toFixed(2);
-      var by = ((measureB.y + 0.5) / MAP_ROWS * 100).toFixed(2);
+      var bx = (fineCoord(measureB.x) / MAP_COLS * 100).toFixed(2);
+      var by = (fineCoord(measureB.y) / MAP_ROWS * 100).toFixed(2);
       shapes += '<line x1="' + ax + '%" y1="' + ay + '%" x2="' + bx + '%" y2="' + by + '%" class="measure-line"/>' +
         '<circle cx="' + bx + '%" cy="' + by + '%" r="6" class="measure-dot"/>';
       var dx = measureB.x - measureA.x;
@@ -6363,7 +6487,7 @@
       mk = mapMarkers.find(function (m) { return m.id === loc.marker_id; });
     }
     if (!mk && mapMarkers && mapMarkers.length) mk = mapMarkers[0];
-    if (mk) return { fx: (mk.x + 0.5) / MAP_COLS, fy: (mk.y + 0.5) / MAP_ROWS };
+    if (mk) return { fx: fineCoord(mk.x) / MAP_COLS, fy: fineCoord(mk.y) / MAP_ROWS };
     return { fx: 0.5, fy: 0.5 };
   }
 
@@ -6972,6 +7096,9 @@
       var toggle = $("map-edit-toggle");
       toggle.textContent = mapEdit ? "Done" : "Edit map";
       toggle.classList.toggle("selected", mapEdit);
+      // The DM sees through the fog by role (see loadMapView), so this
+      // class is only the Edit-mode hook now, not what lifts the fog.
+      $("map-view").classList.toggle("map-editing", mapEdit);
       document.querySelectorAll(".edit-mode-btn").forEach(function (b) {
         b.classList.toggle("hidden", !mapEdit);
       });

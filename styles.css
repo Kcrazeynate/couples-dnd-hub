@@ -662,11 +662,10 @@ header .subtitle {
   padding: 0.5rem 0;
 }
 
-/* The menu is a most-used top level plus a collapsing Modes submenu
-   and quick links (How to Play, Campaign Settings, Settings). The
-   top tabs are always visible; each submenu header is a flat row
-   like the tabs, and its rows are indented so they read as
-   belonging to the group. */
+/* The menu is the most-used tabs plus a Settings button. Settings
+   holds everything else: Theme, Modes, Background test, Dice,
+   Notifications, Music, Campaign Settings, Account, the AI pages,
+   and How to Play. */
 .nav-menu-top + .nav-menu-sub,
 .nav-menu-sub + .nav-menu-sub,
 .nav-menu-sub + .nav-menu-quick {

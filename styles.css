@@ -662,10 +662,10 @@ header .subtitle {
   padding: 0.5rem 0;
 }
 
-/* The menu is the most-used tabs plus a Settings button. Settings
-   holds everything else: Theme, Modes, Background test, Dice,
-   Notifications, Music, Campaign Settings, Account, the AI pages,
-   and How to Play. */
+/* The menu is the most-used tabs, a Logs group (Turn log and
+   Campaign Log), and a Settings button. Settings holds everything
+   else: Theme, Modes, Background test, Dice, Notifications, Music,
+   Campaign Settings, Account, the AI pages, and How to Play. */
 .nav-menu-top + .nav-menu-sub,
 .nav-menu-sub + .nav-menu-sub,
 .nav-menu-sub + .nav-menu-quick {

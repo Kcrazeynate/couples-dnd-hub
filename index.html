@@ -647,9 +647,15 @@
           </div>
         </div>
         <div id="map-fs-controls" class="map-fs-controls hidden">
-          <button type="button" id="map-fs-zoom-out" class="map-fs-btn" aria-label="Zoom out">-</button>
-          <button type="button" id="map-fs-zoom-in" class="map-fs-btn" aria-label="Zoom in">+</button>
-          <button type="button" id="map-fs-exit" class="map-fs-btn" aria-label="Exit full screen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg></button>
+          <button type="button" id="map-fs-menu-btn" class="map-fs-btn" aria-label="Map menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+          <div id="map-fs-menu" class="map-fs-menu hidden">
+            <button type="button" id="map-fs-zoom-in" class="map-fs-menu-item">Zoom in</button>
+            <button type="button" id="map-fs-zoom-out" class="map-fs-menu-item">Zoom out</button>
+            <button type="button" id="map-fs-lock" class="map-fs-menu-item" aria-pressed="false">Lock map position</button>
+            <div class="map-fs-menu-label">Location</div>
+            <div id="map-fs-locations" class="map-fs-locations"></div>
+            <button type="button" id="map-fs-exit" class="map-fs-menu-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg><span>Exit full screen</span></button>
+          </div>
         </div>
         <div id="map-measure-result" class="map-measure-result">
           <span id="map-measure-text">Tap Measure, then tap two squares or places to see distance and travel time.</span>

@@ -4161,6 +4161,87 @@
     $("char-modal").classList.add("hidden");
   }
 
+  // ---------- Random character generator ----------
+  // Fills the character form with a random level 1 character. It only
+  // fills the form; nothing is saved until the Save button runs
+  // saveChar, so the normal flow still applies, including DM approval
+  // for a new player character. Skills, inventory, attacks, spells,
+  // features, and personality fields are left alone.
+
+  var RANDOM_RACES = ["Human", "Elf", "Dwarf", "Halfling", "Gnome", "Half-Elf", "Half-Orc", "Tiefling", "Dragonborn"];
+
+  // Hit die and ability priority per class, highest rolled score goes
+  // to the first ability in the list, so a Fighter gets a high
+  // Strength and a Wizard a high Intelligence.
+  var RANDOM_CLASSES = [
+    { name: "Barbarian", hitDie: 12, priority: ["str", "con", "dex", "wis", "cha", "int"] },
+    { name: "Bard", hitDie: 8, priority: ["cha", "dex", "con", "wis", "int", "str"] },
+    { name: "Cleric", hitDie: 8, priority: ["wis", "con", "str", "cha", "dex", "int"] },
+    { name: "Druid", hitDie: 8, priority: ["wis", "con", "dex", "int", "cha", "str"] },
+    { name: "Fighter", hitDie: 10, priority: ["str", "con", "dex", "wis", "cha", "int"] },
+    { name: "Monk", hitDie: 8, priority: ["dex", "wis", "con", "str", "cha", "int"] },
+    { name: "Paladin", hitDie: 10, priority: ["str", "cha", "con", "wis", "dex", "int"] },
+    { name: "Ranger", hitDie: 10, priority: ["dex", "wis", "con", "str", "int", "cha"] },
+    { name: "Rogue", hitDie: 8, priority: ["dex", "con", "int", "cha", "wis", "str"] },
+    { name: "Sorcerer", hitDie: 6, priority: ["cha", "con", "dex", "wis", "int", "str"] },
+    { name: "Warlock", hitDie: 8, priority: ["cha", "con", "dex", "wis", "int", "str"] },
+    { name: "Wizard", hitDie: 6, priority: ["int", "con", "dex", "wis", "cha", "str"] }
+  ];
+
+  var RANDOM_BACKGROUNDS = ["Acolyte", "Charlatan", "Criminal", "Entertainer", "Folk Hero", "Guild Artisan", "Hermit", "Noble", "Outlander", "Sage", "Soldier", "Urchin"];
+
+  var RANDOM_ALIGNMENTS = ["Lawful Good", "Neutral Good", "Chaotic Good", "Lawful Neutral", "True Neutral", "Chaotic Neutral", "Lawful Evil", "Neutral Evil", "Chaotic Evil"];
+
+  var RANDOM_NAMES = {
+    "Human": { first: ["Alden", "Bryn", "Cedric", "Elowen", "Gareth", "Isolde", "Rowan", "Tessa"], last: ["Ashford", "Blackwood", "Fairbanks", "Hawthorne", "Ironfield", "Marlowe"] },
+    "Elf": { first: ["Aerendyl", "Caladwen", "Elenion", "Faelar", "Illyria", "Kaelith", "Sylvaris", "Thalanil"], last: ["Amastacia", "Galanodel", "Liadon", "Moonwhisper", "Starweaver", "Windrunner"] },
+    "Dwarf": { first: ["Brogan", "Dagny", "Durgan", "Fenna", "Grimm", "Helga", "Rurik", "Sigrun"], last: ["Bronzebeard", "Forgehammer", "Ironfist", "Stonebrew", "Battlehammer", "Frostbeard"] },
+    "Halfling": { first: ["Berylla", "Cora", "Hamish", "Poppy", "Roscoe", "Sadie", "Tobin", "Willa"], last: ["Appleblossom", "Bramblefoot", "Goodbarrel", "Hayward", "Proudfoot", "Tealeaf"] },
+    "Gnome": { first: ["Alston", "Boddynock", "Duvall", "Nissa", "Orryn", "Tink", "Wrenn", "Zook"], last: ["Copperkettle", "Geargrinder", "Nackle", "Sparklebottom", "Timbers", "Wobblefoot"] },
+    "Half-Elf": { first: ["Arannis", "Cassian", "Jorah", "Lyra", "Seraphina", "Tamryn", "Valen", "Wrenna"], last: ["Ashford", "Galanodel", "Moonwhisper", "Fairbanks", "Starweaver", "Windrunner"] },
+    "Half-Orc": { first: ["Borg", "Durza", "Karguk", "Maza", "Rognar", "Shara", "Uglar", "Yavena"], last: ["Bonecrusher", "Gorefang", "Ironhide", "Skullsplitter", "Stormfist", "Wolfmaw"] },
+    "Tiefling": { first: ["Akmenos", "Ashara", "Bael", "Damaia", "Kael", "Nyx", "Ravyn", "Zepar"], last: ["Emberflame", "Hellbringer", "Nightshade", "Shadowborn", "Soulweaver", "Thornwhip"] },
+    "Dragonborn": { first: ["Arjhan", "Balasar", "Donaar", "Ghesh", "Heskan", "Kriv", "Medrash", "Sora"], last: ["Emberclaw", "Goldenscale", "Ironmaw", "Stormwing", "Thunderhide", "Wyrmblood"] }
+  };
+
+  function randomPick(list) {
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  // One ability score: roll 4d6, drop the lowest.
+  function rollAbilityScore() {
+    var rolls = [rollDie(6), rollDie(6), rollDie(6), rollDie(6)];
+    rolls.sort(function (a, b) { return a - b; });
+    return rolls[1] + rolls[2] + rolls[3];
+  }
+
+  function randomCharacter() {
+    var race = randomPick(RANDOM_RACES);
+    var cls = randomPick(RANDOM_CLASSES);
+    var names = RANDOM_NAMES[race] || RANDOM_NAMES["Human"];
+    var scores = [rollAbilityScore(), rollAbilityScore(), rollAbilityScore(), rollAbilityScore(), rollAbilityScore(), rollAbilityScore()];
+    scores.sort(function (a, b) { return b - a; });
+    var abilities = {};
+    cls.priority.forEach(function (ab, i) { abilities[ab] = scores[i]; });
+    var hp = Math.max(1, cls.hitDie + abilityMod(abilities.con));
+    $("char-name").value = randomPick(names.first) + " " + randomPick(names.last);
+    $("char-race").value = race;
+    $("char-class").value = cls.name;
+    $("char-background").value = randomPick(RANDOM_BACKGROUNDS);
+    $("char-level").value = 1;
+    $("char-hp").value = hp;
+    $("char-max-hp").value = hp;
+    $("char-ac").value = 10 + abilityMod(abilities.dex);
+    $("char-str").value = abilities.str;
+    $("char-dex").value = abilities.dex;
+    $("char-con").value = abilities.con;
+    $("char-int").value = abilities.int;
+    $("char-wis").value = abilities.wis;
+    $("char-cha").value = abilities.cha;
+    $("char-xp").value = 0;
+    $("char-alignment").value = randomPick(RANDOM_ALIGNMENTS);
+  }
+
   async function saveChar(e) {
     e.preventDefault();
     if (!configured) return setupNeeded();
@@ -7129,6 +7210,7 @@
     });
     $("log-form").addEventListener("submit", addLogEntry);
     $("char-form").addEventListener("submit", saveChar);
+    $("char-random").addEventListener("click", randomCharacter);
     $("char-cancel").addEventListener("click", closeCharModal);
     $("add-player-form").addEventListener("submit", function (e) {
       e.preventDefault();

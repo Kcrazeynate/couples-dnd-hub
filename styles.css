@@ -1789,6 +1789,21 @@ button.danger:hover {
 #map-view.map-fullscreen #map-places-unmarked-wrap {
   display: none;
 }
+/* The floating buttons (music, AI chat, preview eye, dice, menu)
+   live outside #map-view, so the rules above never reached them
+   and they stayed on top of the full-screen map. While the map is
+   full screen they go away too, along with the music panel and the
+   nav menu if either was open; the only control left is the
+   full-screen hamburger inside the map view. */
+body.map-fullscreen-on .music-float-btn,
+body.map-fullscreen-on .aichat-btn,
+body.map-fullscreen-on .preview-float-btn,
+body.map-fullscreen-on .dice-btn,
+body.map-fullscreen-on .menu-btn,
+body.map-fullscreen-on #music-panel,
+body.map-fullscreen-on #nav-menu {
+  display: none;
+}
 #map-view.map-fullscreen .map-viewport {
   /* The viewport is the whole screen; the wrap inside it is sized
      by mapFitScale, and margin auto centres it in the dimension

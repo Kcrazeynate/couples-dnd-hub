@@ -662,12 +662,14 @@ header .subtitle {
   padding: 0.5rem 0;
 }
 
-/* The menu is a most-used top level plus collapsing submenus (Modes,
-   AI, More). The top six tabs are always visible; each submenu header
-   is a flat row like the tabs, and its rows are indented so they read
-   as belonging to the group. */
+/* The menu is a most-used top level plus a collapsing Modes submenu
+   and quick links (How to Play, Campaign Settings, Settings). The
+   top tabs are always visible; each submenu header is a flat row
+   like the tabs, and its rows are indented so they read as
+   belonging to the group. */
 .nav-menu-top + .nav-menu-sub,
-.nav-menu-sub + .nav-menu-sub {
+.nav-menu-sub + .nav-menu-sub,
+.nav-menu-sub + .nav-menu-quick {
   margin-top: 0.75rem;
 }
 
@@ -3691,8 +3693,8 @@ body.light .ai-sub-toggle .nav-menu-sub-chevron {
   border-color: #67946a;
 }
 
-/* Theme row in the More submenu: the label on its own line, with
-   the three small option buttons in a row under it. The menu is
+/* Theme row on the Settings page: the label on its own line, with
+   the three small option buttons in a row under it. The row is
    narrow, so label plus buttons in one row overflowed and cut off
    the Dark button; the label now takes the full first line and the
    buttons share the second line evenly. Dark defaults here; the

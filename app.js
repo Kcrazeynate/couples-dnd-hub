@@ -2505,22 +2505,49 @@
     combat: { left: "assets/bg-combat-left.png", right: "assets/bg-combat-right.png" },
     rest: { left: "assets/bg-rest-left.png", right: "assets/bg-rest-right.png" }
   };
+  // Light theme background sets: Nathan's white line-art images, one
+  // per state, same shape as BG_SETS. Only mission (travel) exists
+  // so far (the village at dawn, bg-travel-light-*); the rest are
+  // null until he hands them over, and applyBackground falls back
+  // to plain parchment for those states. Do not invent images here.
+  var BG_SETS_LIGHT = {
+    idle: null,
+    mission: { left: "assets/bg-travel-light-left.png", right: "assets/bg-travel-light-right.png" },
+    combat: null,
+    rest: null
+  };
   var hasActiveQuest = false;
   var currentBgState = null;
+  var currentBgTheme = null;
   var bgFadeTimer = null;
 
   function applyBackground() {
     var state = bgTestOverride || (battleActive ? "combat" : (musicMood === "combat" ? "combat" : (musicMood === "travel" ? "mission" : (musicMood === "rest" ? "rest" : (hasActiveQuest ? "mission" : "idle")))));
-    if (state === currentBgState) return;
+    var theme = resolveTheme();
+    if (state === currentBgState && theme === currentBgTheme) return;
     var first = currentBgState === null;
     currentBgState = state;
-    var set = BG_SETS[state];
+    currentBgTheme = theme;
+    var set = theme === "light" ? BG_SETS_LIGHT[state] : BG_SETS[state];
     var left = $("bg-art-left");
     var right = $("bg-art-right");
     var leftB = $("bg-art-left-b");
     var rightB = $("bg-art-right-b");
     if (!left || !right || !leftB || !rightB) return;
     if (bgFadeTimer) clearTimeout(bgFadeTimer);
+    if (!set) {
+      // Light mode with no art for this state yet: plain parchment.
+      // Clear both layers at once, no morph; the parchment body
+      // shows through (the light CSS makes the layers transparent
+      // and hides the dark #bg-fade strip).
+      left.style.backgroundImage = "none";
+      right.style.backgroundImage = "none";
+      leftB.style.backgroundImage = "none";
+      rightB.style.backgroundImage = "none";
+      leftB.style.opacity = "0";
+      rightB.style.opacity = "0";
+      return;
+    }
     if (first) {
       // First load: set the base layer directly, no morph.
       left.style.backgroundImage = 'url("' + set.left + '")';
@@ -2560,6 +2587,70 @@
         img.src = BG_SETS[key][side];
       });
     });
+    // Light sets: only the ones that exist (null until Nathan hands
+    // the image over), same as the dark preload above.
+    Object.keys(BG_SETS_LIGHT).forEach(function (key) {
+      var set = BG_SETS_LIGHT[key];
+      if (!set) return;
+      ["left", "right"].forEach(function (side) {
+        var img = new Image();
+        img.src = set[side];
+      });
+    });
+  }
+
+  // ---------- theme: Auto / Light / Dark ----------
+  // Light and dark mode, per device. "auto" (the default) follows
+  // the device: window.matchMedia("(prefers-color-scheme: dark)"),
+  // so it tracks iOS Appearance (including the automatic day/night
+  // switch) and the Windows/Mac theme. Light and Dark override it.
+  // The preference lives in localStorage as hub-theme. applyTheme
+  // puts body.light on for light (dark is the default CSS), swaps
+  // the mobile browser chrome colour and the app logo to the ink
+  // mark on parchment, and re-runs applyBackground so the art
+  // swaps to the light sets. The inline script right after <body>
+  // in index.html does the same class + chrome-colour step before
+  // first paint, so the page never flashes the wrong theme; this
+  // is the live copy that also handles the logo, the buttons, and
+  // system changes. Binding and restore live in initApp.
+  var themePref = "auto";
+  var themeMedia = null;
+  try { themeMedia = window.matchMedia("(prefers-color-scheme: dark)"); } catch (e) {}
+
+  function readThemePref() {
+    var saved = null;
+    try { saved = window.localStorage.getItem("hub-theme"); } catch (e) {}
+    return (saved === "light" || saved === "dark" || saved === "auto") ? saved : "auto";
+  }
+
+  function resolveTheme() {
+    if (themePref === "light") return "light";
+    if (themePref === "dark") return "dark";
+    return (themeMedia && themeMedia.matches) ? "dark" : "light";
+  }
+
+  function updateThemeButtons() {
+    document.querySelectorAll("[data-theme-option]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.themeOption === themePref);
+    });
+  }
+
+  function applyTheme() {
+    var theme = resolveTheme();
+    document.body.classList.toggle("light", theme === "light");
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme === "light" ? "#f3ead3" : "#211910");
+    var logo = document.querySelector(".app-logo-mark");
+    if (logo) logo.src = theme === "light" ? "assets/logo-mark-ink.png?v=2" : "assets/logo-mark.png?v=2";
+    updateThemeButtons();
+    applyBackground();
+  }
+
+  function setThemePref(pref) {
+    if (pref !== "light" && pref !== "dark" && pref !== "auto") return;
+    themePref = pref;
+    try { window.localStorage.setItem("hub-theme", pref); } catch (e) {}
+    applyTheme();
   }
 
   function areaMapLabel(url) {
@@ -7103,6 +7194,26 @@
     window.addEventListener("resize", function () {
       if (musicPanel && !musicPanel.classList.contains("hidden")) musicTitleMarquee();
     });
+
+    // ---------- theme: Auto / Light / Dark ----------
+    // The functions live near applyBackground (top level); this is
+    // the wiring. The Theme row is in the More submenu, available
+    // to every player, not DM-only. Follow the device while the
+    // preference is auto: a system theme change (iOS day/night
+    // switch, PC theme change) re-applies.
+    document.querySelectorAll("[data-theme-option]").forEach(function (btn) {
+      btn.addEventListener("click", function () { setThemePref(btn.dataset.themeOption); });
+    });
+    if (themeMedia) {
+      var onSystemTheme = function () { if (themePref === "auto") applyTheme(); };
+      if (themeMedia.addEventListener) themeMedia.addEventListener("change", onSystemTheme);
+      else if (themeMedia.addListener) themeMedia.addListener(onSystemTheme);
+    }
+    // Restore the saved preference (default auto) and apply it. The
+    // early inline script already set the class, so this is the logo,
+    // the buttons, and the background catching up.
+    themePref = readThemePref();
+    applyTheme();
 
     // ---------- hub modes: View / Interact / Dungeon Master ----------
     // View hides every input (anything tagged data-mode). Interact shows

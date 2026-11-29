@@ -3117,8 +3117,9 @@ body.store #bg-fade {
 
 .home-hero-img {
   width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
+  aspect-ratio: 1925 / 817;
+  object-fit: contain;
+  background-color: #f3ead3;
   display: block;
   border-radius: 16px;
   margin-top: 1.5rem;

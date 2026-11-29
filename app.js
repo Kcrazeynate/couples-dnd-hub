@@ -1070,7 +1070,7 @@
   // breaks while the columns are missing. Once it runs, the code
   // check takes effect.
 
-  var INVITE_BASE_URL = "https://kcrazeynate.github.io/couples-dnd-hub/";
+  var INVITE_BASE_URL = "https://kcrazeynate.github.io/the-quest-table/";
 
   function inviteLink(id) {
     if (!id) return null;
@@ -2413,7 +2413,7 @@
   }
 
   // ---------- Area maps on log entries ----------
-  var HUB_BASE = "https://kcrazeynate.github.io/couples-dnd-hub/assets/";
+  var HUB_BASE = "https://kcrazeynate.github.io/the-quest-table/assets/";
   // Each area map sits in one world square (wx, wy are the world-map
   // grid indices). The world square is the anchor: the area map is a
   // small patch of ground centered on its marker in that square.
@@ -3883,7 +3883,7 @@
     return dots;
   }
 
-  var HUB_URL = "https://kcrazeynate.github.io/couples-dnd-hub/";
+  var HUB_URL = "https://kcrazeynate.github.io/the-quest-table/";
 
   function isNpcPlayer(player) {
     return String(player || "").indexOf("npc_") === 0;

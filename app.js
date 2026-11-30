@@ -1669,6 +1669,25 @@
       var specifics = Array.prototype.slice.call(group.querySelectorAll("[data-looking-for]")).filter(function (b) { return !isAnyBox(b); });
       anyBox.checked = specifics.length > 0 && specifics.every(function (b) { return b.checked; });
     });
+    updateLookingForGroupHints();
+  }
+
+  // Collapsed group headers show what is picked in that group, so the
+  // user can see their choices without opening it.
+  function updateLookingForGroupHints() {
+    document.querySelectorAll(".looking-for-group").forEach(function (group) {
+      var hint = group.querySelector(".looking-for-group-picked");
+      if (!hint) return;
+      var specifics = Array.prototype.slice.call(group.querySelectorAll("[data-looking-for]")).filter(function (b) { return !isAnyBox(b); });
+      var picked = specifics.filter(function (b) { return b.checked; });
+      if (!picked.length) { hint.textContent = ""; return; }
+      if (picked.length === specifics.length) { hint.textContent = "Any"; return; }
+      if (picked.length <= 2) {
+        hint.textContent = picked.map(function (b) { return LOOKING_FOR_LABELS[b.dataset.lookingFor]; }).join(", ");
+        return;
+      }
+      hint.textContent = picked.length + " picked";
+    });
   }
 
   function setLookingFor(values) {
@@ -1705,7 +1724,11 @@
 
   function openLookingForModal() {
     var modal = $("looking-for-modal");
-    if (modal) modal.classList.remove("hidden");
+    if (!modal) return;
+    // Groups start collapsed every time the modal opens.
+    modal.querySelectorAll(".looking-for-group").forEach(function (g) { g.classList.remove("open"); });
+    updateLookingForGroupHints();
+    modal.classList.remove("hidden");
   }
 
   function closeLookingForModal() {
@@ -1720,6 +1743,12 @@
     if (done) done.addEventListener("click", closeLookingForModal);
     var modal = $("looking-for-modal");
     if (modal) modal.addEventListener("click", function (e) { if (e.target === modal) closeLookingForModal(); });
+    document.querySelectorAll(".looking-for-group-toggle").forEach(function (toggle) {
+      toggle.addEventListener("click", function () {
+        var group = toggle.closest(".looking-for-group");
+        if (group) group.classList.toggle("open");
+      });
+    });
     lookingForBoxes().forEach(function (box) {
       box.addEventListener("change", function () {
         var group = box.closest(".looking-for-group");

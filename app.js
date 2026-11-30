@@ -3593,7 +3593,6 @@
     board: loadMessages,
     log: loadLogEntries,
     state: loadState,
-    aichat: loadAiChat,
     characters: loadCharacters,
     companions: loadCompanions,
     quests: loadQuests,
@@ -4656,6 +4655,30 @@
     themePref = pref;
     try { window.localStorage.setItem("hub-theme", pref); } catch (e) {}
     applyTheme();
+  }
+
+  // Handedness: Right puts the floating buttons (Home, dice, music)
+  // and the menu at the bottom right, under a right thumb; Left
+  // mirrors them to the bottom left. The preference lives in
+  // localStorage as hub-handedness; applyHandedness puts
+  // body.hand-left on for left (right is the default CSS).
+  var handPref = "right";
+  function readHandPref() {
+    var saved = null;
+    try { saved = window.localStorage.getItem("hub-handedness"); } catch (e) {}
+    return (saved === "left" || saved === "right") ? saved : "right";
+  }
+  function applyHandedness() {
+    document.body.classList.toggle("hand-left", handPref === "left");
+    document.querySelectorAll("[data-hand-option]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.handOption === handPref);
+    });
+  }
+  function setHandPref(pref) {
+    if (pref !== "left" && pref !== "right") return;
+    handPref = pref;
+    try { window.localStorage.setItem("hub-handedness", pref); } catch (e) {}
+    applyHandedness();
   }
 
   function areaMapLabel(url) {
@@ -9402,6 +9425,7 @@
     function toggleMenu() {
       if (navMenu.classList.contains("hidden")) {
         closeMusicPanel();
+        closeAiChatPanel();
         navMenu.classList.remove("hidden");
         menuBackdrop.classList.remove("hidden");
         menuBtn.classList.add("open");
@@ -9421,9 +9445,9 @@
       }
     }
     menuBtn.addEventListener("click", toggleMenu);
-    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); });
+    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); }
+      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); closeAiChatPanel(); }
     });
 
     // Buttons with no data-tab (Sign out) get their own handlers
@@ -9456,7 +9480,7 @@
     // closes the menu (if open) and jumps to the Dice tab.
     var diceBtn = $("dice-btn");
     if (diceBtn) {
-      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); });
+      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
     }
 
     // A smaller floating button to the left of the hamburger button,
@@ -9467,7 +9491,7 @@
     // floating button.
     var homeBtn = $("home-btn");
     if (homeBtn) {
-      homeBtn.addEventListener("click", function () { switchTab("home"); closeMenu(); closeMusicPanel(); });
+      homeBtn.addEventListener("click", function () { switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
     }
 
     // ---------- floating music button ----------
@@ -9495,6 +9519,7 @@
       if (!musicPanel) return;
       if (musicPanel.classList.contains("hidden")) {
         closeMenu();
+        closeAiChatPanel();
         musicPanel.classList.remove("hidden");
         if (menuBackdrop) menuBackdrop.classList.remove("hidden");
         if (musicBtn) {
@@ -9510,6 +9535,33 @@
     if (musicBtn) {
       musicBtn.addEventListener("click", toggleMusicPanel);
     }
+
+    // ---------- AI Chat popup ----------
+    // The chat lives in a floating panel like the music controls,
+    // not a tab: it opens over whatever the player was doing, and
+    // closing it (the X, a tap outside, Escape, or switching tabs)
+    // puts them straight back where they were. One popup at a time:
+    // opening the chat closes the music panel, and opening the music
+    // panel closes the chat. The Settings AI Chat button opens it.
+    var aiChatPanel = $("aichat-panel");
+    function closeAiChatPanel() {
+      if (!aiChatPanel) return;
+      aiChatPanel.classList.add("hidden");
+      if (menuBackdrop) menuBackdrop.classList.add("hidden");
+    }
+    function openAiChatPanel() {
+      if (!aiChatPanel) return;
+      closeMenu();
+      closeMusicPanel();
+      aiChatPanel.classList.remove("hidden");
+      if (menuBackdrop) menuBackdrop.classList.remove("hidden");
+      loadAiChat();
+    }
+    var aiChatCloseBtn = $("aichat-close");
+    if (aiChatCloseBtn) aiChatCloseBtn.addEventListener("click", closeAiChatPanel);
+    document.querySelectorAll("[data-open-aichat]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openAiChatPanel(); });
+    });
     // Re-check the title scroll when the window size changes, so a
     // title that fits after a rotation stops scrolling and one that
     // no longer fits starts.
@@ -9536,6 +9588,13 @@
     // the buttons, and the background catching up.
     themePref = readThemePref();
     applyTheme();
+
+    // Handedness restore and wiring, mirroring the theme row above.
+    document.querySelectorAll("[data-hand-option]").forEach(function (btn) {
+      btn.addEventListener("click", function () { setHandPref(btn.dataset.handOption); });
+    });
+    handPref = readHandPref();
+    applyHandedness();
 
     // ---------- hub modes: View / Interact / Dungeon Master ----------
     // View hides every input (anything tagged data-mode). Interact shows
@@ -9703,6 +9762,7 @@
       previewFloatBtn.addEventListener("click", function () {
         closeMenu();
         closeMusicPanel();
+        closeAiChatPanel();
         if (previewMode) exitPreview();
         else enterPreview();
       });

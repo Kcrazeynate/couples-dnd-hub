@@ -2495,22 +2495,23 @@
     if (ratingBox) await renderBoardRating(c, ratingBox);
   }
 
-  // A player may rate when any of these is true: the DM marked the
-  // campaign complete, every quest in it is Done, or the player
-  // played in it and left. The last one matters most: nobody should
-  // be stuck in a bad campaign with no way to say so.
+  // Whether the signed-in user may rate a campaign is decided by the
+  // database, not the app: public.can_rate_campaign says yes when the
+  // user played in the campaign, is not its owner, and any of the
+  // three conditions holds (the DM marked it complete, every quest is
+  // Done, or the user played and left). The function matches the RLS
+  // policy, so the app and the database agree. When the function is
+  // missing (the Phase 3 migration has not run) the RPC errors, and
+  // the rating box says the update is needed instead of crashing.
   async function boardRatingEligibility(c) {
     if (!currentUser) return { eligible: false };
-    if (c.completed_at) return { eligible: true };
     try {
-      var q = await db.from("quests").select("id, status").eq("campaign_id", c.id);
-      if (!q.error && q.data && q.data.length && q.data.every(function (x) { return x.status === "Done"; })) return { eligible: true };
-    } catch (e) {}
-    try {
-      var p = await db.from("campaign_players").select("left_at").eq("campaign_id", c.id).eq("user_id", currentUser.id).single();
-      if (!p.error && p.data && p.data.left_at) return { eligible: true };
-    } catch (e) {}
-    return { eligible: false };
+      var res = await db.rpc("can_rate_campaign", { p_campaign_id: c.id });
+      if (res.error) return { eligible: false, missing: true };
+      return { eligible: res.data === true };
+    } catch (e) {
+      return { eligible: false, missing: true };
+    }
   }
 
   async function renderBoardRating(c, box) {
@@ -2528,6 +2529,10 @@
       return;
     }
     var el = await boardRatingEligibility(c);
+    if (el.missing) {
+      box.innerHTML = head + '<p class="hint">Ratings need the database update. Run migrations/phase3-mission-board.sql in the SQL editor first.</p>';
+      return;
+    }
     if (!el.eligible) {
       box.innerHTML = head + '<p class="hint">Rating opens after the campaign ends, or after you have played in it and left.</p>';
       return;

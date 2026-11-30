@@ -1,28 +1,14 @@
 -- Phase 3 — Mission Board (Looking for a Campaign Boards).
 -- Run in the Supabase SQL editor. One file, idempotent where it can be.
+-- Run the chunks in order: 1, then 2, then 3.
 --
--- 1. Campaigns get categories: a JSON array of the same option values
---    the profile checklist uses (long, short, dungeon-crawl, epic-quest,
---    mystery, intrigue, hexcrawl, heist, survival, war, roleplay, casual,
---    adult, family). The DM sets them when listing a campaign, or their
---    AI picks the best fit; the starter campaigns carry theirs in the
---    app (they are landing-page cards, not campaign rows).
--- 2. Campaigns get completed_at: the DM marks a campaign complete when
---    the story ends. A player may rate a campaign when any of these is
---    true: the DM marked it complete, all of its quests are Done, or the
---    player left after playing in it.
--- 3. campaign_ratings: one 1-5 star rating per player per campaign.
---    Only a player who played in the campaign and is eligible may write
---    their row; anyone signed in can read.
--- 4. campaign_players: a permanent record of everyone who ever joined
---    a campaign, kept in sync by a trigger on campaign_members, so a
---    player who left can still rate it. Existing members are backfilled
---    here.
--- 5. join_campaign and move_character are tightened: joins to a finished
---    campaign are refused, the join race is closed with on conflict,
---    the code comparison trims both sides, and execute is granted only
---    to authenticated users.
+-- Chunk 1 creates the tables and the rating check. The rating check
+-- reads campaign_players, so that table is created in chunk 1, before
+-- the function, not in chunk 2.
+-- Chunk 2 adds the trigger that keeps campaign_players in sync.
+-- Chunk 3 replaces join_campaign and move_character.
 
+-- Chunk 1: campaign columns, ratings table, players table, rating check.
 begin;
 
 -- 1. Campaign categories.
@@ -61,6 +47,27 @@ drop trigger if exists campaign_ratings_updated_at on public.campaign_ratings;
 create trigger campaign_ratings_updated_at
   before update on public.campaign_ratings
   for each row execute function public.set_campaign_rating_updated_at();
+
+-- 4. Permanent record of everyone who ever played in a campaign.
+-- Created here, before can_rate_campaign, because that function reads it.
+create table if not exists public.campaign_players (
+  campaign_id uuid not null references public.campaigns(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  joined_at timestamptz not null default now(),
+  left_at timestamptz,
+  primary key (campaign_id, user_id)
+);
+
+alter table public.campaign_players enable row level security;
+
+drop policy if exists "Players read" on public.campaign_players;
+create policy "Players read" on public.campaign_players for select
+  using (auth.uid() is not null);
+
+-- Backfill: everyone who is a member now has played here.
+insert into public.campaign_players (campaign_id, user_id, joined_at)
+select campaign_id, user_id, joined_at from public.campaign_members
+on conflict (campaign_id, user_id) do nothing;
 
 -- Who may rate a campaign: the caller played in it, is not its owner,
 -- and any of these is true: the DM marked it complete, all of its
@@ -131,29 +138,13 @@ drop policy if exists "Own rating delete" on public.campaign_ratings;
 create policy "Own rating delete" on public.campaign_ratings for delete
   using (user_id = auth.uid());
 
--- 4. Permanent record of everyone who ever played in a campaign.
-create table if not exists public.campaign_players (
-  campaign_id uuid not null references public.campaigns(id) on delete cascade,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  joined_at timestamptz not null default now(),
-  left_at timestamptz,
-  primary key (campaign_id, user_id)
-);
+commit;
 
-alter table public.campaign_players enable row level security;
+-- Chunk 2: the trigger that keeps campaign_players in sync with
+-- campaign_members, so every path that adds or removes a member
+-- (join, invite, kick, owner transfer, character move) records it.
+begin;
 
-drop policy if exists "Players read" on public.campaign_players;
-create policy "Players read" on public.campaign_players for select
-  using (auth.uid() is not null);
-
--- Backfill: everyone who is a member now has played here.
-insert into public.campaign_players (campaign_id, user_id, joined_at)
-select campaign_id, user_id, joined_at from public.campaign_members
-on conflict (campaign_id, user_id) do nothing;
-
--- Keep campaign_players in sync with campaign_members, so every path
--- that adds or removes a member (join, invite, kick, owner transfer,
--- character move) records it here. This is the only writer.
 create or replace function public.sync_campaign_players()
 returns trigger
 language plpgsql
@@ -182,9 +173,11 @@ create trigger campaign_members_sync_players
   after insert or delete on public.campaign_members
   for each row execute function public.sync_campaign_players();
 
--- 5. join_campaign: refuses finished campaigns, closes the join race
--- with on conflict, trims both sides of the code comparison, and
--- inserts the membership once. The trigger records the player.
+commit;
+
+-- Chunk 3: join_campaign and move_character, tightened.
+begin;
+
 create or replace function public.join_campaign(p_campaign_id uuid, p_code text)
 returns boolean
 language plpgsql
@@ -240,9 +233,6 @@ $$;
 revoke execute on function public.join_campaign(uuid, text) from public, anon;
 grant execute on function public.join_campaign(uuid, text) to authenticated;
 
--- 6. move_character: the trigger stamps left_at when the membership
--- is removed, so a player who moved out can still rate the campaign
--- they left. The rest of the function is unchanged from Step 4.
 create or replace function public.move_character(p_character_id uuid, p_target_campaign_id uuid)
 returns void
 language plpgsql

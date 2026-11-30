@@ -1227,6 +1227,59 @@ button.danger:hover {
   color: #fff;
 }
 
+/* Party member rows on the party card: one row per member, with the
+   vote-to-kick and kick buttons beside them. */
+.party-members {
+  margin-top: 0.5rem;
+}
+
+.party-member {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  border-top: 1px solid rgba(240, 201, 106, 0.15);
+}
+
+.party-member-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.party-member-actions button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.85rem;
+  margin-top: 0;
+}
+
+.party-member-actions button.small-danger {
+  background: #a33327;
+  color: #fff;
+}
+
+/* Transfer DM: a quiet control, only rendered for the current DM. */
+.party-transfer {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  color: #b3a284;
+}
+
+.party-transfer select {
+  display: inline-block;
+  width: auto;
+  margin: 0 0.4rem;
+  padding: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.party-transfer button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.85rem;
+  margin-top: 0;
+}
+
 /* Character cards */
 
 .char-head {

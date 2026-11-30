@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=127">
+<link rel="stylesheet" href="styles.css?v=128">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -248,8 +248,8 @@
             <input type="text" id="profile-display-name" placeholder="How other players see you">
             <label for="profile-bio">Bio</label>
             <textarea id="profile-bio" rows="3" placeholder="A short bio, game-related only"></textarea>
-            <label for="profile-looking-for">What kind of quest are you looking to play?</label>
-            <input type="text" id="profile-looking-for" placeholder="e.g. A long mystery campaign, heavy on roleplay">
+            <label>What kind of quest are you looking to play?</label>
+            <div class="row"><button type="button" id="profile-looking-for-btn">Choose what you are looking for</button></div>
             <div class="row">
               <button type="submit">Save profile</button>
             </div>
@@ -1180,7 +1180,47 @@
   </div>
 </div>
 
+<!-- Looking-for picker: the "what kind of quest are you looking to
+     play" field is a checklist, not free text, so the choices match the
+     Looking for a Campaign Boards exactly. Check as many as you like. -->
+<div id="looking-for-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="looking-for-title">
+  <div class="modal-box">
+    <h2 id="looking-for-title">What kind of quest are you looking to play?</h2>
+    <p class="hint">Check as many as you like. These match the boards, so groups looking for players can find you.</p>
+    <div class="looking-for-group">
+      <p class="title">Length</p>
+      <label class="check"><input type="checkbox" data-looking-for="any-length"> Any length</label>
+      <label class="check"><input type="checkbox" data-looking-for="long"> Long campaign</label>
+      <label class="check"><input type="checkbox" data-looking-for="short"> Short campaign</label>
+    </div>
+    <div class="looking-for-group">
+      <p class="title">Theme</p>
+      <label class="check"><input type="checkbox" data-looking-for="any-theme"> Any theme</label>
+      <label class="check"><input type="checkbox" data-looking-for="action"> Action</label>
+      <label class="check"><input type="checkbox" data-looking-for="mystery"> Mystery</label>
+      <label class="check"><input type="checkbox" data-looking-for="romance"> Romance</label>
+      <label class="check"><input type="checkbox" data-looking-for="horror"> Horror</label>
+      <label class="check"><input type="checkbox" data-looking-for="adventure"> Adventure</label>
+    </div>
+    <div class="looking-for-group">
+      <p class="title">Play style</p>
+      <label class="check"><input type="checkbox" data-looking-for="any-playstyle"> Any play style</label>
+      <label class="check"><input type="checkbox" data-looking-for="roleplay"> Roleplay</label>
+      <label class="check"><input type="checkbox" data-looking-for="casual"> Casual</label>
+    </div>
+    <div class="looking-for-group">
+      <p class="title">Content rating</p>
+      <label class="check"><input type="checkbox" data-looking-for="any-rating"> Any rating</label>
+      <label class="check"><input type="checkbox" data-looking-for="adult"> Adult</label>
+      <label class="check"><input type="checkbox" data-looking-for="family"> Family friendly</label>
+    </div>
+    <div class="row">
+      <button type="button" id="looking-for-done">Done</button>
+    </div>
+  </div>
+</div>
+
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=165"></script>
+<script src="app.js?v=166"></script>
 </body>
 </html>

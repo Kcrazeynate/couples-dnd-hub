@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=126">
+<link rel="stylesheet" href="styles.css?v=127">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -234,18 +234,56 @@
 
   <main>
     <section id="tab-home" class="tab-panel active">
-      <div class="row home-title-row">
-        <h2 id="home-campaign-name">Home</h2>
-        <button type="button" id="home-share-btn">Share this campaign</button>
-        <button type="button" id="home-settings-btn">Campaign settings</button>
+      <div id="home-profile-view" class="hidden">
+        <h2 id="home-profile-name">Your profile</h2>
+        <div class="row profile-tabs">
+          <button type="button" class="profile-tab active" data-profile-tab="profile">Profile</button>
+          <button type="button" class="profile-tab" data-profile-tab="vault">Character Vault</button>
+          <button type="button" class="profile-tab" data-profile-tab="campaigns">Campaigns</button>
+        </div>
+        <div id="profile-panel-profile" class="profile-panel">
+          <p class="hint hidden" id="profile-unavailable"></p>
+          <form id="profile-form" class="form" data-mode="interact">
+            <label for="profile-display-name">Display name</label>
+            <input type="text" id="profile-display-name" placeholder="How other players see you">
+            <label for="profile-bio">Bio</label>
+            <textarea id="profile-bio" rows="3" placeholder="A short bio, game-related only"></textarea>
+            <label for="profile-looking-for">What kind of quest are you looking to play?</label>
+            <input type="text" id="profile-looking-for" placeholder="e.g. A long mystery campaign, heavy on roleplay">
+            <div class="row">
+              <button type="submit">Save profile</button>
+            </div>
+            <p class="hint" id="profile-save-status"></p>
+          </form>
+          <h3>Your game record</h3>
+          <div id="profile-record" class="list"></div>
+        </div>
+        <div id="profile-panel-vault" class="profile-panel hidden">
+          <p class="hint">Characters in your vault belong to no campaign yet. Build one here, then bring it into a campaign when you join one.</p>
+          <div class="row"><button type="button" id="vault-new-btn" data-mode="interact">New character</button></div>
+          <div id="vault-list" class="list"></div>
+        </div>
+        <div id="profile-panel-campaigns" class="profile-panel hidden">
+          <div id="profile-campaigns-list" class="list"></div>
+        </div>
       </div>
-      <div id="home-campaign-picker"></div>
-      <h3>Your party</h3>
-      <div id="home-party" class="list"></div>
-      <h3>What's going on</h3>
-      <div id="home-glance"></div>
-      <h3>Last few moves</h3>
-      <div id="home-moves" class="list"></div>
+      <div id="home-campaign-view">
+        <div class="row hidden" id="home-back-profile-row">
+          <button type="button" id="home-back-profile-btn">Back to profile</button>
+        </div>
+        <div class="row home-title-row">
+          <h2 id="home-campaign-name">Home</h2>
+          <button type="button" id="home-share-btn">Share this campaign</button>
+          <button type="button" id="home-settings-btn">Campaign settings</button>
+        </div>
+        <div id="home-campaign-picker"></div>
+        <h3>Your party</h3>
+        <div id="home-party" class="list"></div>
+        <h3>What's going on</h3>
+        <div id="home-glance"></div>
+        <h3>Last few moves</h3>
+        <div id="home-moves" class="list"></div>
+      </div>
     </section>
 
     <section id="tab-board" class="tab-panel">
@@ -1143,6 +1181,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=163"></script>
+<script src="app.js?v=164"></script>
 </body>
 </html>

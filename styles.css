@@ -432,12 +432,12 @@ header .subtitle {
    to the bottom-left so the two never collide. The four buttons form
    a 2x2 cluster at the bottom-right: a smaller dice button directly
    above the menu button, so the dice roller is one tap away from any
-   tab; a smaller chat button to the left of the menu button at the
-   same height, so the AI Chat is one tap away too; and a smaller
-   music button directly above the chat button, which pops out the
+   tab; a smaller home button to the left of the menu button at the
+   same height, so Home is one tap away too; and a smaller
+   music button directly above the home button, which pops out the
    music controls (song title, volume, play/pause). The menu panel
    anchors above the dice button, and the music panel anchors above
-   the music button, so the panels never cover the buttons. The chat
+   the music button, so the panels never cover the buttons. The home
    and music buttons sit underneath the panel area when the menu is
    open, the same way the menu button does. */
 
@@ -473,10 +473,10 @@ header .subtitle {
   outline-offset: 3px;
 }
 
-/* Floating AI Chat button: same size and style as the dice button,
+/* Floating Home button: same size and style as the dice button,
    sitting to the left of the menu button at the same height, with a
    small gap between them. Visible in all modes. */
-.aichat-btn {
+.home-btn {
   position: fixed;
   right: calc(var(--float-right) + 56px + 12px);
   bottom: max(12px, env(safe-area-inset-bottom));
@@ -493,23 +493,23 @@ header .subtitle {
   padding: 0;
 }
 
-.aichat-btn svg {
+.home-btn svg {
   width: 24px;
   height: 24px;
 }
 
-.aichat-btn:hover {
+.home-btn:hover {
   background: #342f27;
   border-color: #f0c96a;
 }
 
-.aichat-btn:focus-visible {
+.home-btn:focus-visible {
   outline: 3px solid #d9a441;
   outline-offset: 3px;
 }
 
-/* Floating preview toggle: same size and style as the chat button,
-   sitting to the left of the chat button at the same height, with a
+/* Floating preview toggle: same size and style as the home button,
+   sitting to the left of the home button at the same height, with a
    small gap between them. DM-only and only while signed in, so it
    starts hidden and is shown by the app once the role is known.
    When preview is on, the pressed state brightens the border and
@@ -551,9 +551,9 @@ header .subtitle {
   border-color: #f0c96a;
 }
 
-/* Floating music button: slightly smaller than the dice and chat
-   buttons, shifted right of the chat button so it sits an equal
-   distance from the dice button and the chat button. Visible in
+/* Floating music button: slightly smaller than the dice and home
+   buttons, shifted right of the home button so it sits an equal
+   distance from the dice button and the home button. Visible in
    all modes. Tapping it pops out the music controls panel. */
 .music-float-btn {
   position: fixed;
@@ -855,14 +855,14 @@ body.mode-interact [data-mode="dm"] {
     height: 22px;
   }
 
-  .aichat-btn {
+  .home-btn {
     right: calc(max(14px, env(safe-area-inset-right)) + 52px + 10px);
     bottom: max(12px, env(safe-area-inset-bottom));
     width: 40px;
     height: 40px;
   }
 
-  .aichat-btn svg {
+  .home-btn svg {
     width: 22px;
     height: 22px;
   }
@@ -1882,7 +1882,7 @@ button.danger:hover {
    nav menu if either was open; the only control left is the
    full-screen hamburger inside the map view. */
 body.map-fullscreen-on .music-float-btn,
-body.map-fullscreen-on .aichat-btn,
+body.map-fullscreen-on .home-btn,
 body.map-fullscreen-on .preview-float-btn,
 body.map-fullscreen-on .dice-btn,
 body.map-fullscreen-on .menu-btn,
@@ -2810,6 +2810,29 @@ header {
   flex: 1;
   min-width: 0;
   width: auto;
+}
+
+/* DM mode selector in the music pop-out: Auto follows the automatic
+   mood, a picked mood overrides it. DM-only (data-mode="dm"), so it
+   shows only in DM mode. */
+.music-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0.5rem;
+  font-size: 14px;
+  color: #c9a86a;
+}
+
+.music-mode-row select {
+  flex: 1;
+  min-width: 0;
+  background: #342f27;
+  color: #f0c96a;
+  border: 1px solid #7a6238;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 14px;
 }
 
 .music-btn {

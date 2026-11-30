@@ -856,7 +856,7 @@
   async function kickPartyMemberFlow(partyId, targetUserId) {
     var party = partyById(partyId);
     if (!party) return;
-    var label = "Member " + String(targetUserId).slice(0, 8);
+    var label = profileName(targetUserId);
     if (!confirm("Kick " + label + " from " + party.name + "? Their characters in the party's campaigns go back to their vault.")) return;
     var res;
     try { res = await db.rpc("remove_party_member", { p_party_id: partyId, p_user_id: targetUserId }); } catch (e) { res = { error: e }; }
@@ -991,9 +991,9 @@
       return;
     }
     // Members of each party, for the DM to see. Emails are not
-    // visible to the app, so members show as a masked short user id
-    // with an eye button to reveal it, with "you" for the signed-in
-    // user, the same as campaign members.
+    // visible to the app, so members show by their profile display
+    // name (gamer tag), or "Player" when they have not set one, with
+    // "you" for the signed-in user, the same as campaign members.
     // Kick votes ride along: each member row shows the vote button
     // (players) or the vote count and Kick button (DM). If the
     // votes table is not there yet, the read fails and the rows
@@ -1001,6 +1001,7 @@
     var memberRows = [];
     var mRes = await db.from("party_members").select("party_id, user_id, role").in("party_id", myParties.map(function (p) { return p.id; }));
     if (!mRes.error && mRes.data) memberRows = mRes.data;
+    await loadProfileNames(memberRows.map(function (m) { return m.user_id; }));
     var voteRows = [];
     var vRes = await db.from("party_kick_votes").select("party_id, target_user_id, voter_user_id").in("party_id", myParties.map(function (p) { return p.id; }));
     if (!vRes.error && vRes.data) voteRows = vRes.data;
@@ -1012,7 +1013,7 @@
       var memberHtml = members.length
         ? '<div class="party-members">' + members.map(function (m) {
             var you = currentUser && m.user_id === currentUser.id;
-            var labelHtml = (you ? "You" : maskedMemberIdHtml(m.user_id)) + (m.role === "dm" ? " (DM)" : "");
+            var labelHtml = (you ? "You" : escapeHtml(profileName(m.user_id))) + (m.role === "dm" ? " (DM)" : "");
             var actions = "";
             var votesAgainst = voteRows.filter(function (v) { return v.party_id === p.id && v.target_user_id === m.user_id; });
             if (!you && m.role !== "dm" && !dm) {
@@ -1045,7 +1046,7 @@
         if (others.length) {
           transferHtml = '<div class="party-transfer"><label>Transfer DM</label><select data-party-transfer-select="' + p.id + '">' +
             others.map(function (m) {
-              return '<option value="' + m.user_id + '">' + escapeHtml("Member " + String(m.user_id).slice(0, 8)) + '</option>';
+              return '<option value="' + m.user_id + '">' + escapeHtml(profileName(m.user_id)) + '</option>';
             }).join("") + '</select><button type="button" data-party-transfer="' + p.id + '">Transfer</button></div>';
         }
       }
@@ -1095,7 +1096,6 @@
         if (newDm) transferPartyDmFlow(pid, newDm);
       });
     });
-    bindMemberIdEyes(list);
   }
 
   async function signOut() {
@@ -1315,32 +1315,29 @@
     });
   }
 
-  // Member IDs are masked by default, like a password: the row shows
-  // dots, and a small eye button reveals the short id. The full user
-  // id is already in the page (vote/kick buttons carry it), so this
-  // is about what is shown on screen, not a security boundary.
-  var EYE_SVG = '<svg class="icon-eye" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
-  var EYE_OFF_SVG = '<svg class="icon-eye-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  // Profile display names (gamer tags) for member lists. The auth user
+  // id is backend info and is never shown on screen; members are
+  // shown by their profile display name, or "Player" when they have
+  // not set one. The cache is filled by loadProfileNames whenever a
+  // member list renders.
+  var profileNameCache = {};
 
-  // HTML for a masked member id with its eye button. The short id
-  // lives in a data attribute so the toggle can reveal it.
-  function maskedMemberIdHtml(userId) {
-    var shortId = String(userId).slice(0, 8);
-    return 'Member <span class="member-id-text" data-member-id-text="' + escapeHtml(shortId) + '">••••••••</span> ' +
-      '<button type="button" class="eye-btn member-id-eye" data-member-id-eye aria-label="Show member ID" aria-pressed="false">' + EYE_SVG + EYE_OFF_SVG + '</button>';
+  async function loadProfileNames(userIds) {
+    var ids = (userIds || []).filter(Boolean);
+    if (!ids.length) return;
+    var missing = ids.filter(function (id) { return !(id in profileNameCache); });
+    if (!missing.length) return;
+    try {
+      var res = await db.from("profiles").select("user_id, display_name").in("user_id", missing);
+      if (!res.error && res.data) {
+        res.data.forEach(function (pr) { profileNameCache[pr.user_id] = pr.display_name || null; });
+      }
+      missing.forEach(function (id) { if (!(id in profileNameCache)) profileNameCache[id] = null; });
+    } catch (e) { /* names stay "Player" when the read fails */ }
   }
 
-  function bindMemberIdEyes(root) {
-    if (!root) return;
-    root.querySelectorAll("[data-member-id-eye]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var shown = btn.classList.toggle("showing");
-        btn.setAttribute("aria-pressed", shown ? "true" : "false");
-        btn.setAttribute("aria-label", shown ? "Hide member ID" : "Show member ID");
-        var span = btn.parentElement ? btn.parentElement.querySelector("[data-member-id-text]") : null;
-        if (span) span.textContent = shown ? span.dataset.memberIdText : "••••••••";
-      });
-    });
+  function profileName(userId) {
+    return profileNameCache[userId] || "Player";
   }
 
   // Password recovery by email code. Supabase sends a code
@@ -8887,8 +8884,8 @@
     });
     // Members of this campaign, for the DM to manage. Emails are not
     // visible to the app (auth users are not queryable), so members show
-    // as a masked short user id with an eye button to reveal it, with
-    // "you" for the signed-in user. Your own role cannot be changed here, so the owner seat cannot be given
+    // by their profile display name (gamer tag), or "Player" when they
+    // have not set one, with "you" for the signed-in user. Your own role cannot be changed here, so the owner seat cannot be given
     // away by accident; handing it over needs a database edit for now.
     if (membersBox) {
       if (!isDm()) {
@@ -8896,9 +8893,10 @@
       } else {
         var mRes = await db.from("campaign_members").select("user_id, role").eq("campaign_id", campaignId());
         var rows = (!mRes.error && mRes.data) ? mRes.data : [];
+        await loadProfileNames(rows.map(function (m) { return m.user_id; }));
         membersBox.innerHTML = rows.map(function (m) {
           var you = currentUser && m.user_id === currentUser.id;
-          var labelHtml = you ? "You" : maskedMemberIdHtml(m.user_id);
+          var labelHtml = you ? "You" : escapeHtml(profileName(m.user_id));
           var sel = '<select data-member-role="' + m.user_id + '"' + (you ? ' disabled' : '') + '>' +
             ["owner", "dm", "player"].map(function (r) {
               return '<option value="' + r + '"' + (m.role === r ? " selected" : "") + '>' + r + '</option>';
@@ -8915,19 +8913,29 @@
             }
           });
         });
-        bindMemberIdEyes(membersBox);
       }
     }
     // Which character is mine in this campaign. The DM uses this to know
     // whose sheet you may edit, and the dice roller uses it to name you.
+    // Only my own characters are listed: another player's character is
+    // never mine, so it does not appear here at all.
     var mySel = $("my-character-select");
     if (mySel) {
-      var players = charPlayers.slice();
-      if (!players.length) {
-        var cRes = await db.from("characters").select("player, name, join_mode").eq("campaign_id", campaignId()).eq("dismissed", false);
-        if (!cRes.error && cRes.data) {
-          players = cRes.data.filter(function (c) { return !isNpcPlayer(c.player) && c.join_mode !== "pending"; }).map(function (c) { return { player: c.player, label: c.name || c.player }; });
-        }
+      var ownRes = await db.from("characters").select("player, name, user_id, join_mode").eq("campaign_id", campaignId()).eq("dismissed", false);
+      var players = [];
+      var queryFailed = false;
+      if (!ownRes.error && ownRes.data) {
+        ownRes.data.forEach(function (c) {
+          if (isNpcPlayer(c.player)) return;
+          if (c.join_mode === "pending") return;
+          if (currentUser && c.user_id && c.user_id !== currentUser.id) return;
+          players.push({ player: c.player, label: c.name || c.player });
+        });
+      } else {
+        queryFailed = true;
+      }
+      if (queryFailed && charPlayers.length) {
+        players = charPlayers.slice();
       }
       mySel.innerHTML = '<option value="">No character yet</option>' + players.map(function (p) {
         var c = charByPlayer[p.player];

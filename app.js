@@ -95,6 +95,13 @@
   }
   function guessMyPlayerKey(rows) {
     if (!currentUser || !currentUser.email) return null;
+    // Ownership first: the player key is often a gamer tag, not the
+    // email name (Cassian's key is "crazeynate", not "nathan"), so
+    // the email guess misses it. A character owned by my account
+    // is mine in this campaign.
+    var owned = null;
+    (rows || []).forEach(function (r) { if (r.user_id && r.user_id === currentUser.id && r.player) owned = r.player; });
+    if (owned) return owned;
     var local = String(currentUser.email).split("@")[0].toLowerCase();
     var cands = [local.replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, ""), local.split(/[._-]/)[0]];
     var keys = {};
@@ -2372,7 +2379,7 @@
       list.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';
       return;
     }
-    var res = await db.from("characters").select("player, name, race, class, level, hp, max_hp, image_url, join_mode, dismissed").eq("campaign_id", campaignId());
+    var res = await db.from("characters").select("player, name, race, class, level, hp, max_hp, image_url, join_mode, dismissed, user_id").eq("campaign_id", campaignId());
     if (res.error) {
       list.innerHTML = '<p class="error">Could not load the party.</p>';
       return;
@@ -7854,6 +7861,19 @@
     var voter = null;
     // My own character's name is the most reliable vote label.
     var myChar = charByPlayer[myPlayerKey()];
+    if (!myChar && currentUser) {
+      // Same ownership rule as the guess: the stored key can be
+      // missing or stale when it was guessed from the email, so
+      // fall back to the character this account owns in this
+      // campaign. Without this the vote falls through to the dice
+      // roller name (Milo, from the couples campaign) and does not
+      // count toward this campaign's pool.
+      var keys = Object.keys(charByPlayer);
+      for (var i = 0; i < keys.length; i++) {
+        var c = charByPlayer[keys[i]];
+        if (c && c.user_id === currentUser.id) { myChar = c; break; }
+      }
+    }
     if (myChar) voter = shortCharName(myChar.name);
     if (!voter) {
       try {
@@ -7956,7 +7976,11 @@
     var track = musicCurrentFile || musicSharedTrack;
     if (!track) return;
     if (musicSkipTrack !== track) return;
-    if (musicSkipCount() < musicSkipVoters().length) return;
+    // A majority skips: more than half the voters. One player in a
+    // solo campaign skips on their own, and two of three skip without
+    // waiting on the third. (This used to need every voter, so a
+    // single vote in a two-player campaign did nothing.)
+    if (musicSkipCount() * 2 <= musicSkipVoters().length) return;
     // Majority voted: clear the votes first, then advance. Clearing
     // first stops the other phone from skipping again on the same
     // votes. The advance picks the next track from the shuffle, which

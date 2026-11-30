@@ -587,6 +587,138 @@ header .subtitle {
   outline-offset: 3px;
 }
 
+/* Pinned buttons: small floating buttons (music-button size)
+   stacked above the dice button. The first pinned sits nearest
+   the dice button, later pins stack above it. z-index 39, below
+   the menu and the pop-out panels (40), so an open menu or panel
+   covers the stack and it comes back when the panel closes. */
+.pinned-btns {
+  position: fixed;
+  right: var(--float-right);
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px + 12px + 44px + 12px);
+  z-index: 39;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 12px;
+}
+
+.pinned-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #342f27;
+  border: 1px solid #d9a441;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.pinned-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.pinned-btn:hover {
+  border-color: #f0c96a;
+}
+
+.pinned-btn:focus-visible {
+  outline: 3px solid #d9a441;
+  outline-offset: 3px;
+}
+
+/* Pinned buttons list in Settings: one row per pinnable control,
+   with a Pin / Pinned toggle. */
+.pinned-row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pinned-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.pinned-toggle {
+  flex: none;
+  background: #342f27;
+  color: #f0c96a;
+  border: 1px solid #7a6238;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pinned-toggle[aria-pressed="true"] {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+/* Notifications device list: one row per subscribed device, with
+   an on/off switch. The switch is a button so it behaves the same
+   in every mode. */
+.push-device-row {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.push-device-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.push-switch {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #342f27;
+  color: #f0c96a;
+  border: 1px solid #7a6238;
+  border-radius: 999px;
+  padding: 4px 10px 4px 4px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.push-switch-knob {
+  width: 22px;
+  height: 14px;
+  border-radius: 999px;
+  background: #57503f;
+  position: relative;
+  flex: none;
+}
+
+.push-switch-knob::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #f2e9d5;
+  transition: left 0.15s ease;
+}
+
+.push-switch[aria-pressed="true"] .push-switch-knob {
+  background: #d9a441;
+}
+
+.push-switch[aria-pressed="true"] .push-switch-knob::after {
+  left: 9px;
+}
+
+.push-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .menu-btn {
   position: fixed;
   right: var(--float-right);
@@ -875,6 +1007,21 @@ body.mode-interact [data-mode="dm"] {
   }
 
   .music-float-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .pinned-btns {
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px + 10px + 40px + 10px);
+  }
+
+  .pinned-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .pinned-btn svg {
     width: 18px;
     height: 18px;
   }
@@ -1886,6 +2033,7 @@ body.map-fullscreen-on .home-btn,
 body.map-fullscreen-on .preview-float-btn,
 body.map-fullscreen-on .dice-btn,
 body.map-fullscreen-on .menu-btn,
+body.map-fullscreen-on #pinned-btns,
 body.map-fullscreen-on #music-panel,
 body.map-fullscreen-on #aichat-panel,
 body.map-fullscreen-on #nav-menu {
@@ -1919,6 +2067,11 @@ body.hand-left .aichat-panel {
   right: auto;
 }
 
+body.hand-left .pinned-btns {
+  left: var(--float-left);
+  right: auto;
+}
+
 body.hand-left .nav-menu {
   left: max(14px, env(safe-area-inset-left), calc(50% - 360px + 14px));
   right: auto;
@@ -1943,6 +2096,11 @@ body.hand-left .back-to-top {
 
   body.hand-left .music-float-btn {
     left: calc(max(14px, env(safe-area-inset-left)) + 50px);
+    right: auto;
+  }
+
+  body.hand-left .pinned-btns {
+    left: max(14px, env(safe-area-inset-left));
     right: auto;
   }
 

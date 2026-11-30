@@ -904,35 +904,36 @@
     return id;
   }
 
-  // Ask the player what to do about their character when a new
-  // campaign starts for their party. Resolves 'carry' (bring the
-  // existing character over), 'new' (make a new one, which still
-  // needs the DM's approval), or null (not yet).
-  function askPartyCharacterChoice(char) {
+  // One shared modal for the "you have no character in this
+  // campaign yet" choice. buttons is [{ label, value }]; resolves the
+  // value of the button picked, or null for "Not yet". The buttons
+  // are rebuilt each time, so no listener bookkeeping is needed.
+  function askCharacterChoice(text, buttons) {
     return new Promise(function (resolve) {
       var box = $("party-char-choice-modal");
-      var text = $("party-char-choice-text");
-      var carryBtn = $("party-char-carry-btn");
-      var newBtn = $("party-char-new-btn");
-      var laterBtn = $("party-char-later-btn");
-      if (!box || !carryBtn || !newBtn || !laterBtn) { resolve(null); return; }
-      var label = char.name ? char.name + " (" + playerLabel(char.player) + ")" : playerLabel(char.player);
-      if (text) text.textContent = "You have no character in this campaign yet. Carry over " + label + " from your other campaign, or make a new one? A new character needs the DM's approval.";
-      carryBtn.textContent = "Carry over " + (char.name || "my character");
-      box.classList.remove("hidden");
+      var textEl = $("party-char-choice-text");
+      var actions = $("party-char-choice-actions");
+      if (!box || !textEl || !actions) { resolve(null); return; }
+      textEl.textContent = text;
+      actions.innerHTML = "";
       function done(value) {
         box.classList.add("hidden");
-        carryBtn.removeEventListener("click", onCarry);
-        newBtn.removeEventListener("click", onNew);
-        laterBtn.removeEventListener("click", onLater);
+        actions.innerHTML = "";
         resolve(value);
       }
-      function onCarry() { done("carry"); }
-      function onNew() { done("new"); }
-      function onLater() { done(null); }
-      carryBtn.addEventListener("click", onCarry);
-      newBtn.addEventListener("click", onNew);
-      laterBtn.addEventListener("click", onLater);
+      buttons.forEach(function (b) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = b.label;
+        btn.addEventListener("click", function () { done(b.value); });
+        actions.appendChild(btn);
+      });
+      var later = document.createElement("button");
+      later.type = "button";
+      later.textContent = "Not yet";
+      later.addEventListener("click", function () { done(null); });
+      actions.appendChild(later);
+      box.classList.remove("hidden");
     });
   }
 
@@ -1138,15 +1139,21 @@
   }
 
   // After a player lands on the home page, if they have no character
-  // in this campaign yet, prompt them to make their first one. DMs
-  // are skipped (they manage NPCs and may already play a character).
-  // If they already have a character in another campaign and they
-  // just joined this one, offer to move it here instead of making a
-  // new one: a move abandons the old party. The create prompt repeats
-  // on each sign-in until they have a character; the move offer runs
-  // once per join, and the Characters tab has a button for later.
+  // in this campaign yet, prompt them about one. The rule the prompt
+  // states: a character can only be in one campaign at a time, so
+  // the prompt never offers to take a character out of another
+  // campaign. A vault character is offered to bring in; otherwise
+  // the offer is a new character for this campaign. Only when the
+  // player has exactly one character, in another campaign and none
+  // in the vault, is moving it offered as a secondary choice, with
+  // a warning that it gives up that campaign's progress: the only
+  // way to keep it is to leave the character there. DMs who play get
+  // the prompt too; a DM with no characters at all is skipped, since
+  // they manage NPCs and may not play. The create prompt repeats on
+  // each sign-in until they have a character; the Characters tab has
+  // a move button for later.
   async function promptFirstCharacter() {
-    if (isDm() || !currentUser) return;
+    if (!currentUser) return;
     var res = await db.from("characters").select("id, player, user_id").eq("campaign_id", campaignId());
     if (res.error || !res.data) return;
     var mine = myPlayerKey();
@@ -1155,35 +1162,60 @@
              (mine && c.player === mine);
     });
     if (hasHere) return;
-    // No character here. Do they have one in another campaign?
+    // No character here. What do they have elsewhere, and in the vault?
     var all = await db.from("characters").select("id, name, player, campaign_id").eq("user_id", currentUser.id);
-    var elsewhere = (all.data || []).filter(function (c) { return c.campaign_id !== campaignId(); });
-    if (elsewhere.length) {
-      if (currentCampaign && currentCampaign.party_id) {
-        // New campaign for the party: the player chooses to carry
-        // their character over or make a new one. A new character
-        // still needs the DM's approval, the same as always.
-        var partyChoice = await askPartyCharacterChoice(elsewhere[0]);
-        if (partyChoice === "carry") { await offerCharacterMove(elsewhere[0]); return; }
-        if (partyChoice === "new") {
-          var partyKey = firstCharacterKey();
-          if (partyKey) openCharModal(partyKey, null);
-          return;
-        }
+    var rows = all.data || [];
+    var vault = rows.filter(function (c) { return !c.campaign_id; });
+    var elsewhere = rows.filter(function (c) { return c.campaign_id && c.campaign_id !== campaignId(); });
+    if (isDm() && !vault.length && !elsewhere.length) return;
+    var rule = "A character can only be in one campaign at a time, so your characters in other campaigns stay where they are. ";
+    if (vault.length) {
+      var choice = await askCharacterChoice(
+        "You have no character in this campaign yet. " + rule + "Bring in a character from your vault, or make a new one for this campaign?",
+        vault.map(function (c) {
+          return { label: "Bring in " + (c.name || "my character"), value: { action: "bring", charId: c.id } };
+        }).concat([{ label: "Make a new character", value: { action: "new" } }])
+      );
+      if (choice && choice.action === "bring") {
+        if (await bringVaultCharacter(choice.charId, campaignId())) location.reload();
         return;
       }
-      var justJoined = false;
-      try { justJoined = localStorage.getItem("hub-just-joined-" + campaignId()) === "1"; } catch (e) {}
-      if (justJoined) {
-        try { localStorage.removeItem("hub-just-joined-" + campaignId()); } catch (e) {}
-        await offerCharacterMove(elsewhere[0]);
+      if (choice && choice.action === "new") {
+        var vaultKey = firstCharacterKey();
+        if (vaultKey) openCharModal(vaultKey, null);
+        return;
       }
       return;
     }
-    // No character anywhere: prompt to make the first one.
+    if (elsewhere.length === 1 && rows.length === 1) {
+      var only = elsewhere[0];
+      var oldName = "your other campaign";
+      var cn = await db.from("campaigns").select("name").eq("id", only.campaign_id).single();
+      if (!cn.error && cn.data && cn.data.name) oldName = cn.data.name;
+      var onlyName = only.name || "your character";
+      var moveChoice = await askCharacterChoice(
+        "You have no character in this campaign yet. " + rule + "Your only character, " + onlyName + ", is in " + oldName + ". Moving them here takes them out of " + oldName + " and you lose your progress there. The only way to keep it is to leave them there.",
+        [
+          { label: "Make a new character", value: { action: "new" } },
+          { label: "Move " + onlyName + " here instead", value: { action: "move" } }
+        ]
+      );
+      if (moveChoice && moveChoice.action === "new") {
+        var moveKey = firstCharacterKey();
+        if (moveKey) openCharModal(moveKey, null);
+        return;
+      }
+      if (moveChoice && moveChoice.action === "move") {
+        await offerCharacterMove(only, "Are you sure you want to take " + onlyName + " out of " + oldName + "? You will lose your progress in " + oldName + ". The only way to keep it is to leave them there.");
+        return;
+      }
+      return;
+    }
+    // No vault character and not a single-character move case: prompt
+    // to make a new character for this campaign.
     var key = firstCharacterKey();
     if (!key) return;
-    if (confirm("You don't have a character yet. Make your first character?")) {
+    if (confirm("You don't have a character in this campaign yet. " + rule + "Make a new character for this campaign?")) {
       openCharModal(key, null);
     }
   }
@@ -1194,7 +1226,7 @@
   // missions (no Active quests); the new DM still approves the sheet,
   // which lands as pending. The move_character() function enforces
   // all of this server-side too.
-  async function offerCharacterMove(char) {
+  async function offerCharacterMove(char, confirmText) {
     if (!char || !currentCampaign) return;
     var oldName = "your old campaign";
     var cn = await db.from("campaigns").select("name").eq("id", char.campaign_id).single();
@@ -1216,9 +1248,9 @@
       return;
     }
     var label = char.name ? char.name + " (" + playerLabel(char.player) + ")" : playerLabel(char.player);
-    var ask = sameParty
+    var ask = confirmText || (sameParty
       ? "You have " + label + " in " + oldName + ". Move it here? It leaves " + oldName + " and joins this campaign. You stay in the party. The DM will approve it."
-      : "You have " + label + " in " + oldName + ". Move it here? This leaves your party in " + oldName + ". The new DM will approve it.";
+      : "You have " + label + " in " + oldName + ". Move it here? This leaves your party in " + oldName + ". The new DM will approve it.");
     if (!confirm(ask)) return;
     var res = await db.rpc("move_character", { p_character_id: char.id, p_target_campaign_id: campaignId() });
     if (res.error) {
@@ -2634,8 +2666,8 @@
   }
 
   async function bringVaultCharacter(charId, targetCampaignId) {
-    if (!configured) return setupNeeded();
-    if (!targetCampaignId) return;
+    if (!configured) { setupNeeded(); return false; }
+    if (!targetCampaignId) return false;
     var res;
     try {
       res = await db.rpc("bring_vault_character", { p_character_id: charId, p_target_campaign_id: targetCampaignId });
@@ -2649,7 +2681,7 @@
       } else {
         alert("Could not bring the character in. " + msg);
       }
-      return;
+      return false;
     }
     // A DM bringing their own vault character into their own campaign is
     // auto-approved by the database; anyone else goes pending for the DM.
@@ -2661,6 +2693,7 @@
       alert("Character submitted. The DM needs to approve it before it can play.");
     }
     loadVaultList();
+    return true;
   }
 
   // The state shown on a profile campaign card. Party campaigns

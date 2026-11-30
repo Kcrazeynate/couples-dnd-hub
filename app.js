@@ -684,11 +684,13 @@
     // first, because battleActive feeds the background the music
     // loader applies. Music keeps playing across the switch: the
     // audio element survives, so the new campaign's track starts
-    // without needing a fresh autoplay gesture.
+    // without needing a fresh autoplay gesture. The music loader gets
+    // force-follow, so the switch resyncs to wherever the music is
+    // playing in the new campaign instead of keeping the old song.
     loadMessages();
     loadAiChat();
     loadCombatants();
-    loadMusicState();
+    loadMusicState(true);
     var currentTab = "home";
     try { currentTab = sessionStorage.getItem("hub-current-tab") || "home"; } catch (e) {}
     if (!document.getElementById("tab-" + currentTab)) currentTab = "home";
@@ -7488,8 +7490,11 @@
   // together instead of each shuffling its own track within the mood.
   // musicSharedTrack / musicSharedStartedAt are the latest values from
   // the row; musicCurrentFile is the file this phone is playing now.
+  // musicSharedPlaying is the row's playing flag (null when unknown):
+  // the other phone paused when it is false.
   var musicSharedTrack = null;
   var musicSharedStartedAt = null;
+  var musicSharedPlaying = null;
   var musicCurrentFile = "";
   try {
     var mv = parseFloat(localStorage.getItem("hub-music-volume"));
@@ -7691,9 +7696,9 @@
       // after an interruption a tap resumed the track and the click
       // then paused it again, and the music would not start.
       document.addEventListener("visibilitychange", function () {
-        if (!document.hidden) musicResumeIfInterrupted();
+        if (!document.hidden) { musicResumeIfInterrupted(); musicResyncTick(); }
       });
-      window.addEventListener("focus", function () { musicResumeIfInterrupted(); });
+      window.addEventListener("focus", function () { musicResumeIfInterrupted(); musicResyncTick(); });
     }
     return musicActive === "A" ? musicAudioA : musicAudioB;
   }
@@ -7818,6 +7823,25 @@
     var offset = (Date.now() - musicSharedStartedAt) / 1000;
     if (offset < 0) offset = 0;
     if (offset > 600) return false; // stale: the track is long over
+    musicPlayTrack(track, offset, true);
+    return true;
+  }
+  // Nathan's switch rule: switching campaigns while music is playing
+  // treats it like a pause and resyncs to wherever the music is playing
+  // in that campaign. Always join the shared track at its offset, even
+  // when it is the same file this phone is already playing (re-seek to
+  // the shared position) and even when the offset is old: the seek in
+  // musicPlayTrack starts from 0 when the offset is past the track's
+  // length, so it is the same song at least.
+  function musicForceFollowShared() {
+    if (!musicSharedTrack || !musicSharedStartedAt) return false;
+    if (musicIsDisabled(musicSharedTrack)) return false;
+    var tracks = MUSIC_TRACKS[musicMood] || [];
+    var track = null;
+    for (var i = 0; i < tracks.length; i++) if (tracks[i].file === musicSharedTrack) track = tracks[i];
+    if (!track) return false; // the shared track is from another mood
+    var offset = (Date.now() - musicSharedStartedAt) / 1000;
+    if (offset < 0) offset = 0;
     musicPlayTrack(track, offset, true);
     return true;
   }
@@ -8030,7 +8054,15 @@
     if (!isFollow) musicWriteTrackState(track);
     var doPlay = function () {
       var p = next.play();
-      if (p && p.catch) p.catch(function () { /* autoplay blocked: user taps Play again */ });
+      if (p && p.catch) p.catch(function () {
+        // A rejected play must not leave the button lying: it already
+        // flipped to Pause while nothing is heard. Drop back to paused
+        // and forget the file, so tapping Play again rejoins the shared
+        // track instead of skipping to a different song.
+        musicPlaying = false;
+        musicCurrentFile = "";
+        musicUpdateUI();
+      });
       musicFade(next, musicTargetVolume(), MUSIC_FADE_MS);
       musicFade(cur, 0, MUSIC_FADE_MS);
       musicActive = musicActive === "A" ? "B" : "A";
@@ -8038,34 +8070,20 @@
     };
     if (typeof startAtSec === "number" && startAtSec > 0) {
       // Seek to the shared offset once the metadata is in, so this phone
-      // joins the song where the other phone already is. If the metadata
-      // never arrives, play anyway after a few seconds rather than
-      // leaving the phone silent.
-      var sought = false;
+      // joins the song where the other phone already is. Play starts
+      // immediately, inside the tap gesture, and the seek follows:
+      // gating play on the metadata left iOS playing silently, with the
+      // button already flipped to Pause.
       var onMeta = function () {
         next.removeEventListener("loadedmetadata", onMeta);
-        if (sought) return;
-        sought = true;
         if (next.duration && startAtSec < next.duration) {
           try { next.currentTime = startAtSec; } catch (e) {}
         }
-        doPlay();
       };
       next.addEventListener("loadedmetadata", onMeta);
-      if (next.readyState >= 1) {
-        onMeta();
-      } else {
-        setTimeout(function () {
-          if (!sought) {
-            next.removeEventListener("loadedmetadata", onMeta);
-            sought = true;
-            doPlay();
-          }
-        }, 3000);
-      }
-    } else {
-      doPlay();
+      if (next.readyState >= 1) onMeta();
     }
+    doPlay();
   }
   // Start the next track a little before the current one ends, so the
   // outgoing track fades out while the incoming one fades in and there is
@@ -8094,7 +8112,7 @@
   // reshuffles the queue if the mood changed.
   async function musicRefreshShared() {
     try {
-      var res = await db.from("music_state").select("mood, track, started_at").eq("campaign_id", campaignId()).eq("id", musicMainRowId()).single();
+      var res = await db.from("music_state").select("mood, track, started_at, playing").eq("campaign_id", campaignId()).eq("id", musicMainRowId()).single();
       if (res.error || !res.data) return;
       var mood = res.data.mood;
       if (!MUSIC_TRACKS.hasOwnProperty(mood)) return;
@@ -8105,7 +8123,30 @@
       }
       musicSharedTrack = res.data.track || null;
       musicSharedStartedAt = res.data.started_at ? Date.parse(res.data.started_at) : null;
+      musicSharedPlaying = (typeof res.data.playing === "boolean") ? res.data.playing : null;
     } catch (e) { /* offline: fall back to the cached shared track */ }
+  }
+  // Pull a drifting phone back to the shared song: if the other phone
+  // moved to a different song, join it; if it is the same song but this
+  // phone's position is more than a few seconds off the shared spot,
+  // seek to the shared spot; if the other phone paused, pause here too.
+  // Runs on the 15s tick and whenever the page comes back into view, so
+  // a phone that missed a Realtime update (sleep, background tab) does
+  // not sit a whole song behind the other phone.
+  async function musicResyncTick() {
+    if (!musicReady || !musicPlaying || musicAdvancing) return;
+    try { await musicRefreshShared(); } catch (e) { return; }
+    if (!musicPlaying) return;
+    if (musicSharedPlaying === false && musicSharedTrack) { musicPause(); return; }
+    if (!musicSharedTrack || !musicSharedStartedAt) return;
+    if (musicSharedTrack !== musicCurrentFile) { musicFollowShared(); return; }
+    var el = musicActive === "A" ? musicAudioA : musicAudioB;
+    if (!el || !el.duration || isNaN(el.duration)) return;
+    var offset = (Date.now() - musicSharedStartedAt) / 1000;
+    if (offset < 0 || offset >= el.duration) return;
+    if (Math.abs(el.currentTime - offset) > 5) {
+      try { el.currentTime = offset; } catch (e) {}
+    }
   }
   async function musicStart() {
     musicSetAudioSession();
@@ -8122,17 +8163,63 @@
         if (rp && rp.catch) rp.catch(function () {});
       }
     } catch (e) {}
+    // Start the track this phone already knows about right now, inside
+    // this tap, so the first play() happens in the gesture: after the
+    // network fetch below, the gesture has expired and iOS can leave
+    // the phone playing silently. The fresh read after the fetch
+    // corrects to the other phone's track and position when it differs.
+    musicPlaying = true;
+    musicWritePlaying(true);
+    var startedLocal = false;
+    if (musicSharedTrack && musicSharedStartedAt) {
+      var cached = null;
+      var cachedList = MUSIC_TRACKS[musicMood] || [];
+      for (var ci = 0; ci < cachedList.length; ci++) if (cachedList[ci].file === musicSharedTrack) cached = cachedList[ci];
+      // Nobody is playing: the shared offset ticked through the pause,
+      // so restart the shared track from the top instead of joining a
+      // stale position.
+      var cachedOffset = (musicSharedPlaying === false) ? 0 : (Date.now() - musicSharedStartedAt) / 1000;
+      if (cached && !musicIsDisabled(musicSharedTrack) && cachedOffset >= 0 && cachedOffset <= 600) {
+        musicPlayTrack(cached, cachedOffset, true);
+        startedLocal = true;
+      }
+    }
     // If the other phone already started a track, join that one in sync
     // instead of picking a different song. Read the shared row fresh
     // first, so a resume after a pause joins where the other phone is
     // now, not where it was when this phone last heard an update.
-    musicPlaying = true;
-    musicWritePlaying(true);
     await musicRefreshShared();
-    if (musicFollowShared()) {
-      musicUpdateUI();
-      return;
+    if (musicSharedTrack) {
+      if (musicSharedPlaying === false) {
+        // Nobody is playing: the shared offset ticked through the pause,
+        // so it no longer says where the music actually is. This phone
+        // is the driver now: if it is already playing the shared track,
+        // reset the shared clock to its actual position; otherwise
+        // restart the shared track from the top with a fresh clock.
+        var shared = null;
+        var sharedList = MUSIC_TRACKS[musicMood] || [];
+        for (var si = 0; si < sharedList.length; si++) if (sharedList[si].file === musicSharedTrack) shared = sharedList[si];
+        if (shared && !musicIsDisabled(musicSharedTrack)) {
+          if (musicCurrentFile === musicSharedTrack) {
+            var el = musicActive === "A" ? musicAudioA : musicAudioB;
+            var pos = (el && !isNaN(el.currentTime)) ? el.currentTime : 0;
+            var at = new Date(Date.now() - pos * 1000).toISOString();
+            musicSharedStartedAt = Date.parse(at);
+            try { await db.from("music_state").update({ started_at: at, updated_at: at }).eq("campaign_id", campaignId()).eq("id", musicMainRowId()); } catch (e) { /* offline: the clock stays stale until the next write */ }
+          } else {
+            musicPlayTrack(shared, 0, false);
+          }
+          musicUpdateUI();
+          return;
+        }
+        // Shared track turned off here: fall through to pick this
+        // phone's own next track below.
+      } else if (musicFollowShared()) {
+        musicUpdateUI();
+        return;
+      }
     }
+    if (startedLocal) { musicUpdateUI(); return; }
     var track = musicNextTrack();
     if (!track) {
       musicPlaying = false;
@@ -8163,13 +8250,13 @@
     if (el) musicSetElVolume(el, musicTargetVolume());
     musicUpdateUI();
   }
-  async function loadMusicState() {
-    var res = await db.from("music_state").select("mood, track, started_at").eq("campaign_id", campaignId()).eq("id", musicMainRowId()).single();
+  async function loadMusicState(forceFollow) {
+    var res = await db.from("music_state").select("mood, track, started_at, playing").eq("campaign_id", campaignId()).eq("id", musicMainRowId()).single();
     if (res.error || !res.data) {
       // No row for this campaign yet (a new campaign has none): create
       // it with the Opening mood, so the shared mood has somewhere to
       // live. The id is a per-campaign integer (see campaignIntId).
-      var ins = await db.from("music_state").insert({ id: musicMainRowId(), campaign_id: campaignId(), mood: "opening", track: null, started_at: null, started_by: null, playing: false, updated_at: new Date().toISOString() }).select("mood, track, started_at").single();
+      var ins = await db.from("music_state").insert({ id: musicMainRowId(), campaign_id: campaignId(), mood: "opening", track: null, started_at: null, started_by: null, playing: false, updated_at: new Date().toISOString() }).select("mood, track, started_at, playing").single();
       if (ins.error || !ins.data) return; // table not there yet (SQL not run): local mood only
       res = ins;
     }
@@ -8181,13 +8268,29 @@
     // Remember the shared track so Play and advances can follow it.
     musicSharedTrack = res.data.track || null;
     musicSharedStartedAt = res.data.started_at ? Date.parse(res.data.started_at) : null;
+    musicSharedPlaying = (typeof res.data.playing === "boolean") ? res.data.playing : null;
     if (musicPlaying) {
-      if (changed) {
-        musicShuffleQueue(musicMood);
-        musicAdvance();
+      // The other phone paused: pause here too, so pause syncs. A fresh
+      // row (no shared track yet) is not a pause, it is a campaign with
+      // no music yet, so it falls through to start one.
+      if (musicSharedPlaying === false && musicSharedTrack) {
+        musicPause();
       } else {
-        // Same mood, but the other phone moved to a new track: follow it.
-        musicFollowShared();
+        if (changed) musicShuffleQueue(musicMood);
+        if (forceFollow) {
+          // Nathan's switch rule: switching campaigns while music is
+          // playing treats it like a pause and resyncs to wherever the
+          // music is playing in that campaign. Join the shared track
+          // at its offset even when it is the same file (re-seek) and
+          // even when the offset is old. If that cannot join, fall
+          // through to the normal advance below.
+          if (!musicForceFollowShared()) musicAdvance();
+        } else if (changed) {
+          musicAdvance();
+        } else {
+          // Same mood, but the other phone moved to a new track: follow it.
+          musicFollowShared();
+        }
       }
     }
     musicUpdateUI();
@@ -9885,7 +9988,7 @@
     // AND the AI Chat. Realtime drops on phones (sleep, background
     // tabs), and the fallback used to refresh only the board, so a roll
     // on another phone never showed up until the Dice tab was reopened.
-    setInterval(function () { loadMessages(); loadAiChat(); refreshRollsList(); }, 15000);
+    setInterval(function () { loadMessages(); loadAiChat(); refreshRollsList(); musicResyncTick(); }, 15000);
     loadCombatants();
     loadMusicState();
     document.querySelectorAll("[data-music-toggle]").forEach(function (btn) {

@@ -171,34 +171,123 @@
       id: "icespire-peak",
       title: "Dragon of Icespire Peak",
       levels: "Levels 1-6",
-      source: "Essentials Kit, paid",
-      sessions: "A full campaign",
+      source: "Free version",
+      sessions: "A few sessions",
       image: "assets/campaign-icespire-peak.webp",
-      synopsis: "A white dragon named Cryovain terrorizes the frontier town of Phandalin. A sprawling adventure of quests, danger, and a dragon to face. Requires the Essentials Kit.",
-      description: "The frontier town of Phandalin needs heroes. A white dragon named Cryovain has claimed Icespire Peak and terrorizes the region, while quests pile up: a missing prospector, orc raiders, a haunted lighthouse, and more. A sprawling campaign of linked quests that takes a party from level 1 to 6. Requires the D&D Essentials Kit.",
+      synopsis: "A white dragon named Cryovain terrorizes the frontier town of Phandalin. A sprawling adventure of quests, danger, and a dragon to face. Free version, with the first part of the adventure and the Gnomengarde section.",
+      description: "The frontier town of Phandalin needs heroes. A white dragon named Cryovain has claimed Icespire Peak and terrorizes the region, while quests pile up: a missing prospector, orc raiders, a haunted lighthouse, and more. This is the free abridged version Wizards released for d20 Day, with the first part of the adventure and the Gnomengarde section, plus pre-generated characters.",
       categories: ["long", "hexcrawl", "epic-quest", "roleplay", "casual", "family"]
     },
     {
       id: "lost-mine-phandelver",
       title: "Lost Mine of Phandelver",
       levels: "Levels 1-5",
-      source: "Starter Set, paid",
+      source: "Free version",
       sessions: "A full campaign",
       image: "assets/campaign-lost-mine-phandelver.webp",
-      synopsis: "A missing dwarf, a lost mine, and a town in trouble. Hired to escort supplies to Phandalin, the party finds the job gone wrong, and the trail leads to a cave of goblins, a ruined mine, and a dragon's lair. Requires the Starter Set.",
-      description: "The party is hired to escort a wagon of supplies to the frontier town of Phandalin, but the job goes wrong before they arrive. A dwarf friend has gone missing, goblins haunt the roads, and the trail leads to a mine lost for centuries, and the dragon that lairs nearby. A classic first campaign that takes a party from level 1 to 5. Requires the D&D Starter Set.",
+      synopsis: "A missing dwarf, a lost mine, and a town in trouble. Hired to escort supplies to Phandalin, the party finds the job gone wrong, and the trail leads to a cave of goblins, a ruined mine, and a dragon's lair. Free version.",
+      description: "The party is hired to escort a wagon of supplies to the frontier town of Phandalin, but the job goes wrong before they arrive. A dwarf friend has gone missing, goblins haunt the roads, and the trail leads to a mine lost for centuries, and the dragon that lairs nearby. A classic first campaign that takes a party from level 1 to 5. This is the free version; an expanded paid version also exists.",
       categories: ["long", "dungeon-crawl", "epic-quest", "mystery", "roleplay", "casual", "family"]
     },
     {
       id: "dragons-stormwreck-isle",
-      title: "Dragons of Stormwreck Isle",
-      levels: "Levels 1-3",
-      source: "Starter Set, paid",
+      title: "Intro to Stormwreck Isle",
+      levels: "Level 1",
+      source: "Free version",
       sessions: "1-2 sessions",
       image: "assets/campaign-dragons-stormwreck-isle.webp",
-      synopsis: "Shipwrecked on a storm-lashed island, the party must survive, explore, and uncover what lurks in the ruins before the dragons that call the isle home notice them. Requires the Starter Set.",
-      description: "A storm wrecks the party's ship on a strange island, and survival comes first. As they explore the isle they find ruined towers, strange magic, and the dragons that call it home. A short starter adventure that takes a party from level 1 to 3. Requires the D&D Starter Set.",
+      synopsis: "Shipwrecked on a storm-lashed island, the party must survive, explore, and uncover what lurks in the ruins before the dragons that call the isle home notice them. Free version, covering the Voyage to Stormwreck Isle and Drowned Sailors encounters, which lead into the full Dragons of Stormwreck Isle.",
+      description: "A storm wrecks the party's ship on a strange island, and survival comes first. As they explore the isle they find ruined towers, strange magic, and the dragons that call it home. This free version covers the Voyage to Stormwreck Isle and Drowned Sailors encounters, which lead into the full Dragons of Stormwreck Isle adventure.",
       categories: ["short", "dungeon-crawl", "mystery", "roleplay", "casual", "family"]
+    },
+    {
+      id: "delian-tomb",
+      title: "The Delian Tomb",
+      levels: "Level 1",
+      source: "Free",
+      author: "by Matt Colville",
+      sessions: "1 session",
+      image: "assets/campaign-delian-tomb.webp",
+      synopsis: "A small dungeon, a clear goal, and a dead wizard's tomb. Built to teach a first-time DM how to run a session, and a perfect first adventure for new players.",
+      description: "A dead wizard lies in a small tomb beneath the hills, and the local lord wants his treasures back. A short dungeon with a clear goal, built to teach a first-time DM how to run a session, and a perfect first adventure for new players.",
+      categories: ["short", "dungeon-crawl", "roleplay", "casual", "family"]
+    },
+    {
+      id: "peril-pinebrook",
+      title: "Peril in Pinebrook",
+      levels: "Level 1",
+      source: "Free",
+      sessions: "1 session",
+      image: "assets/campaign-peril-pinebrook.webp",
+      synopsis: "The party finds a newborn dragon and must carry it home to its mother, whose lair is under attack. A gentle tutorial that explains the game as you play.",
+      description: "The party finds a newborn dragon, alone and far from home, and must carry it back to its mother, whose lair is under attack. A gentle tutorial adventure that explains the game as you play, made for a first session.",
+      categories: ["short", "epic-quest", "roleplay", "casual", "family"]
+    },
+    {
+      id: "moon-graymoor",
+      title: "Moon over Graymoor",
+      levels: "Level 1",
+      source: "Free",
+      sessions: "1 session",
+      image: "assets/campaign-moon-graymoor.webp",
+      synopsis: "A short adventure for first-level characters, pitched as a good first game for a new Dungeon Master.",
+      description: "A short adventure for first-level characters under a full moon, pitched as a good first game for a new Dungeon Master. A village, a mystery, and a night that goes wrong.",
+      categories: ["short", "mystery", "roleplay", "casual", "family"]
+    },
+    {
+      id: "borderlands-dagger-danger",
+      title: "Borderlands Quest: Dagger Danger",
+      levels: "Level 1",
+      source: "Free",
+      sessions: "1 session",
+      image: "assets/campaign-borderlands-dagger-danger.webp",
+      synopsis: "A stolen heirloom, a trail into the Caves of Chaos, and a short level 1 adventure to get it back.",
+      description: "A family heirloom has been stolen, and the trail leads into the Caves of Chaos. A short level 1 adventure to track the thieves down and get it back.",
+      categories: ["short", "dungeon-crawl", "mystery", "roleplay", "casual", "family"]
+    },
+    {
+      id: "wolves-welton",
+      title: "The Wolves of Welton",
+      levels: "Levels 2-3",
+      source: "Free",
+      sessions: "1 session",
+      image: "assets/campaign-wolves-welton.webp",
+      synopsis: "A village's livestock is being taken by unusually determined wolves. A gentle one-session investigation for a 2nd or 3rd level party.",
+      description: "A village's livestock is being taken, and the wolves doing it are far too determined to be ordinary beasts. A gentle one-session investigation for a 2nd or 3rd level party.",
+      categories: ["short", "mystery", "roleplay", "casual", "family"]
+    },
+    {
+      id: "death-house",
+      title: "Death House",
+      levels: "Levels 1-3",
+      source: "Free",
+      sessions: "2 sessions",
+      image: "assets/campaign-death-house.webp",
+      synopsis: "A haunted house on a fog-shrouded hill, and the free introduction to Curse of Strahd. Two sessions of gothic horror for levels 1 to 3.",
+      description: "A haunted house stands on a fog-shrouded hill, and its doors only open one way. The free introduction to Curse of Strahd: two sessions of gothic horror for levels 1 to 3.",
+      categories: ["short", "dungeon-crawl", "mystery", "roleplay", "adult"]
+    },
+    {
+      id: "wild-sheep-chase",
+      title: "A Wild Sheep Chase",
+      levels: "Levels 4-5",
+      source: "Free",
+      sessions: "1 session",
+      image: "assets/campaign-wild-sheep-chase.webp",
+      synopsis: "A wizard's sheep has turned into a dragon, and the party has to chase it down. A lighthearted comedy one-shot for levels 4 to 5.",
+      description: "A wizard's sheep has turned into a dragon, and the party has to chase it down before it causes real trouble. A lighthearted comedy one-shot for levels 4 to 5.",
+      categories: ["short", "epic-quest", "roleplay", "casual", "family"]
+    },
+    {
+      id: "prisoner-13",
+      title: "Prisoner 13",
+      levels: "Level 4",
+      source: "Free",
+      sessions: "1 session",
+      image: "assets/campaign-prisoner-13.webp",
+      synopsis: "Infiltrate the icy prison of Revel's End and crack a dwarven treasure vault. A heist with real stakes, for level 4.",
+      description: "Infiltrate the icy prison of Revel's End and crack a dwarven treasure vault. A heist with real stakes, for level 4 characters.",
+      categories: ["short", "heist", "roleplay", "casual", "family"]
     }
   ];
 
@@ -2309,8 +2398,9 @@
 
   function boardStarterCardHTML(c) {
     var tags = boardCategoryTags(c.categories || []).join("");
-    if (c.id === "icespire-peak") tags += '<span class="board-tag">Requires the Essentials Kit</span>';
-    if (c.id === "lost-mine-phandelver" || c.id === "dragons-stormwreck-isle") tags += '<span class="board-tag">Requires the Starter Set</span>';
+    if (c.id === "icespire-peak") tags += '<span class="board-tag">Free version</span>';
+    if (c.id === "lost-mine-phandelver") tags += '<span class="board-tag">Free version</span>';
+    if (c.id === "dragons-stormwreck-isle") tags += '<span class="board-tag">Free version</span>';
     return '<article class="campaign-card" tabindex="0" role="button" data-board-starter="' + escapeHtml(c.id) + '" aria-label="' + escapeHtml(c.title) + ', ' + escapeHtml(c.levels) + '. View details.">' +
       '<img src="' + c.image + '" alt="' + escapeHtml(c.title) + ' artwork">' +
       '<div class="campaign-card-body">' +

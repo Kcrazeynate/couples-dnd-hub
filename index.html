@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=135">
+<link rel="stylesheet" href="styles.css?v=136">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -1042,12 +1042,24 @@
       <button type="button" class="music-btn" data-music-toggle><span data-music-play-label>Play</span></button>
       <label class="music-vol-label">Volume <input type="range" min="0" max="100" value="70" data-music-volume aria-label="Volume"></label>
     </div>
+    <div class="music-mode-row" data-mode="dm">
+      <label for="music-mode-select">Music mode</label>
+      <select id="music-mode-select" data-music-mode-select aria-label="Music mode">
+        <option value="auto">Auto</option>
+        <option value="opening">Opening</option>
+        <option value="travel">Travel</option>
+        <option value="combat">Combat</option>
+        <option value="dungeon">Dungeon</option>
+        <option value="town">Town / Tavern</option>
+        <option value="rest">Rest / Camp</option>
+      </select>
+    </div>
   </div>
   <button type="button" id="music-btn" class="music-float-btn" aria-label="Music controls" aria-expanded="false">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l10-2v11" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/><circle cx="16.5" cy="15" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/></svg>
   </button>
-  <button type="button" id="aichat-btn" class="aichat-btn" aria-label="Go to AI Chat">
-    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-4 4v-4H6a2 2 0 0 1-2-2V5z" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.5" cy="9.5" r="1.4" fill="#f0c96a"/><circle cx="12" cy="9.5" r="1.4" fill="#f0c96a"/><circle cx="15.5" cy="9.5" r="1.4" fill="#f0c96a"/></svg>
+  <button type="button" id="home-btn" class="home-btn" aria-label="Go to Home">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11.5 12 4l9 7.5" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 10.5V20h13v-9.5" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 20v-5h4v5" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
   </button>
   <button type="button" id="preview-float-btn" class="preview-float-btn hidden" aria-label="Preview as visitor" aria-pressed="false">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="#f0c96a" stroke-width="1.8"/></svg>
@@ -1346,6 +1358,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=184"></script>
+<script src="app.js?v=185"></script>
 </body>
 </html>

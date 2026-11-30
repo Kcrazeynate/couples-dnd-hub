@@ -36,6 +36,22 @@
   var currentCampaign = null;   // the active campaign row { id, name }
   var currentRole = null;       // 'owner' | 'dm' | 'player' | null
 
+  // ---------- parties (Phase 4) ----------
+  //
+  // A party is a persistent group of players with a DM, and it lives
+  // across campaigns. When the DM starts a new campaign for the
+  // party, the players are already in: no join codes, no rejoining.
+  // The party's active campaign is set by the DM, so every member
+  // sees the same campaign. A player can be in more than one party,
+  // each with its own active campaign. Campaigns with no party keep
+  // the old behavior: each player picks their own active campaign.
+  var PARTY_UNAVAILABLE = "Party features need the database update. Run migrations/phase4-parties.sql in the Supabase SQL editor, then reload.";
+  var PARTY_JOIN_INTENT_KEY = "hub-party-join-intent";
+
+  var partiesAvailable = false; // true once the parties tables answer
+  var myParties = [];           // parties for currentUser: { id, name, role, active_campaign_id, join_code }
+  var currentParty = null;      // the party of currentCampaign, or null
+
   function campaignId() {
     return currentCampaign ? currentCampaign.id : COUPLES_CAMPAIGN_ID;
   }
@@ -501,15 +517,28 @@
     myCampaigns = [];
     currentCampaign = null;
     currentRole = null;
+    myParties = [];
+    partiesAvailable = false;
+    currentParty = null;
     if (!currentUser) return false;
     var mRes = await db.from("campaign_members").select("campaign_id, role").eq("user_id", currentUser.id);
     if (mRes.error) return false;
     myMemberships = mRes.data || [];
+    // Parties load even when the player has no campaigns yet: a
+    // player can join a party that has no campaign in it yet.
+    await loadMyParties();
     if (!myMemberships.length) return true;
     var ids = myMemberships.map(function (m) { return m.campaign_id; });
-    var cRes = await db.from("campaigns").select("id, name").in("id", ids);
+    var cRes = await db.from("campaigns").select("id, name, party_id, completed_at").in("id", ids);
+    if (cRes.error) {
+      // The party_id column lands with the Phase 4 migration. Before
+      // it runs, read the old columns so sign-in still works.
+      cRes = await db.from("campaigns").select("id, name").in("id", ids);
+    }
     if (cRes.error) return false;
-    myCampaigns = cRes.data || [];
+    myCampaigns = (cRes.data || []).map(function (c) {
+      return { id: c.id, name: c.name, party_id: c.party_id || null, completed_at: c.completed_at || null };
+    });
     var activeId = resolveActiveCampaignId();
     var found = null;
     myCampaigns.forEach(function (c) { if (c.id === activeId) found = c; });
@@ -517,15 +546,85 @@
     var mem = null;
     myMemberships.forEach(function (m) { if (currentCampaign && m.campaign_id === currentCampaign.id) mem = m; });
     currentRole = mem ? mem.role : null;
+    currentParty = campaignParty(currentCampaign);
     return true;
+  }
+
+  // The parties the signed-in user belongs to, with their role and
+  // each party's active campaign. When the parties tables are not
+  // there yet (the Phase 4 migration has not run), the read fails
+  // and party features stay off instead of breaking sign-in.
+  async function loadMyParties() {
+    myParties = [];
+    partiesAvailable = false;
+    if (!currentUser) return;
+    var mRes = await db.from("party_members").select("party_id, role").eq("user_id", currentUser.id);
+    if (mRes.error) return;
+    var rows = mRes.data || [];
+    if (!rows.length) { partiesAvailable = true; return; }
+    var ids = rows.map(function (r) { return r.party_id; });
+    var pRes = await db.from("parties").select("id, name, active_campaign_id, join_code").in("id", ids);
+    if (pRes.error) return;
+    var byId = {};
+    (pRes.data || []).forEach(function (p) { byId[p.id] = p; });
+    myParties = rows.map(function (r) {
+      var p = byId[r.party_id] || {};
+      return { id: r.party_id, name: p.name || "Party", role: r.role || "player", active_campaign_id: p.active_campaign_id || null, join_code: p.join_code || null };
+    });
+    partiesAvailable = true;
+  }
+
+  function partyById(id) {
+    if (!id) return null;
+    for (var i = 0; i < myParties.length; i++) { if (myParties[i].id === id) return myParties[i]; }
+    return null;
+  }
+
+  function isPartyDm(partyId) {
+    var p = partyById(partyId);
+    return !!p && p.role === "dm";
+  }
+
+  function campaignParty(campaign) {
+    if (!campaign || !campaign.party_id) return null;
+    return partyById(campaign.party_id);
   }
 
   function resolveActiveCampaignId() {
     var saved = null;
     try { saved = localStorage.getItem(ACTIVE_CAMPAIGN_KEY); } catch (e) {}
     if (saved) {
-      for (var i = 0; i < myMemberships.length; i++) {
-        if (myMemberships[i].campaign_id === saved) return saved;
+      var savedCampaign = null;
+      myCampaigns.forEach(function (c) { if (c.id === saved) savedCampaign = c; });
+      if (savedCampaign) {
+        var party = campaignParty(savedCampaign);
+        if (party) {
+          // In a party, the DM sets the active campaign: follow the
+          // party's active campaign, not the saved one.
+          if (party.active_campaign_id) {
+            var active = null;
+            myCampaigns.forEach(function (c) { if (c.id === party.active_campaign_id) active = c; });
+            if (active && !active.completed_at) return active.id;
+          }
+          if (!savedCampaign.completed_at) return saved;
+          for (var i = 0; i < myCampaigns.length; i++) {
+            var c = myCampaigns[i];
+            if (c.party_id === savedCampaign.party_id && !c.completed_at) return c.id;
+          }
+          return saved;
+        }
+        return saved;
+      }
+    }
+    // No saved campaign (or the saved one is gone): if the player is
+    // in a party, follow that party's active campaign first.
+    for (var k = 0; k < myCampaigns.length; k++) {
+      var pc = myCampaigns[k];
+      var pp = campaignParty(pc);
+      if (pp && pp.active_campaign_id) {
+        var pa = null;
+        myCampaigns.forEach(function (c) { if (c.id === pp.active_campaign_id) pa = c; });
+        if (pa && !pa.completed_at) return pa.id;
       }
     }
     for (var j = 0; j < myMemberships.length; j++) {
@@ -540,8 +639,461 @@
 
   async function switchCampaign(id) {
     if (!id || id === campaignId()) return;
+    var target = null;
+    myCampaigns.forEach(function (c) { if (c.id === id) target = c; });
+    if (target && target.party_id) {
+      // A party campaign's active campaign is set by the DM, not by
+      // each player. Only the party DM switches it, and the switch
+      // goes through the party flow, which asks what happens to the
+      // old campaign first.
+      if (!isPartyDm(target.party_id)) {
+        alert("Only the DM can switch the party's active campaign.");
+        return;
+      }
+      await switchPartyCampaign(target.party_id, id);
+      return;
+    }
     setActiveCampaign(id);
     location.reload();
+  }
+
+  // ---------- party flows (Phase 4) ----------
+  //
+  // The DM's end-or-save choice, the party campaign switch, starting
+  // a campaign for a party, creating and joining parties, and the
+  // character choice a player makes when a new campaign starts for
+  // their party. The server enforces the same rules as the app, so a
+  // skipped choice or a non-DM switch cannot slip through.
+
+  // Ask what happens to the old campaign when the DM switches the
+  // party's active campaign. Resolves 'end' or 'save', or null when
+  // the DM cancels. The DM has to pick one before the new campaign
+  // starts: the choice is required, not optional.
+  function askPartySwitchChoice(oldName) {
+    return new Promise(function (resolve) {
+      var box = $("party-switch-modal");
+      var nameEl = $("party-switch-old-name");
+      var endBtn = $("party-switch-end");
+      var saveBtn = $("party-switch-save");
+      var cancelBtn = $("party-switch-cancel");
+      if (!box || !endBtn || !saveBtn || !cancelBtn) { resolve(null); return; }
+      if (nameEl) nameEl.textContent = oldName || "the current campaign";
+      box.classList.remove("hidden");
+      function done(value) {
+        box.classList.add("hidden");
+        endBtn.removeEventListener("click", onEnd);
+        saveBtn.removeEventListener("click", onSave);
+        cancelBtn.removeEventListener("click", onCancel);
+        resolve(value);
+      }
+      function onEnd() { done("end"); }
+      function onSave() { done("save"); }
+      function onCancel() { done(null); }
+      endBtn.addEventListener("click", onEnd);
+      saveBtn.addEventListener("click", onSave);
+      cancelBtn.addEventListener("click", onCancel);
+    });
+  }
+
+  // Switch the party's active campaign (DM only). When the current
+  // active campaign is still going, the DM picks end or save first;
+  // the new campaign does not start until they do.
+  async function switchPartyCampaign(partyId, newCampaignId) {
+    if (!partiesAvailable) { alert(PARTY_UNAVAILABLE); return; }
+    var party = partyById(partyId);
+    if (!party) return;
+    var oldId = party.active_campaign_id;
+    if (oldId && oldId !== newCampaignId) {
+      var oldCampaign = null;
+      myCampaigns.forEach(function (c) { if (c.id === oldId) oldCampaign = c; });
+      if (oldCampaign && !oldCampaign.completed_at) {
+        var choice = await askPartySwitchChoice(oldCampaign.name);
+        if (!choice) return;
+        var res = await db.rpc("set_party_active_campaign", { p_party_id: partyId, p_campaign_id: newCampaignId, p_old_action: choice });
+        if (res.error) {
+          alert("Could not switch the campaign: " + (res.error.message || "try again."));
+          return;
+        }
+        setActiveCampaign(newCampaignId);
+        location.reload();
+        return;
+      }
+    }
+    var res2 = await db.rpc("set_party_active_campaign", { p_party_id: partyId, p_campaign_id: newCampaignId, p_old_action: null });
+    if (res2.error) {
+      alert("Could not switch the campaign: " + (res2.error.message || "try again."));
+      return;
+    }
+    setActiveCampaign(newCampaignId);
+    location.reload();
+  }
+
+  // Start a new campaign for a party (DM only). The party's players
+  // are already in: the server adds every party member, so nobody
+  // rejoins and nobody needs an invite code. When the party has a
+  // current campaign still going, the DM picks end or save for it
+  // first, the same as switching.
+  async function createPartyCampaign(partyId, name) {
+    if (!partiesAvailable) { alert(PARTY_UNAVAILABLE); return; }
+    var party = partyById(partyId);
+    if (!party || !isPartyDm(partyId)) return;
+    var oldAction = null;
+    var oldId = party.active_campaign_id;
+    if (oldId) {
+      var oldCampaign = null;
+      myCampaigns.forEach(function (c) { if (c.id === oldId) oldCampaign = c; });
+      if (oldCampaign && !oldCampaign.completed_at) {
+        oldAction = await askPartySwitchChoice(oldCampaign.name);
+        if (!oldAction) return;
+      }
+    }
+    var res;
+    try {
+      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: name, p_old_action: oldAction });
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) alert("Could not start the campaign. " + PARTY_UNAVAILABLE);
+      else alert("Could not start the campaign: " + msg);
+      return;
+    }
+    setActiveCampaign(res.data);
+    location.reload();
+  }
+
+  // Create a party. The creator becomes its DM.
+  async function createParty(name, code) {
+    var res;
+    try {
+      res = await db.rpc("create_party", { p_name: name, p_code: code || null });
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) alert("Could not create the party. " + PARTY_UNAVAILABLE);
+      else alert("Could not create the party: " + msg);
+      return;
+    }
+    await loadMyParties();
+    loadPartiesSection();
+  }
+
+  // Join a party with its join code. The page reloads, so the
+  // party's campaigns and active campaign load for the new member.
+  async function joinParty(partyId, code) {
+    var res;
+    try {
+      res = await db.rpc("join_party", { p_party_id: partyId, p_code: code });
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) { alert("Could not join the party. " + PARTY_UNAVAILABLE); return; }
+      alert("Could not join the party: " + msg);
+      return;
+    }
+    try { localStorage.removeItem(PARTY_JOIN_INTENT_KEY); } catch (e) {}
+    alert("You joined " + (res.data || "the party") + ".");
+    location.reload();
+  }
+
+  // Leave a party. The player is removed from the party and from
+  // all its campaigns, and their characters in those campaigns go
+  // back to their vault. The DM cannot leave while others remain;
+  // transfer the DM role first. The page reloads so memberships and
+  // the active campaign recompute.
+  async function leavePartyFlow(partyId) {
+    var party = partyById(partyId);
+    if (!party) return;
+    if (!confirm("Leave " + party.name + "? Your characters in its campaigns go back to your vault.")) return;
+    var res;
+    try { res = await db.rpc("leave_party", { p_party_id: partyId }); } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) alert("Could not leave the party. " + PARTY_UNAVAILABLE);
+      else alert("Could not leave the party: " + msg);
+      return;
+    }
+    location.reload();
+  }
+
+  // Leave one campaign that is not in a party. Characters in it go
+  // back to the vault. A party campaign is left by leaving the
+  // party instead.
+  async function leaveCampaignFlow(campaignId) {
+    var c = null;
+    myCampaigns.forEach(function (x) { if (x.id === campaignId) c = x; });
+    if (!c) return;
+    if (c.party_id) { await leavePartyFlow(c.party_id); return; }
+    if (!confirm("Leave " + c.name + "? Your characters in it go back to your vault.")) return;
+    var res;
+    try { res = await db.rpc("leave_campaign", { p_campaign_id: campaignId }); } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) alert("Could not leave the campaign. " + PARTY_UNAVAILABLE);
+      else alert("Could not leave the campaign: " + msg);
+      return;
+    }
+    location.reload();
+  }
+
+  // Vote to kick a player (players only; the DM kicks directly).
+  // Toggles the caller's vote: the button shows the new state and
+  // the count after the section reloads. The vote tells the DM
+  // there is an issue; it does not kick by itself.
+  async function voteToKickFlow(partyId, targetUserId) {
+    var res;
+    try { res = await db.rpc("vote_to_kick", { p_party_id: partyId, p_target_user_id: targetUserId }); } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) alert("Could not vote. " + PARTY_UNAVAILABLE);
+      else alert("Could not vote: " + msg);
+      return;
+    }
+    await loadPartiesSection();
+  }
+
+  // Kick a player from a party (DM only). Their characters in the
+  // party's campaigns go back to their vault.
+  async function kickPartyMemberFlow(partyId, targetUserId) {
+    var party = partyById(partyId);
+    if (!party) return;
+    var label = "Member " + String(targetUserId).slice(0, 8);
+    if (!confirm("Kick " + label + " from " + party.name + "? Their characters in the party's campaigns go back to their vault.")) return;
+    var res;
+    try { res = await db.rpc("remove_party_member", { p_party_id: partyId, p_user_id: targetUserId }); } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) alert("Could not kick that player. " + PARTY_UNAVAILABLE);
+      else alert("Could not kick that player: " + msg);
+      return;
+    }
+    await loadPartiesSection();
+  }
+
+  // Hand the DM role to another party member (current DM only).
+  // Above two members the new DM must be a paying subscriber; the
+  // server enforces that through can_be_dm. The page reloads
+  // because the DM role changes what this user can see and do.
+  async function transferPartyDmFlow(partyId, newDmId) {
+    var party = partyById(partyId);
+    if (!party || !newDmId) return;
+    if (!confirm("Hand the DM role for " + party.name + " to this player? You become a player in the party.")) return;
+    var res;
+    try { res = await db.rpc("transfer_party_dm", { p_party_id: partyId, p_new_dm_id: newDmId }); } catch (e) { res = { error: e }; }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) alert("Could not transfer the DM role. " + PARTY_UNAVAILABLE);
+      else alert("Could not transfer the DM role: " + msg);
+      return;
+    }
+    location.reload();
+  }
+
+  // A party invite link (?join-party=<id>) or a bare party id, from
+  // the join form. Returns the party id, or null when it is neither.
+  function parsePartyInvite(value) {
+    if (!value) return null;
+    var m = value.match(/join-party=([0-9a-f-]{36})/i);
+    if (m) return m[1];
+    if (/^[0-9a-f-]{36}$/i.test(value)) return value;
+    return null;
+  }
+
+  // The ?join-party= link a player was sent. Read it once on load
+  // and store it as the join intent, so the Campaigns tab join form
+  // is prefilled with it. The param is stripped from the address bar
+  // once stored, so a reload does not re-trigger it. Call this before
+  // readJoinParam: that one strips the whole query string.
+  function readJoinPartyParam() {
+    var id = null;
+    try {
+      var params = new URLSearchParams(window.location.search);
+      id = params.get("join-party");
+    } catch (e) { id = null; }
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    try { localStorage.setItem(PARTY_JOIN_INTENT_KEY, id); } catch (e) {}
+    try {
+      var url = window.location.pathname + window.location.hash;
+      window.history.replaceState(null, "", url);
+    } catch (e) {}
+    return id;
+  }
+
+  // Ask the player what to do about their character when a new
+  // campaign starts for their party. Resolves 'carry' (bring the
+  // existing character over), 'new' (make a new one, which still
+  // needs the DM's approval), or null (not yet).
+  function askPartyCharacterChoice(char) {
+    return new Promise(function (resolve) {
+      var box = $("party-char-choice-modal");
+      var text = $("party-char-choice-text");
+      var carryBtn = $("party-char-carry-btn");
+      var newBtn = $("party-char-new-btn");
+      var laterBtn = $("party-char-later-btn");
+      if (!box || !carryBtn || !newBtn || !laterBtn) { resolve(null); return; }
+      var label = char.name ? char.name + " (" + playerLabel(char.player) + ")" : playerLabel(char.player);
+      if (text) text.textContent = "You have no character in this campaign yet. Carry over " + label + " from your other campaign, or make a new one? A new character needs the DM's approval.";
+      carryBtn.textContent = "Carry over " + (char.name || "my character");
+      box.classList.remove("hidden");
+      function done(value) {
+        box.classList.add("hidden");
+        carryBtn.removeEventListener("click", onCarry);
+        newBtn.removeEventListener("click", onNew);
+        laterBtn.removeEventListener("click", onLater);
+        resolve(value);
+      }
+      function onCarry() { done("carry"); }
+      function onNew() { done("new"); }
+      function onLater() { done(null); }
+      carryBtn.addEventListener("click", onCarry);
+      newBtn.addEventListener("click", onNew);
+      laterBtn.addEventListener("click", onLater);
+    });
+  }
+
+  // The player key for a first character, from the account email.
+  function firstCharacterKey() {
+    if (!currentUser || !currentUser.email) return "";
+    return String(currentUser.email).split("@")[0].toLowerCase()
+      .replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "");
+  }
+
+  // The Parties section in the Campaign Settings tab: the parties
+  // the player is in, with the active campaign, the members, and the
+  // DM's controls (invite link, start a new campaign). Plus the forms
+  // to create a party and to join one. Before the Phase 4 migration
+  // runs, the section shows a plain note and nothing else.
+  async function loadPartiesSection() {
+    var section = $("parties-section");
+    if (!section) return;
+    var unavail = $("parties-unavailable");
+    var list = $("parties-list");
+    var createBox = $("party-create-box");
+    var joinBox = $("party-join-box");
+    if (!partiesAvailable) {
+      if (unavail) { unavail.textContent = PARTY_UNAVAILABLE; unavail.classList.remove("hidden"); }
+      if (list) list.innerHTML = "";
+      if (createBox) createBox.classList.add("hidden");
+      if (joinBox) joinBox.classList.add("hidden");
+      return;
+    }
+    if (unavail) unavail.classList.add("hidden");
+    if (createBox) createBox.classList.remove("hidden");
+    if (joinBox) joinBox.classList.remove("hidden");
+    var intent = null;
+    try { intent = localStorage.getItem(PARTY_JOIN_INTENT_KEY); } catch (e) {}
+    var joinId = $("party-join-id");
+    var joinNote = $("party-join-note");
+    if (joinId && intent && !joinId.value) joinId.value = intent;
+    if (joinNote && intent) joinNote.textContent = "You were invited to a party. Enter its join code.";
+    if (!list) return;
+    if (!myParties.length) {
+      list.innerHTML = '<p class="empty">You are not in a party yet. Create one, or join one with its invite link and join code.</p>';
+      return;
+    }
+    // Members of each party, for the DM to see. Emails are not
+    // visible to the app, so members show as a short user id, with
+    // "you" for the signed-in user, the same as campaign members.
+    // Kick votes ride along: each member row shows the vote button
+    // (players) or the vote count and Kick button (DM). If the
+    // votes table is not there yet, the read fails and the rows
+    // simply show no votes.
+    var memberRows = [];
+    var mRes = await db.from("party_members").select("party_id, user_id, role").in("party_id", myParties.map(function (p) { return p.id; }));
+    if (!mRes.error && mRes.data) memberRows = mRes.data;
+    var voteRows = [];
+    var vRes = await db.from("party_kick_votes").select("party_id, target_user_id, voter_user_id").in("party_id", myParties.map(function (p) { return p.id; }));
+    if (!vRes.error && vRes.data) voteRows = vRes.data;
+    list.innerHTML = myParties.map(function (p) {
+      var active = null;
+      myCampaigns.forEach(function (c) { if (c.id === p.active_campaign_id) active = c; });
+      var dm = p.role === "dm";
+      var members = memberRows.filter(function (m) { return m.party_id === p.id; });
+      var memberHtml = members.length
+        ? '<div class="party-members">' + members.map(function (m) {
+            var you = currentUser && m.user_id === currentUser.id;
+            var label = (you ? "You" : ("Member " + String(m.user_id).slice(0, 8))) + (m.role === "dm" ? " (DM)" : "");
+            var actions = "";
+            var votesAgainst = voteRows.filter(function (v) { return v.party_id === p.id && v.target_user_id === m.user_id; });
+            if (!you && m.role !== "dm" && !dm) {
+              // A player votes on another player. The vote tells the
+              // DM there is an issue; it does not kick by itself.
+              var myVote = currentUser && votesAgainst.some(function (v) { return v.voter_user_id === currentUser.id; });
+              var voteLabel = (myVote ? "Voted to kick" : "Vote to kick") + (votesAgainst.length ? " (" + votesAgainst.length + ")" : "");
+              actions = '<button type="button" data-party-vote-kick="' + p.id + '" data-vote-target="' + m.user_id + '">' + escapeHtml(voteLabel) + '</button>';
+            } else if (!you && m.role !== "dm" && dm && votesAgainst.length) {
+              // The DM sees how many players voted, and decides.
+              actions = '<span class="meta">' + votesAgainst.length + (votesAgainst.length === 1 ? " player voted" : " players voted") + ' to kick</span>' +
+                '<button type="button" class="small-danger" data-party-kick="' + p.id + '" data-kick-target="' + m.user_id + '">Kick</button>';
+            }
+            return '<div class="party-member"><span>' + escapeHtml(label) + '</span>' + (actions ? '<span class="party-member-actions">' + actions + '</span>' : '') + '</div>';
+          }).join("") + '</div>'
+        : "";
+      var partyCampaigns = myCampaigns.filter(function (c) { return c.party_id === p.id; });
+      var campHtml = partyCampaigns.length
+        ? '<p class="meta">Campaigns: ' + partyCampaigns.map(function (c) {
+            var state = c.completed_at ? "ended" : (active && c.id === active.id ? "active" : "saved for later");
+            return escapeHtml(c.name) + " (" + state + ")";
+          }).join(", ") + '</p>'
+        : '<p class="meta">No campaigns yet.</p>';
+      // Transfer DM is a privilege, and it only renders for the
+      // current DM. Anyone else sees no button, no select, and no
+      // mention of it on the card at all.
+      var transferHtml = "";
+      if (dm) {
+        var others = members.filter(function (m) { return !(currentUser && m.user_id === currentUser.id); });
+        if (others.length) {
+          transferHtml = '<div class="party-transfer"><label>Transfer DM</label><select data-party-transfer-select="' + p.id + '">' +
+            others.map(function (m) {
+              return '<option value="' + m.user_id + '">' + escapeHtml("Member " + String(m.user_id).slice(0, 8)) + '</option>';
+            }).join("") + '</select><button type="button" data-party-transfer="' + p.id + '">Transfer</button></div>';
+        }
+      }
+      return '<div class="card"><p class="title">' + escapeHtml(p.name) + '</p>' +
+        '<p class="meta">Your role: ' + (dm ? "DM" : "Player") + (active ? ' · Active campaign: ' + escapeHtml(active.name) : ' · No active campaign yet') + '</p>' +
+        memberHtml + campHtml +
+        (dm && p.join_code ? '<p class="meta">Join code: ' + escapeHtml(p.join_code) + '</p>' : '') +
+        (dm ? '<div class="actions"><button type="button" data-party-invite="' + p.id + '">Copy invite link</button></div>' : '') +
+        (dm ? '<div><label>Start a new campaign for this party</label><input type="text" data-party-new-name="' + p.id + '" placeholder="Campaign name" autocomplete="off"><div class="actions"><button type="button" data-party-new-campaign="' + p.id + '">Start new campaign</button></div></div>' : '') +
+        transferHtml +
+        '<div class="actions"><button type="button" class="small-danger" data-party-leave="' + p.id + '">Leave party</button></div>' +
+        '</div>';
+    }).join("");
+    list.querySelectorAll("[data-party-invite]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var link = INVITE_BASE_URL + "?join-party=" + encodeURIComponent(btn.dataset.partyInvite);
+        var ok = false;
+        try { ok = await copyText(link); } catch (e) { ok = false; }
+        var label = btn.textContent;
+        btn.textContent = ok ? "Link copied" : "Could not copy the link";
+        setTimeout(function () { btn.textContent = label; }, 2000);
+      });
+    });
+    list.querySelectorAll("[data-party-new-campaign]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var pid = btn.dataset.partyNewCampaign;
+        var input = list.querySelector('[data-party-new-name="' + pid + '"]');
+        var name = input ? (input.value || "").trim() : "";
+        if (!name) { alert("Give the campaign a name."); return; }
+        await createPartyCampaign(pid, name);
+      });
+    });
+    list.querySelectorAll("[data-party-leave]").forEach(function (btn) {
+      btn.addEventListener("click", function () { leavePartyFlow(btn.dataset.partyLeave); });
+    });
+    list.querySelectorAll("[data-party-vote-kick]").forEach(function (btn) {
+      btn.addEventListener("click", function () { voteToKickFlow(btn.dataset.partyVoteKick, btn.dataset.voteTarget); });
+    });
+    list.querySelectorAll("[data-party-kick]").forEach(function (btn) {
+      btn.addEventListener("click", function () { kickPartyMemberFlow(btn.dataset.partyKick, btn.dataset.kickTarget); });
+    });
+    list.querySelectorAll("[data-party-transfer]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var pid = btn.dataset.partyTransfer;
+        var sel = list.querySelector('[data-party-transfer-select="' + pid + '"]');
+        var newDm = sel ? sel.value : "";
+        if (newDm) transferPartyDmFlow(pid, newDm);
+      });
+    });
   }
 
   async function signOut() {
@@ -600,6 +1152,19 @@
     var all = await db.from("characters").select("id, name, player, campaign_id").eq("user_id", currentUser.id);
     var elsewhere = (all.data || []).filter(function (c) { return c.campaign_id !== campaignId(); });
     if (elsewhere.length) {
+      if (currentCampaign && currentCampaign.party_id) {
+        // New campaign for the party: the player chooses to carry
+        // their character over or make a new one. A new character
+        // still needs the DM's approval, the same as always.
+        var partyChoice = await askPartyCharacterChoice(elsewhere[0]);
+        if (partyChoice === "carry") { await offerCharacterMove(elsewhere[0]); return; }
+        if (partyChoice === "new") {
+          var partyKey = firstCharacterKey();
+          if (partyKey) openCharModal(partyKey, null);
+          return;
+        }
+        return;
+      }
       var justJoined = false;
       try { justJoined = localStorage.getItem("hub-just-joined-" + campaignId()) === "1"; } catch (e) {}
       if (justJoined) {
@@ -609,11 +1174,7 @@
       return;
     }
     // No character anywhere: prompt to make the first one.
-    var key = "";
-    if (currentUser.email) {
-      key = String(currentUser.email).split("@")[0].toLowerCase()
-        .replace(/[^a-z0-9_-]/g, "-").replace(/^-+|-+$/g, "");
-    }
+    var key = firstCharacterKey();
     if (!key) return;
     if (confirm("You don't have a character yet. Make your first character?")) {
       openCharModal(key, null);
@@ -631,6 +1192,16 @@
     var oldName = "your old campaign";
     var cn = await db.from("campaigns").select("name").eq("id", char.campaign_id).single();
     if (!cn.error && cn.data && cn.data.name) oldName = cn.data.name;
+    // Which party the old campaign belongs to, when the Phase 4
+    // columns exist. A move inside the same party does not leave the
+    // party, so the question reads differently. A failed read just
+    // means the old wording is used.
+    var oldParty = null;
+    try {
+      var cp = await db.from("campaigns").select("party_id").eq("id", char.campaign_id).single();
+      if (!cp.error && cp.data) oldParty = cp.data.party_id || null;
+    } catch (e) {}
+    var sameParty = !!oldParty && !!currentCampaign.party_id && oldParty === currentCampaign.party_id;
     var q = await db.from("quests").select("id").eq("campaign_id", campaignId()).eq("status", "Active").limit(1);
     if (q.error) return;
     if (q.data && q.data.length) {
@@ -638,7 +1209,10 @@
       return;
     }
     var label = char.name ? char.name + " (" + playerLabel(char.player) + ")" : playerLabel(char.player);
-    if (!confirm("You have " + label + " in " + oldName + ". Move it here? This leaves your party in " + oldName + ". The new DM will approve it.")) return;
+    var ask = sameParty
+      ? "You have " + label + " in " + oldName + ". Move it here? It leaves " + oldName + " and joins this campaign. You stay in the party. The DM will approve it."
+      : "You have " + label + " in " + oldName + ". Move it here? This leaves your party in " + oldName + ". The new DM will approve it.";
+    if (!confirm(ask)) return;
     var res = await db.rpc("move_character", { p_character_id: char.id, p_target_campaign_id: campaignId() });
     if (res.error) {
       alert("Could not move your character: " + (res.error.message || "try again."));
@@ -943,6 +1517,9 @@
 
     // Read an invite link (?join=) before any routing, so the
     // campaign it names is remembered as the join intent.
+    // The party invite (?join-party=) is read first: readJoinParam
+    // strips the whole query string once it runs.
+    readJoinPartyParam();
     readJoinParam();
 
     initDb();
@@ -1506,9 +2083,18 @@
     var shareBtn = $("home-share-btn");
     if (shareBtn) shareBtn.classList.toggle("hidden", !isDm());
     if (picker) {
-      if (myCampaigns.length > 1) {
+      // In a party, only the DM switches the active campaign, so a
+      // player only sees the party's active campaign in the picker.
+      // Campaigns with no party are listed as before.
+      var pickerOptions = myCampaigns.filter(function (c) {
+        if (!c.party_id) return true;
+        if (isPartyDm(c.party_id)) return true;
+        var p = partyById(c.party_id);
+        return p && p.active_campaign_id === c.id;
+      });
+      if (pickerOptions.length > 1) {
         picker.innerHTML = '<label for="home-campaign-select">Campaign</label><select id="home-campaign-select">' +
-          myCampaigns.map(function (c) {
+          pickerOptions.map(function (c) {
             return '<option value="' + escapeHtml(c.id) + '"' + (currentCampaign && c.id === currentCampaign.id ? " selected" : "") + '>' + escapeHtml(c.name) + '</option>';
           }).join("") + '</select>';
         var sel = $("home-campaign-select");
@@ -2041,9 +2627,24 @@
     loadVaultList();
   }
 
+  // The state shown on a profile campaign card. Party campaigns
+  // show whether they are the party's active campaign, saved for
+  // later, or ended. Campaigns with no party show nothing.
+  function campaignCardState(c) {
+    if (!c || !c.party_id) return "";
+    if (c.completed_at) return "Ended";
+    var party = partyById(c.party_id);
+    if (party && party.active_campaign_id === c.id) return "Active";
+    return "Saved for later";
+  }
+
   async function loadProfileCampaigns() {
     var list = $("profile-campaigns-list");
     if (!list) return;
+    // New campaign: only a DM/owner sees it. It opens the Mission
+    // Board, where a DM picks a starter to start a new campaign.
+    var newBtn = $("profile-new-campaign-btn");
+    if (newBtn) newBtn.classList.toggle("hidden", !isDm());
     if (!myCampaigns.length) {
       list.innerHTML = '<p class="empty">You are not in a campaign yet. Join one or start your own.</p>';
       return;
@@ -2072,22 +2673,45 @@
           }
         }
       } catch (e) {}
-      cards.push({ id: c.id, name: c.name, story: story, where: where });
+      cards.push({ id: c.id, name: c.name, story: story, where: where, state: campaignCardState(c), party_id: c.party_id || null });
     }
     list.innerHTML = cards.map(function (card) {
       return '<div class="card profile-campaign-card" data-campaign-card="' + escapeHtml(card.id) + '">' +
-        '<p class="title">' + escapeHtml(card.name) + '</p>' +
+        '<p class="title">' + escapeHtml(card.name) + (card.state ? ' <span class="meta">(' + escapeHtml(card.state) + ')</span>' : '') + '</p>' +
         '<p>' + escapeHtml(card.story) + '</p>' +
         '<p class="meta">Where: ' + escapeHtml(card.where) + '</p>' +
+        '<div class="actions"><button type="button" class="small-danger" data-profile-leave="' + escapeHtml(card.id) + '" data-profile-leave-party="' + escapeHtml(card.party_id || "") + '">' + (card.party_id ? "Leave party" : "Leave campaign") + '</button></div>' +
         '</div>';
     }).join("");
     list.querySelectorAll("[data-campaign-card]").forEach(function (el) {
       el.addEventListener("click", function () { openCampaignFromCard(el.dataset.campaignCard); });
     });
+    list.querySelectorAll("[data-profile-leave]").forEach(function (btn) {
+      btn.addEventListener("click", function (ev) {
+        // The Leave button sits inside the card, so stop the click
+        // reaching the card's open handler.
+        ev.stopPropagation();
+        var pid = btn.dataset.profileLeaveParty;
+        if (pid) leavePartyFlow(pid);
+        else leaveCampaignFlow(btn.dataset.profileLeave);
+      });
+    });
   }
 
   function openCampaignFromCard(id) {
     if (!id) return;
+    var target = null;
+    myCampaigns.forEach(function (c) { if (c.id === id) target = c; });
+    if (target && target.party_id && id !== campaignId()) {
+      // A party campaign's active campaign is set by the DM. A player
+      // tapping a saved or ended campaign in the party does not switch
+      // to it.
+      var party = partyById(target.party_id);
+      if (party && party.active_campaign_id !== id && !isPartyDm(target.party_id)) {
+        alert("Only the DM can switch the party's active campaign.");
+        return;
+      }
+    }
     setHomeView("campaign");
     if (id === campaignId()) {
       loadHomeOverview();
@@ -2756,7 +3380,14 @@
       completeBtn.disabled = false;
       completeBtn.textContent = done ? "Reopen campaign" : "Mark campaign complete";
       completeBtn.onclick = async function () {
-        var r = await db.from("campaigns").update({ completed_at: done ? null : new Date().toISOString() }).eq("id", currentCampaign.id);
+        // The Phase 4 guard trigger blocks direct completed_at writes,
+        // so mark it complete through the RPC. Before the Phase 4
+        // migration the RPC does not exist yet; fall back to the direct
+        // update the old code used.
+        var r = await db.rpc("set_campaign_complete", { p_campaign_id: currentCampaign.id, p_complete: !done });
+        if (r.error) {
+          r = await db.from("campaigns").update({ completed_at: done ? null : new Date().toISOString() }).eq("id", currentCampaign.id);
+        }
         if (r.error) {
           if (completeNote) completeNote.textContent = "Could not save. Only the campaign owner can change this.";
           return;
@@ -8106,24 +8737,54 @@
     if (account) account.textContent = currentUser ? ("Signed in as " + currentUser.email) : "";
     if (current) {
       current.innerHTML = currentCampaign
-        ? '<div class="card"><p class="title">' + escapeHtml(currentCampaign.name) + '</p><p class="meta">Your role: ' + escapeHtml(currentRole || "player") + '</p></div>'
+        ? '<div class="card"><p class="title">' + escapeHtml(currentCampaign.name) + '</p><p class="meta">Your role: ' + escapeHtml(currentRole || "player") + (currentParty ? ' · Party: ' + escapeHtml(currentParty.name) : '') + '</p></div>'
         : '<p class="empty">No campaign selected.</p>';
     }
     await loadInviteSection();
     await loadBoardListingSection();
+    await loadPartiesSection();
     loadRenameSection();
     loadBackgroundTestSection();
     list.innerHTML = myCampaigns.map(function (c) {
       var role = "";
       myMemberships.forEach(function (m) { if (m.campaign_id === c.id) role = m.role; });
       var active = currentCampaign && c.id === currentCampaign.id;
+      var party = campaignParty(c);
+      var stateNote = "";
+      var switchBtn = "";
+      var leaveBtn = "";
+      if (party) {
+        // In a party, the DM sets the active campaign. A player sees
+        // whether each campaign is active, saved for later, or ended,
+        // and only the DM gets the switch button. Leaving a party
+        // campaign leaves the whole party, not just that campaign.
+        stateNote = ' · Party: ' + escapeHtml(party.name);
+        if (active) stateNote += ' · Current campaign';
+        else if (c.completed_at) stateNote += ' · Ended';
+        else stateNote += ' · Saved for later';
+        if (!active && !c.completed_at && isPartyDm(party.id)) {
+          switchBtn = '<div class="actions"><button type="button" data-switch-campaign="' + c.id + '">Switch to this campaign</button></div>';
+        }
+        leaveBtn = '<div class="actions"><button type="button" class="small-danger" data-leave-party="' + party.id + '">Leave party</button></div>';
+      } else {
+        if (!active) {
+          switchBtn = '<div class="actions"><button type="button" data-switch-campaign="' + c.id + '">Switch to this campaign</button></div>';
+        }
+        leaveBtn = '<div class="actions"><button type="button" class="small-danger" data-leave-campaign="' + c.id + '">Leave campaign</button></div>';
+      }
       return '<div class="card"><p class="title">' + escapeHtml(c.name) + '</p>' +
-        '<p class="meta">Your role: ' + escapeHtml(role || "player") + (active ? ' · Current campaign' : '') + '</p>' +
-        (active ? '' : '<div class="actions"><button type="button" data-switch-campaign="' + c.id + '">Switch to this campaign</button></div>') +
+        '<p class="meta">Your role: ' + escapeHtml(role || "player") + (active && !party ? ' · Current campaign' : '') + stateNote + '</p>' +
+        switchBtn + leaveBtn +
         '</div>';
     }).join("") || '<p class="empty">No campaigns yet.</p>';
     list.querySelectorAll("[data-switch-campaign]").forEach(function (btn) {
       btn.addEventListener("click", function () { switchCampaign(btn.dataset.switchCampaign); });
+    });
+    list.querySelectorAll("[data-leave-party]").forEach(function (btn) {
+      btn.addEventListener("click", function () { leavePartyFlow(btn.dataset.leaveParty); });
+    });
+    list.querySelectorAll("[data-leave-campaign]").forEach(function (btn) {
+      btn.addEventListener("click", function () { leaveCampaignFlow(btn.dataset.leaveCampaign); });
     });
     // Members of this campaign, for the DM to manage. Emails are not
     // visible to the app (auth users are not queryable), so members show
@@ -8646,12 +9307,34 @@
     wireLookingForPicker();
     var vaultNewBtn = $("vault-new-btn");
     if (vaultNewBtn) vaultNewBtn.addEventListener("click", function () { openVaultCharModal(null); });
+    var profileNewCampaignBtn = $("profile-new-campaign-btn");
+    if (profileNewCampaignBtn) profileNewCampaignBtn.addEventListener("click", function () { switchTab("mission"); });
     var campaignsShareBtn = $("campaigns-share-btn");
     if (campaignsShareBtn) campaignsShareBtn.addEventListener("click", function () { shareCampaign(campaignsShareBtn); });
     var inviteSaveBtn = $("campaign-invite-save");
     if (inviteSaveBtn) inviteSaveBtn.addEventListener("click", saveInviteSettings);
     var renameSaveBtn = $("campaign-name-save");
     if (renameSaveBtn) renameSaveBtn.addEventListener("click", saveCampaignName);
+    // Parties: create a party (you become its DM) and join a party
+    // with its invite link and join code.
+    var partyCreateBtn = $("party-create-btn");
+    if (partyCreateBtn) partyCreateBtn.addEventListener("click", async function () {
+      if (!configured) return setupNeeded();
+      var name = ($("party-create-name").value || "").trim();
+      if (!name) { alert("Give the party a name."); return; }
+      await createParty(name, ($("party-create-code").value || "").trim());
+    });
+    var partyJoinBtn = $("party-join-btn");
+    if (partyJoinBtn) partyJoinBtn.addEventListener("click", async function () {
+      if (!configured) return setupNeeded();
+      var raw = ($("party-join-id").value || "").trim();
+      var code = ($("party-join-code").value || "").trim();
+      var note = $("party-join-note");
+      var id = parsePartyInvite(raw);
+      if (!id) { if (note) note.textContent = "Paste the party's invite link, or its party id."; return; }
+      if (!code) { if (note) note.textContent = "Enter the party's join code."; return; }
+      await joinParty(id, code);
+    });
     var myCharSel = $("my-character-select");
     if (myCharSel) myCharSel.addEventListener("change", function () { setMyPlayerKey(myCharSel.value || null); });
     document.querySelectorAll(".map-modes .mode-btn").forEach(function (btn) {

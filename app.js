@@ -177,6 +177,28 @@
       synopsis: "A white dragon named Cryovain terrorizes the frontier town of Phandalin. A sprawling adventure of quests, danger, and a dragon to face. Requires the Essentials Kit.",
       description: "The frontier town of Phandalin needs heroes. A white dragon named Cryovain has claimed Icespire Peak and terrorizes the region, while quests pile up: a missing prospector, orc raiders, a haunted lighthouse, and more. A sprawling campaign of linked quests that takes a party from level 1 to 6. Requires the D&D Essentials Kit.",
       categories: ["long", "hexcrawl", "epic-quest", "roleplay", "casual", "family"]
+    },
+    {
+      id: "lost-mine-phandelver",
+      title: "Lost Mine of Phandelver",
+      levels: "Levels 1-5",
+      source: "Starter Set, paid",
+      sessions: "A full campaign",
+      image: "assets/campaign-lost-mine-phandelver.webp",
+      synopsis: "A missing dwarf, a lost mine, and a town in trouble. Hired to escort supplies to Phandalin, the party finds the job gone wrong, and the trail leads to a cave of goblins, a ruined mine, and a dragon's lair. Requires the Starter Set.",
+      description: "The party is hired to escort a wagon of supplies to the frontier town of Phandalin, but the job goes wrong before they arrive. A dwarf friend has gone missing, goblins haunt the roads, and the trail leads to a mine lost for centuries, and the dragon that lairs nearby. A classic first campaign that takes a party from level 1 to 5. Requires the D&D Starter Set.",
+      categories: ["long", "dungeon-crawl", "epic-quest", "mystery", "roleplay", "casual", "family"]
+    },
+    {
+      id: "dragons-stormwreck-isle",
+      title: "Dragons of Stormwreck Isle",
+      levels: "Levels 1-3",
+      source: "Starter Set, paid",
+      sessions: "1-2 sessions",
+      image: "assets/campaign-dragons-stormwreck-isle.webp",
+      synopsis: "Shipwrecked on a storm-lashed island, the party must survive, explore, and uncover what lurks in the ruins before the dragons that call the isle home notice them. Requires the Starter Set.",
+      description: "A storm wrecks the party's ship on a strange island, and survival comes first. As they explore the isle they find ruined towers, strange magic, and the dragons that call it home. A short starter adventure that takes a party from level 1 to 3. Requires the D&D Starter Set.",
+      categories: ["short", "dungeon-crawl", "mystery", "roleplay", "casual", "family"]
     }
   ];
 
@@ -2246,7 +2268,7 @@
   function boardMatchesSearch(c) {
     var q = (boardState.search || "").trim().toLowerCase();
     if (!q) return true;
-    return (c.name || "").toLowerCase().indexOf(q) !== -1 ||
+    return (c.name || c.title || "").toLowerCase().indexOf(q) !== -1 ||
       boardCreatorName(c).toLowerCase().indexOf(q) !== -1;
   }
 
@@ -2288,6 +2310,7 @@
   function boardStarterCardHTML(c) {
     var tags = boardCategoryTags(c.categories || []).join("");
     if (c.id === "icespire-peak") tags += '<span class="board-tag">Requires the Essentials Kit</span>';
+    if (c.id === "lost-mine-phandelver" || c.id === "dragons-stormwreck-isle") tags += '<span class="board-tag">Requires the Starter Set</span>';
     return '<article class="campaign-card" tabindex="0" role="button" data-board-starter="' + escapeHtml(c.id) + '" aria-label="' + escapeHtml(c.title) + ', ' + escapeHtml(c.levels) + '. View details.">' +
       '<img src="' + c.image + '" alt="' + escapeHtml(c.title) + ' artwork">' +
       '<div class="campaign-card-body">' +
@@ -2320,7 +2343,11 @@
         var matches = campaigns.filter(function (c) {
           return (c.categories || []).some(function (v) { return mine.indexOf(v) !== -1; });
         });
-        html += boardRowHTML("Matches for you", matches.map(boardCampaignCardHTML), "No campaigns match your picks yet.");
+        var starterMatches = STARTER_CAMPAIGNS.filter(function (c) {
+          return (c.categories || []).some(function (v) { return mine.indexOf(v) !== -1; });
+        });
+        var cards = starterMatches.map(boardStarterCardHTML).concat(matches.map(boardCampaignCardHTML));
+        html += boardRowHTML("Matches for you", cards, "No campaigns match your picks yet.");
       }
     }
     html += boardRowHTML("All", boardByNew(campaigns).map(boardCampaignCardHTML), "No public campaigns yet.");
@@ -2330,9 +2357,11 @@
   function boardResultsHTML() {
     var campaigns = (boardData && boardData.campaigns) || [];
     var matches = campaigns.filter(function (c) { return boardMatchesFilter(c) && boardMatchesSearch(c); });
-    var head = '<h3>Results</h3><p class="hint">' + matches.length + (matches.length === 1 ? " campaign matches." : " campaigns match.") + '</p>';
-    if (!matches.length) return head + '<p class="empty">No campaigns match that search. Try fewer filters or a different name.</p>';
-    return head + '<div class="list">' + matches.map(boardCampaignCardHTML).join("") + '</div>';
+    var starters = STARTER_CAMPAIGNS.filter(function (c) { return boardMatchesFilter(c) && boardMatchesSearch(c); });
+    var total = matches.length + starters.length;
+    var head = '<h3>Results</h3><p class="hint">' + total + (total === 1 ? " campaign matches." : " campaigns match.") + '</p>';
+    if (!total) return head + '<p class="empty">No campaigns match that search. Try fewer filters or a different name.</p>';
+    return head + '<div class="list">' + starters.map(boardStarterCardHTML).join("") + matches.map(boardCampaignCardHTML).join("") + '</div>';
   }
 
   // Render the board into a container (the tab panel or the store

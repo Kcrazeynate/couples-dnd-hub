@@ -695,6 +695,7 @@
     loadAiChat();
     loadCombatants();
     loadMusicState(true);
+    refreshPushDevices();
     var currentTab = "home";
     try { currentTab = sessionStorage.getItem("hub-current-tab") || "home"; } catch (e) {}
     if (!document.getElementById("tab-" + currentTab)) currentTab = "home";
@@ -3610,6 +3611,7 @@
   // and the Account line shows who is signed in.
   function loadSettings() {
     loadBackgroundTestSection();
+    refreshPushDevices();
     var account = $("settings-account");
     if (account) account.textContent = currentUser ? ("Signed in as " + currentUser.email) : "";
   }
@@ -4037,6 +4039,9 @@
   async function setupPush() {
     var status = $("push-status");
     var btn = $("push-toggle");
+    // The device list is database only, so it loads even when this
+    // browser cannot do push: a phone can manage the PC and back.
+    await refreshPushDevices();
     if (!pushSupported()) {
       status.textContent = "Notifications are not supported in this browser. On iPhone, open the Table from the home screen app and try again.";
       btn.disabled = true;
@@ -4062,10 +4067,82 @@
       btn.textContent = "Turn on notifications";
       return;
     }
-    var res = await db.from("push_subscriptions").select("label").eq("campaign_id", campaignId()).eq("endpoint", sub.endpoint).limit(1);
+    var res = await db.from("push_subscriptions").select("label,enabled").eq("campaign_id", campaignId()).eq("endpoint", sub.endpoint).limit(1);
+    if (res.error && (res.error.code === "42703" || (res.error.message && res.error.message.indexOf("enabled") !== -1))) {
+      // The enabled column is not in the database yet (the
+      // migration has not run): fall back to the label alone.
+      res = await db.from("push_subscriptions").select("label").eq("campaign_id", campaignId()).eq("endpoint", sub.endpoint).limit(1);
+    }
     var label = res.data && res.data.length ? res.data[0].label : "this phone";
+    var paused = res.data && res.data.length && res.data[0].enabled === false;
+    if (paused) {
+      status.textContent = "Notifications are paused for " + label + " on this phone. Turn them back on here or with the device toggle below.";
+      btn.textContent = "Turn on notifications";
+      return;
+    }
     status.textContent = "Notifications are on for " + label + " on this phone.";
     btn.textContent = "Turn off notifications";
+  }
+
+  // The Notifications device list: every subscription in this
+  // campaign, with an on/off toggle each. A toggle flips the
+  // enabled flag in the database, it does not unsubscribe the
+  // device, so turning it back on needs no permission dance.
+  // The list renders even when this browser cannot do push, so a
+  // phone can pause the PC and the other way around.
+  var pushEnabledColumn = true;
+  async function refreshPushDevices() {
+    var list = $("push-devices");
+    var note = $("push-devices-note");
+    if (!list) return;
+    if (!configured) {
+      list.innerHTML = "";
+      return;
+    }
+    var res = await db.from("push_subscriptions").select("id,label,endpoint,enabled").eq("campaign_id", campaignId()).order("created_at", { ascending: true });
+    if (res.error && (res.error.code === "42703" || (res.error.message && res.error.message.indexOf("enabled") !== -1))) {
+      // The enabled column is not in the database yet (the
+      // migration has not run): fall back to the list without it,
+      // toggles off until it lands.
+      pushEnabledColumn = false;
+      res = await db.from("push_subscriptions").select("id,label,endpoint").eq("campaign_id", campaignId()).order("created_at", { ascending: true });
+    }
+    if (res.error) {
+      list.innerHTML = '<p class="error">Could not load the devices.</p>';
+      return;
+    }
+    var myEndpoint = null;
+    try {
+      if (pushRegistration) {
+        var mySub = await pushRegistration.pushManager.getSubscription();
+        if (mySub) myEndpoint = mySub.endpoint;
+      }
+    } catch (e) {}
+    if (!res.data.length) {
+      list.innerHTML = '<p class="empty">No devices yet. Turn notifications on from a phone or computer to add one here.</p>';
+      if (note) note.textContent = "";
+      return;
+    }
+    list.innerHTML = res.data.map(function (d) {
+      var on = d.enabled !== false;
+      var mine = myEndpoint && d.endpoint === myEndpoint;
+      return '<div class="row push-device-row"><span>' + escapeHtml(d.label) + (mine ? ' <span class="hint">(this device)</span>' : '') + '</span>' +
+        '<button type="button" class="push-switch" data-push-id="' + escapeHtml(String(d.id)) + '" aria-pressed="' + on + '"' + (pushEnabledColumn ? '' : ' disabled') + '><span class="push-switch-knob"></span><span class="push-switch-label">' + (on ? "On" : "Off") + '</span></button></div>';
+    }).join("");
+    if (note) note.textContent = pushEnabledColumn ? "" : "Device toggles need a small database update first. Ask Rick for the migration file.";
+    list.querySelectorAll("[data-push-id]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var turningOn = btn.getAttribute("aria-pressed") !== "true";
+        var up = await db.from("push_subscriptions").update({ enabled: turningOn }).eq("id", btn.dataset.pushId);
+        if (up.error) {
+          var status = $("push-status");
+          if (status) status.textContent = "Could not change that device. Check the connection and try again.";
+          return;
+        }
+        await refreshPushDevices();
+        if (pushRegistration) await refreshPushStatus();
+      });
+    });
   }
 
   async function togglePush() {
@@ -4073,9 +4150,19 @@
     var btn = $("push-toggle");
     var sub = await pushRegistration.pushManager.getSubscription();
     if (sub) {
+      var row = await db.from("push_subscriptions").select("id,enabled").eq("campaign_id", campaignId()).eq("endpoint", sub.endpoint).limit(1);
+      if (row.data && row.data.length && row.data[0].enabled === false) {
+        // Paused from the device list: turn it back on without
+        // the permission dance, the browser subscription is intact.
+        await db.from("push_subscriptions").update({ enabled: true }).eq("id", row.data[0].id);
+        await refreshPushStatus();
+        await refreshPushDevices();
+        return;
+      }
       await sub.unsubscribe();
       await db.from("push_subscriptions").delete().eq("campaign_id", campaignId()).eq("endpoint", sub.endpoint);
       await refreshPushStatus();
+      await refreshPushDevices();
       return;
     }
     var label = ($("push-label").value || "").trim();
@@ -4109,6 +4196,7 @@
       }, { onConflict: "endpoint" });
       if (res.error) throw new Error(res.error.message);
       await refreshPushStatus();
+      await refreshPushDevices();
     } catch (e) {
       status.textContent = "Could not turn on notifications. Check the connection and try again.";
     }
@@ -9562,6 +9650,72 @@
     document.querySelectorAll("[data-open-aichat]").forEach(function (btn) {
       btn.addEventListener("click", function () { openAiChatPanel(); });
     });
+
+    // ---------- Pinned buttons ----------
+    // A small registry of actions that can live as floating buttons
+    // stacked above the dice button. Adding a new one is one entry
+    // here: no new layout code. Saved per device in localStorage as
+    // hub-pinned-buttons, max four. The chat button is the first
+    // test case; DM buttons (like DM effects) and a direct to
+    // Settings button can join later the same way.
+    var PINNED_ACTIONS = [
+      { id: "aichat", label: "AI Chat", icon: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-4 4v-4H6a2 2 0 0 1-2-2V5z" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linejoin="round"/><circle cx="8.5" cy="9.5" r="1.4" fill="#f0c96a"/><circle cx="12" cy="9.5" r="1.4" fill="#f0c96a"/><circle cx="15.5" cy="9.5" r="1.4" fill="#f0c96a"/></svg>', run: openAiChatPanel }
+    ];
+    var PINNED_MAX = 4;
+    function readPinnedButtons() {
+      var saved = null;
+      try { saved = localStorage.getItem("hub-pinned-buttons"); } catch (e) {}
+      if (saved === null) return ["aichat"]; // first run: the chat test button
+      try {
+        var list = JSON.parse(saved);
+        if (!Array.isArray(list)) return [];
+        return list.filter(function (id) {
+          return PINNED_ACTIONS.some(function (a) { return a.id === id; });
+        }).slice(0, PINNED_MAX);
+      } catch (e) { return []; }
+    }
+    function renderPinnedButtons() {
+      var wrap = $("pinned-btns");
+      if (!wrap) return;
+      var pinned = readPinnedButtons();
+      wrap.innerHTML = pinned.map(function (id) {
+        var action = PINNED_ACTIONS.find(function (a) { return a.id === id; });
+        if (!action) return "";
+        return '<button type="button" class="pinned-btn" data-pinned="' + escapeHtml(action.id) + '" aria-label="' + escapeHtml(action.label) + '">' + action.icon + '</button>';
+      }).join("");
+      wrap.querySelectorAll("[data-pinned]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var action = PINNED_ACTIONS.find(function (a) { return a.id === btn.dataset.pinned; });
+          if (action) action.run();
+        });
+      });
+      renderPinnedList();
+    }
+    function renderPinnedList() {
+      var list = $("pinned-list");
+      if (!list) return;
+      var pinned = readPinnedButtons();
+      list.innerHTML = PINNED_ACTIONS.map(function (action) {
+        var on = pinned.indexOf(action.id) !== -1;
+        return '<div class="row pinned-row"><span>' + escapeHtml(action.label) + '</span><button type="button" class="pinned-toggle" data-pin="' + escapeHtml(action.id) + '" aria-pressed="' + on + '">' + (on ? "Pinned" : "Pin") + '</button></div>';
+      }).join("");
+      list.querySelectorAll("[data-pin]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var pinned = readPinnedButtons();
+          var id = btn.dataset.pin;
+          var at = pinned.indexOf(id);
+          if (at !== -1) pinned.splice(at, 1);
+          else {
+            if (pinned.length >= PINNED_MAX) return;
+            pinned.push(id);
+          }
+          try { localStorage.setItem("hub-pinned-buttons", JSON.stringify(pinned)); } catch (e) {}
+          renderPinnedButtons();
+        });
+      });
+    }
+    renderPinnedButtons();
+
     // Re-check the title scroll when the window size changes, so a
     // title that fits after a rotation stops scrolling and one that
     // no longer fits starts.

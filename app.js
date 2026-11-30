@@ -1104,7 +1104,26 @@
     location.reload();
   }
 
+  // The gamer tag chosen at sign-up travels with the auth account
+  // (user_metadata), so it survives the email confirmation step and
+  // works on any device. On sign-in it fills the profile's display
+  // name, but only when the profile has none yet: a name the player
+  // later sets on their Profile tab is never overwritten.
+  async function saveSignupGamerTag() {
+    if (!currentUser) return;
+    var tag = currentUser.user_metadata && currentUser.user_metadata.display_name;
+    tag = (tag || "").trim();
+    if (!tag) return;
+    try {
+      var res = await db.from("profiles").select("display_name").eq("user_id", currentUser.id);
+      var existing = !res.error && res.data && res.data[0] && res.data[0].display_name;
+      if (existing) return;
+      await db.from("profiles").upsert({ user_id: currentUser.id, display_name: tag, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    } catch (e) { /* the profile save can wait for the Profile tab */ }
+  }
+
   async function afterSignIn() {
+    await saveSignupGamerTag();
     var ok = await loadMyMemberships();
     if (!ok) {
       showAuthError("Could not load your campaigns. Check the connection and try again.");
@@ -1232,6 +1251,13 @@
       showAuthError("Enter your email and password.");
       return;
     }
+    // The gamer tag is required at sign-up: it is how other players
+    // see you in member lists, so no account is made without one.
+    var tag = ($("auth-gamertag").value || "").trim();
+    if (authMode === "signup" && !tag) {
+      showAuthError("Pick a gamer tag. It is how other players see you.");
+      return;
+    }
     var err = $("auth-error");
     if (err) err.classList.add("hidden");
     var note = $("auth-note");
@@ -1256,7 +1282,7 @@
       var res = await db.auth.signUp({
         email: email,
         password: password,
-        options: { emailRedirectTo: INVITE_BASE_URL }
+        options: { emailRedirectTo: INVITE_BASE_URL, data: { display_name: tag } }
       });
       if (res.error) {
         showAuthError(friendlyAuthError(res.error));
@@ -1290,6 +1316,8 @@
     if (toggle) toggle.textContent = mode === "signup" ? "Sign in instead" : "Create one";
     var pw = $("auth-password");
     if (pw) pw.setAttribute("autocomplete", mode === "signup" ? "new-password" : "current-password");
+    var gt = $("auth-gamertag-row");
+    if (gt) gt.classList.toggle("hidden", mode !== "signup");
     var forgot = $("auth-forgot-btn");
     if (forgot) forgot.classList.toggle("hidden", mode !== "signin");
     var rec = $("auth-recovery");

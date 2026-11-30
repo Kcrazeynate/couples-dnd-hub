@@ -5656,7 +5656,7 @@
     return 30;
   }
 
-  var CASTER_ABILITY = { bard: "cha", cleric: "wis", druid: "wis", sorcerer: "cha", warlock: "cha", wizard: "int" };
+  var CASTER_ABILITY = { bard: "cha", cleric: "wis", druid: "wis", paladin: "cha", ranger: "wis", sorcerer: "cha", warlock: "cha", wizard: "int" };
 
   function spellStats(c) {
     var ab = CASTER_ABILITY[classKey(c.class)];
@@ -6109,11 +6109,17 @@
   }
 
   // ---------- Random character generator ----------
-  // Fills the character form with a random level 1 character. It only
-  // fills the form; nothing is saved until the Save button runs
-  // saveChar, so the normal flow still applies, including DM approval
-  // for a new player character. Skills, inventory, attacks, spells,
-  // features, and personality fields are left alone.
+  // Fills the character form with a random level 1 character, using
+  // the 2024 Player's Handbook data in random-class-data.js: starting
+  // equipment, armor-based AC, weapons with attack bonus and damage,
+  // cantrips and 1st-level spells, level 1 features, class and
+  // background skills, the background feat and gold. Spells and skills
+  // are picked at random from the class lists, the right number for
+  // level 1. In the 2024 book no class gets a subclass until level 3,
+  // so a level 1 random character has none. It only fills the form;
+  // nothing is saved until the Save button runs saveChar, so the
+  // normal flow still applies, including DM approval for a new player
+  // character. Personality fields are left alone.
 
   var RANDOM_RACES = ["Human", "Elf", "Dwarf", "Halfling", "Gnome", "Half-Elf", "Half-Orc", "Tiefling", "Dragonborn"];
 
@@ -6135,7 +6141,10 @@
     { name: "Wizard", hitDie: 6, priority: ["int", "con", "dex", "wis", "cha", "str"] }
   ];
 
-  var RANDOM_BACKGROUNDS = ["Acolyte", "Charlatan", "Criminal", "Entertainer", "Folk Hero", "Guild Artisan", "Hermit", "Noble", "Outlander", "Sage", "Soldier", "Urchin"];
+  // The 2024 Player's Handbook backgrounds. Their skills, feat,
+  // equipment, and gold come from RANDOM_BACKGROUNDS_2024 in
+  // random-class-data.js.
+  var RANDOM_BACKGROUNDS = ["Acolyte", "Artisan", "Charlatan", "Criminal", "Entertainer", "Farmer", "Guard", "Guide", "Hermit", "Merchant", "Noble", "Sage", "Sailor", "Scribe", "Soldier", "Wayfarer"];
 
   var RANDOM_ALIGNMENTS = ["Lawful Good", "Neutral Good", "Chaotic Good", "Lawful Neutral", "True Neutral", "Chaotic Neutral", "Lawful Evil", "Neutral Evil", "Chaotic Evil"];
 
@@ -6162,23 +6171,50 @@
     return rolls[1] + rolls[2] + rolls[3];
   }
 
+  // Pick n different items from a list, in random order.
+  function randomSample(list, n) {
+    var copy = (list || []).slice();
+    for (var i = copy.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = copy[i]; copy[i] = copy[j]; copy[j] = t;
+    }
+    return copy.slice(0, Math.max(0, Math.min(n, copy.length)));
+  }
+
   function randomCharacter() {
     var race = randomPick(RANDOM_RACES);
     var cls = randomPick(RANDOM_CLASSES);
+    var key = cls.name.toLowerCase();
+    var data = (typeof RANDOM_CLASS_DATA !== "undefined" && RANDOM_CLASS_DATA[key]) || null;
+    var background = randomPick(RANDOM_BACKGROUNDS);
+    var bg = (typeof RANDOM_BACKGROUNDS_2024 !== "undefined" && RANDOM_BACKGROUNDS_2024[background]) || null;
     var names = RANDOM_NAMES[race] || RANDOM_NAMES["Human"];
     var scores = [rollAbilityScore(), rollAbilityScore(), rollAbilityScore(), rollAbilityScore(), rollAbilityScore(), rollAbilityScore()];
     scores.sort(function (a, b) { return b - a; });
     var abilities = {};
     cls.priority.forEach(function (ab, i) { abilities[ab] = scores[i]; });
     var hp = Math.max(1, cls.hitDie + abilityMod(abilities.con));
+    var dexMod = abilityMod(abilities.dex);
+    var ac = 10 + dexMod;
+    if (data) {
+      if (data.armor) {
+        var cappedDex = (data.armor.dexMax === null || data.armor.dexMax === undefined)
+          ? dexMod : Math.max(0, Math.min(dexMod, data.armor.dexMax));
+        var armorAc = data.armor.base + cappedDex + (data.shield ? 2 : 0);
+        ac = Math.max(ac, armorAc);
+      }
+      if (data.unarmoredAc) {
+        ac = Math.max(ac, 10 + dexMod + abilityMod(abilities[data.unarmoredAc]));
+      }
+    }
     $("char-name").value = randomPick(names.first) + " " + randomPick(names.last);
     $("char-race").value = race;
     $("char-class").value = cls.name;
-    $("char-background").value = randomPick(RANDOM_BACKGROUNDS);
+    $("char-background").value = background;
     $("char-level").value = 1;
     $("char-hp").value = hp;
     $("char-max-hp").value = hp;
-    $("char-ac").value = 10 + abilityMod(abilities.dex);
+    $("char-ac").value = ac;
     $("char-str").value = abilities.str;
     $("char-dex").value = abilities.dex;
     $("char-con").value = abilities.con;
@@ -6187,6 +6223,39 @@
     $("char-cha").value = abilities.cha;
     $("char-xp").value = 0;
     $("char-alignment").value = randomPick(RANDOM_ALIGNMENTS);
+    if (!data) return;
+    var pb = 2; // level 1 proficiency bonus
+    var attacks = data.weapons.map(function (w) {
+      var mod = w.ability === "str" ? abilityMod(abilities.str)
+        : (w.ability === "dex" || w.ability === "ranged") ? dexMod
+        : Math.max(abilityMod(abilities.str), dexMod);
+      var dmg = w.die + (mod !== 0 ? fmtMod(mod) : "");
+      return w.name + ", " + fmtMod(pb + mod) + ", " + dmg + " " + w.type;
+    });
+    $("char-attacks").value = attacks.join("\n");
+    var spellLines = [];
+    randomSample(data.cantrips.list, data.cantrips.count).forEach(function (s) { spellLines.push("Cantrip: " + s); });
+    var pickList = key === "ranger"
+      ? data.spells1.list.filter(function (s) { return s !== "Hunter's Mark"; })
+      : data.spells1.list;
+    var prepared = randomSample(pickList, data.spells1.count);
+    prepared.forEach(function (s) { spellLines.push("1st: " + s); });
+    if (key === "wizard" && data.spells1.spellbook) {
+      var rest = data.spells1.list.filter(function (s) { return prepared.indexOf(s) === -1; });
+      randomSample(rest, data.spells1.spellbook - prepared.length).forEach(function (s) { spellLines.push("Spellbook: " + s); });
+    }
+    if (key === "ranger") spellLines.push("1st: Hunter's Mark (Favored Enemy, always prepared)");
+    $("char-spells").value = spellLines.join("\n");
+    var features = data.features.slice();
+    if (bg && bg.feat) features.push(bg.feat);
+    $("char-features").value = features.join("\n");
+    var skills = randomSample(data.skills.list, data.skills.count);
+    if (bg) bg.skills.forEach(function (s) { if (skills.indexOf(s) === -1) skills.push(s); });
+    $("char-skills").value = skills.join("\n");
+    var items = data.equipment.slice();
+    if (bg) bg.equipment.forEach(function (it) { if (items.indexOf(it) === -1) items.push(it); });
+    $("char-inventory").value = items.join("\n");
+    if (bg && bg.gold) $("char-gold").value = bg.gold;
   }
 
   async function saveChar(e) {

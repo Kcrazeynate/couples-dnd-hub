@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=128">
+<link rel="stylesheet" href="styles.css?v=129">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -1188,13 +1188,16 @@
     <h2 id="looking-for-title">What kind of quest are you looking to play?</h2>
     <p class="hint">Check as many as you like. These match the boards, so groups looking for players can find you.</p>
     <div class="looking-for-group">
-      <p class="title">Length</p>
+      <button type="button" class="looking-for-group-toggle"><span class="looking-for-group-chevron"></span><span class="looking-for-group-name">Length</span><span class="looking-for-group-picked"></span></button>
+      <div class="looking-for-group-rows">
       <label class="check"><input type="checkbox" data-looking-for="any-length"> Any length</label>
       <label class="check"><input type="checkbox" data-looking-for="long"> Long campaign</label>
       <label class="check"><input type="checkbox" data-looking-for="short"> Short campaign</label>
+      </div>
     </div>
     <div class="looking-for-group">
-      <p class="title">Theme</p>
+      <button type="button" class="looking-for-group-toggle"><span class="looking-for-group-chevron"></span><span class="looking-for-group-name">Theme</span><span class="looking-for-group-picked"></span></button>
+      <div class="looking-for-group-rows">
       <label class="check"><input type="checkbox" data-looking-for="any-theme"> Any theme</label>
       <label class="check"><input type="checkbox" data-looking-for="dungeon-crawl"> Dungeon Crawl</label>
       <label class="check"><input type="checkbox" data-looking-for="epic-quest"> Epic Quest</label>
@@ -1204,18 +1207,23 @@
       <label class="check"><input type="checkbox" data-looking-for="heist"> Heist</label>
       <label class="check"><input type="checkbox" data-looking-for="survival"> Survival &amp; Treasure Hunt</label>
       <label class="check"><input type="checkbox" data-looking-for="war"> War</label>
+      </div>
     </div>
     <div class="looking-for-group">
-      <p class="title">Play style</p>
+      <button type="button" class="looking-for-group-toggle"><span class="looking-for-group-chevron"></span><span class="looking-for-group-name">Play style</span><span class="looking-for-group-picked"></span></button>
+      <div class="looking-for-group-rows">
       <label class="check"><input type="checkbox" data-looking-for="any-playstyle"> Any play style</label>
       <label class="check"><input type="checkbox" data-looking-for="roleplay"> Roleplay</label>
       <label class="check"><input type="checkbox" data-looking-for="casual"> Casual</label>
+      </div>
     </div>
     <div class="looking-for-group">
-      <p class="title">Content rating</p>
+      <button type="button" class="looking-for-group-toggle"><span class="looking-for-group-chevron"></span><span class="looking-for-group-name">Content rating</span><span class="looking-for-group-picked"></span></button>
+      <div class="looking-for-group-rows">
       <label class="check"><input type="checkbox" data-looking-for="any-rating"> Any rating</label>
       <label class="check"><input type="checkbox" data-looking-for="adult"> Adult</label>
       <label class="check"><input type="checkbox" data-looking-for="family"> Family friendly</label>
+      </div>
     </div>
     <div class="row">
       <button type="button" id="looking-for-done">Done</button>
@@ -1224,6 +1232,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=167"></script>
+<script src="app.js?v=168"></script>
 </body>
 </html>

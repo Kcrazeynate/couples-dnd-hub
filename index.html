@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=129">
+<link rel="stylesheet" href="styles.css?v=130">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -194,10 +194,9 @@
       </div>
     </section>
     <section class="home-section">
-      <h2>Campaigns looking for players</h2>
-      <p class="hint">Public campaigns looking for a party. Tap Join on one and make an account to play.</p>
-      <p class="hint">Campaign visibility is not enforced yet. For now, every campaign except Nathan and Angela's own campaign is listed here.</p>
-      <div id="public-campaigns-list" class="list"><p class="empty">Loading campaigns...</p></div>
+      <h2>Mission Board</h2>
+      <p class="hint">Campaigns looking for players. Browse the rows, search by campaign or host, or filter by what kind of game you want. Tap a card to see it and join.</p>
+      <div id="store-mission-board"><p class="empty">Loading the board...</p></div>
     </section>
     <section class="home-section">
       <h2>Why join</h2>
@@ -284,6 +283,16 @@
         <h3>Last few moves</h3>
         <div id="home-moves" class="list"></div>
       </div>
+    </section>
+
+    <!-- Mission Board: campaigns looking for players, in carousel
+         rows like the starter carousel on the landing page. Signed-in
+         players reach it from the nav; visitors browse it on the
+         store window, which renders the same board. -->
+    <section id="tab-mission" class="tab-panel">
+      <h2>Mission Board</h2>
+      <p class="hint">Campaigns looking for players. Browse the rows, search by campaign or host, or filter by what kind of game you want.</p>
+      <div id="mission-board"><p class="empty">Loading the board...</p></div>
     </section>
 
     <section id="tab-board" class="tab-panel">
@@ -777,6 +786,22 @@
       </div>
       <h3>My campaigns</h3>
       <div id="campaigns-list" class="list"></div>
+      <div id="campaign-board-section">
+        <h3>Mission Board listing</h3>
+        <p class="hint">Only public campaigns are listed on the Mission Board. Set the categories below so players looking for a game can find this campaign. The DM sets them, or their AI picks the best fit.</p>
+        <div class="card">
+          <p class="hint hidden" id="campaign-board-unavailable"></p>
+          <div id="campaign-board-categories"></div>
+          <div class="row">
+            <button type="button" id="campaign-board-save">Save listing</button>
+          </div>
+          <p class="hint" id="campaign-board-note"></p>
+          <div class="row">
+            <button type="button" id="campaign-board-complete">Mark campaign complete</button>
+          </div>
+          <p class="hint" id="campaign-board-complete-note"></p>
+        </div>
+      </div>
       <h3>Members</h3>
       <div id="campaign-members"></div>
       <h3>My character</h3>
@@ -942,6 +967,7 @@
          the NPCs. -->
     <div class="nav-menu-btns nav-menu-top">
       <button type="button" data-tab="home" class="tab-btn active">Home</button>
+      <button type="button" data-tab="mission" class="tab-btn">Mission Board</button>
       <button type="button" data-tab="battle" class="tab-btn">Battle Tracker</button>
       <button type="button" data-tab="maps" class="tab-btn">Maps</button>
     </div>
@@ -1147,6 +1173,7 @@
     <img id="campaign-detail-img" src="" alt="">
     <h2 id="campaign-detail-title"></h2>
     <p id="campaign-detail-desc"></p>
+    <p id="campaign-detail-tags" class="board-tags hidden"></p>
     <dl class="campaign-facts">
       <dt>Level range</dt>
       <dd id="campaign-detail-levels"></dd>
@@ -1155,6 +1182,11 @@
       <dt>Estimated sessions</dt>
       <dd id="campaign-detail-sessions"></dd>
     </dl>
+    <!-- Rating a public campaign, shown only for board campaigns.
+         A player may rate once they have finished it, or played in
+         it and left, so nobody is stuck rating a game they never got
+         to play. -->
+    <div id="campaign-detail-rating" class="hidden"></div>
     <p id="campaign-start-note" class="hint hidden"></p>
     <div class="row">
       <button type="button" id="campaign-start-btn">Start this campaign</button>
@@ -1176,6 +1208,22 @@
     <div class="row">
       <button type="button" id="invite-code-join">Join</button>
       <button type="button" id="invite-code-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Board filter: the same four category groups as the profile
+     checklist, so a player filters by the same options they picked
+     in their profile. No selection in a group means any option in
+     that group. The groups are built by app.js. -->
+<div id="board-filter-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="board-filter-title">
+  <div class="modal-box">
+    <h2 id="board-filter-title">Filter the board</h2>
+    <p class="hint">Pick what you want in each group. A campaign matches when it has at least one of your picks in every group you filtered.</p>
+    <div id="board-filter-groups"></div>
+    <div class="row">
+      <button type="button" id="board-filter-done">Done</button>
+      <button type="button" id="board-filter-clear">Clear all</button>
     </div>
   </div>
 </div>
@@ -1232,6 +1280,6 @@
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
-<script src="app.js?v=168"></script>
+<script src="app.js?v=169"></script>
 </body>
 </html>

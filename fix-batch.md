@@ -258,3 +258,52 @@ The only way to keep her in that story is to leave her there."
 (Same-party variant keeps "You stay in the party. The DM will
 approve it.") Awaiting his yes on the exact words; nothing built
 until he says fix it.
+
+## 16. AI Chat popup: more transparent background, opaque controls, no X button
+
+Added 2026-11-30 ~12:21 PT (screenshot, testing thread). The AI Chat
+popup panel is too solid. Nathan wants the panel background more
+transparent, but the text boxes and controls inside it opaque, like
+most of the other settings panels. Also the X button at the top is
+not needed, since tapping outside the popup already closes it (v186:
+X, tap outside, Escape, or switching tabs closes it back to where
+you were). Fix: raise the panel background transparency, keep
+inputs, selects, and buttons at full opacity, and remove the X
+button, keeping tap-outside (and Escape/tab switch) as the close
+path. Nathan's call 2026-11-30 ~12:22 PT: build it in the next batch.
+
+## 17. Resume after a pause plays the old track over the new one for a few seconds
+
+Added 2026-11-30 ~12:31 PT (Nathan's report). DM side works. The
+bug: pause on the phone in Travel, DM switches to Combat on the
+computer, resume on the phone, and the two soundtracks compete for
+a few seconds before it settles on Combat. Cause, verified in
+app.js: a paused phone never refreshes its cached shared track,
+because musicResyncTick returns early when musicPlaying is false
+(the 15s tick and the focus/visibility handlers all go through
+it), so the phone still thinks the shared track is Travel. On
+resume, musicStart starts the cached track at once inside the tap
+(iOS needs play() in the gesture), then reads the shared row fresh,
+finds Combat, and corrects through musicFollowShared into
+musicPlayTrack, which crossfades over MUSIC_FADE_MS = 4000, so
+both tracks play together for 4 seconds. Fix, two parts: (1) let
+musicResyncTick refresh the shared state (musicRefreshShared, which
+only updates mood/track/started_at/playing and never touches
+playback) even while paused, so the cache is fresh before Play is
+tapped; (2) when musicStart's fresh read corrects to a different
+track than the one just started locally, cut the stale track at
+once instead of crossfading (the fade stays for normal track
+changes). Queued for the next batch with item 16; nothing built
+until he says fix it.
+
+## 18. In preview, the recovery flow says a code is on its way when none was sent
+
+Added 2026-11-30 ~12:52 PT (Nathan's question about the eye button).
+In preview-as-visitor mode, sendRecoveryCode skips the signInWithOtp
+call entirely but still shows "If that email matches an account, a
+code is on its way" and opens the code step, so it looks exactly
+like a sent code that never arrives. Sign-in in preview already
+says plainly "Preview: that would sign you in. Nothing was sent or
+changed." Fix: in preview, the recovery send should say the same
+kind of thing instead of the code-is-on-its-way note (and ideally
+not open the code step). Parked; nothing built until he says fix it.

@@ -596,25 +596,11 @@
     if (saved) {
       var savedCampaign = null;
       myCampaigns.forEach(function (c) { if (c.id === saved) savedCampaign = c; });
-      if (savedCampaign) {
-        var party = campaignParty(savedCampaign);
-        if (party) {
-          // In a party, the DM sets the active campaign: follow the
-          // party's active campaign, not the saved one.
-          if (party.active_campaign_id) {
-            var active = null;
-            myCampaigns.forEach(function (c) { if (c.id === party.active_campaign_id) active = c; });
-            if (active && !active.completed_at) return active.id;
-          }
-          if (!savedCampaign.completed_at) return saved;
-          for (var i = 0; i < myCampaigns.length; i++) {
-            var c = myCampaigns[i];
-            if (c.party_id === savedCampaign.party_id && !c.completed_at) return c.id;
-          }
-          return saved;
-        }
-        return saved;
-      }
+      // The player's own saved choice sticks: a player can open any
+      // campaign they are in, including a saved or ended one, and
+      // stays there until they switch. The DM's party switch only
+      // updates what the cards show.
+      if (savedCampaign) return saved;
     }
     // No saved campaign (or the saved one is gone): if the player is
     // in a party, follow that party's active campaign first.
@@ -641,27 +627,18 @@
     if (!id || id === campaignId()) return;
     var target = null;
     myCampaigns.forEach(function (c) { if (c.id === id) target = c; });
-    if (target && target.party_id) {
-      // A party campaign's active campaign is set by the DM, not by
-      // each player. Only the party DM switches it, and the switch
-      // goes through the party flow, which asks what happens to the
-      // old campaign first. But any member may open the campaign
-      // that is already the party's active one, the same rule the
-      // campaign cards use, so a player in two parties can switch
-      // between the two groups from the picker.
-      var party = partyById(target.party_id);
-      if (party && party.active_campaign_id === id) {
-        setActiveCampaign(id);
-        location.reload();
-        return;
-      }
-      if (!isPartyDm(target.party_id)) {
-        alert("Only the DM can switch the party's active campaign.");
-        return;
-      }
+    if (target && target.party_id && isPartyDm(target.party_id)) {
+      // The DM switching the party's active campaign goes through
+      // the party flow, which asks what happens to the old campaign
+      // first. This changes the active campaign for the whole party,
+      // and what the campaign cards show.
       await switchPartyCampaign(target.party_id, id);
       return;
     }
+    // Anyone else switching, to any campaign they are in, only
+    // changes their own view. Players can open whatever campaign
+    // they want, including a saved or ended one in a party; the DM
+    // only updates what shows up on the card.
     setActiveCampaign(id);
     location.reload();
   }
@@ -2147,15 +2124,10 @@
     var shareBtn = $("home-share-btn");
     if (shareBtn) shareBtn.classList.toggle("hidden", !isDm());
     if (picker) {
-      // In a party, only the DM switches the active campaign, so a
-      // player only sees the party's active campaign in the picker.
-      // Campaigns with no party are listed as before.
-      var pickerOptions = myCampaigns.filter(function (c) {
-        if (!c.party_id) return true;
-        if (isPartyDm(c.party_id)) return true;
-        var p = partyById(c.party_id);
-        return p && p.active_campaign_id === c.id;
-      });
+      // The picker lists every campaign the player is in. Players
+      // can open whatever campaign they want; the DM only updates
+      // what shows up on the card.
+      var pickerOptions = myCampaigns;
       if (pickerOptions.length > 1) {
         picker.innerHTML = '<label for="home-campaign-select">Campaign</label><select id="home-campaign-select">' +
           pickerOptions.map(function (c) {
@@ -2764,18 +2736,10 @@
 
   function openCampaignFromCard(id) {
     if (!id) return;
-    var target = null;
-    myCampaigns.forEach(function (c) { if (c.id === id) target = c; });
-    if (target && target.party_id && id !== campaignId()) {
-      // A party campaign's active campaign is set by the DM. A player
-      // tapping a saved or ended campaign in the party does not switch
-      // to it.
-      var party = partyById(target.party_id);
-      if (party && party.active_campaign_id !== id && !isPartyDm(target.party_id)) {
-        alert("Only the DM can switch the party's active campaign.");
-        return;
-      }
-    }
+    // Tapping a campaign card opens that campaign for the player.
+    // Any campaign they are in, including a saved or ended one in
+    // a party: the DM only updates what shows up on the card, not
+    // what a player is allowed to open.
     setHomeView("campaign");
     if (id === campaignId()) {
       loadHomeOverview();

@@ -88,7 +88,9 @@ Note: there is no DM-message step in the code; the vote was always meant
 to auto-skip. After v183 Nathan needs to close and reopen the app on his
 phone to pick up the new code.
 
-## 6. Music pop-out should show the music category under the song title
+## 6. Music pop-out should show the music category under the song title — DONE in v184
+
+Added 2026-11-29 ~22:53 PT, deployed and live-verified 2026-11-29 ~23:42 PT (live index app.js?v=184 and styles.css?v=135, live app.js and styles byte sizes match local, contains .music-panel-mood and the new music code).
 
 Added 2026-11-29 ~22:53 PT. The pop-out shows the song title (e.g. Black
 Shadow), the skip vote, Pause, and Volume, but not which category the song
@@ -112,7 +114,7 @@ so the first apply locks the mood to opening and the real mood arrives
 as a second morph. Nathan's call 2026-11-29 ~23:00 PT: "its fine how it
 is." No change; do not re-propose landing directly on the set mood.
 
-## 8. Landing hero back to the mission image (Icespire Peak dragon)
+## 8. Landing hero back to the mission image (Icespire Peak dragon) — DONE in v184
 
 Added 2026-11-29 ~23:12 PT. The signed-out landing hero is the two-armies-
 camped panorama (assets/landing-camps.webp, put there Nov 29); Nathan
@@ -125,7 +127,7 @@ and update the alt text to the dragon over the snow peak. The hero slot
 is 16:9 with object-fit cover, which is the frame the dragon image used
 before. landing-camps.webp stays in the repo unreferenced.
 
-## 9. Phone shows playing (Pause button) but no sound
+## 9. Phone shows playing (Pause button) but no sound — DONE in v184
 
 Added 2026-11-29 ~23:17 PT. Nathan: on the phone the Play button flips to
 Pause and it looks like it is playing, but nothing is heard. Silent mode
@@ -142,7 +144,7 @@ fresh shared state once it arrives; also surface a failed play() instead
 of swallowing it. Workarounds to try first: Pause then Play again, or
 close the app fully and reopen then tap Play (fresh AudioContext).
 
-## 10. Music drifts out of sync between phone and desktop
+## 10. Music drifts out of sync between phone and desktop — DONE in v184
 
 Added 2026-11-29 ~23:21 PT. Nathan: after closing and reopening the
 phone (audio back), he switched to the same campaign on phone and
@@ -179,3 +181,74 @@ playing is false, pause. Also rewrite started_at on resume.
 Immediate workaround: on the phone tap Pause then Play, which
 re-reads the shared row fresh and joins at the other device's exact
 spot.
+
+## 11. Floating chat button should be a floating home button
+
+Recovered 2026-11-30 ~09:52 PT: Nathan's call 2026-11-29 ("home is
+more important than chat"). Promised for v178 ("That goes in with
+v178, along with the home button and the unique gamer tag check"),
+but v178 shipped as only the narrower picker fix, and the v184
+source still has aichat-btn wired to switchTab("aichat") with the
+comment "so the AI Chat is one tap away from any tab." Fix: the
+floating button becomes a floating home button that jumps to Home
+from any tab; AI Chat stays reachable from the menu and Settings, it
+just loses the floating button.
+
+## 12. Gamer tag must be UNIQUE
+
+Recovered 2026-11-30 ~09:52 PT: Nathan's call 2026-11-29. Promised
+for v178, but v178 shipped as only the picker fix; no
+is_gamer_tag_taken RPC exists in app.js (v184) and no migration
+mentions gamer_tag. Fix: SECURITY DEFINER RPC is_gamer_tag_taken
+(case-insensitive) plus a unique index on lower(display_name) as a
+race backstop; app calls it before signUp and when saving a profile
+name. Needs the DB step in the Supabase SQL editor, like the phase
+migrations.
+
+## 13. Music pop-out DM mode selector (Auto default)
+
+Recovered 2026-11-30 ~09:52 PT: Nathan's yes 2026-11-29. Promised
+for v178 ("In DM mode it will get a mode selector so you can
+override the automatic mode, with Auto as the default"), but v178
+shipped as only the picker fix and no mode-selector code exists in
+app.js (v184). Fix: in DM mode the music pop-out gets a mode
+selector (Auto default) to override the automatic mood.
+
+## 14. Light-mode text sitting directly on the wash is too thin
+
+Added 2026-11-30 ~10:52 PT (screenshot, Parties page). In light mode
+the text that sits directly on the wash, not inside a card, is hard
+to read: it looks thin. Example is the Parties section description
+(index.html line ~797, `<p class="hint">` "A party is your group,
+and it plays more than one campaign together..."). The `.hint` rule
+(styles.css line ~70) sets no font-weight, so it renders at the
+body's 400, and the light-mode override (line ~3495) only sets its
+colour to muted brown #4a3413. Fix: in light mode give the wash-
+sitting text a slightly bolder, more standard weight, font-weight
+500 on `body.light .hint`, and the same treatment for the other
+wash-sitting text in that override group (`.empty`, `.subtitle`,
+`.meta`, and plain `p` outside cards) where they sit on the wash.
+Colour stays as it is; the ask is weight, not darkness. Dark mode
+is untouched.
+
+## 15. "You lose your progress" wording on a character move is misleading
+
+Added 2026-11-30 ~11:08 PT (Nathan's question). The move prompt
+says the player will "lose your progress" in the old campaign,
+which reads as losing XP, gold, and items. Verified in
+move_character() (migrations/phase1-step4-character-move.sql): a
+move changes only campaign_id, join_mode/status to pending, and
+updated_at. XP, gold, items, level, and stats travel with the
+character untouched. What is actually lost is the seat in the old
+campaign's story (membership there is removed). Nathan's wording
+call 2026-11-30 ~11:10 PT: "It should specify that she's no
+longer part of the story and her story progress will be left."
+Fix: reword both move prompts (promptFirstCharacter's move choice
+and offerCharacterMove's default text in app.js) to his wording,
+proposed text: "Moving her here takes her out of [old campaign].
+She will no longer be part of that story, and her story progress
+there will be left behind. Her XP, gold, and items stay with her.
+The only way to keep her in that story is to leave her there."
+(Same-party variant keeps "You stay in the party. The DM will
+approve it.") Awaiting his yes on the exact words; nothing built
+until he says fix it.

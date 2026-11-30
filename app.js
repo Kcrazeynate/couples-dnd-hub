@@ -654,6 +654,10 @@
     musicSkipVoter = null;
     musicSkipVotes = [];
     musicSkipTrack = null;
+    // A hand-picked music mood belongs to the campaign it was picked
+    // in, so the selector goes back to Auto on a switch.
+    musicMoodManual = null;
+    try { localStorage.removeItem("hub-music-manual-mood"); } catch (e) {}
     // Realtime filters are baked in at subscribe time, so the old
     // channel would keep listening to the old campaign and miss the
     // new one entirely.
@@ -1339,6 +1343,27 @@
     location.reload();
   }
 
+  // Gamer tag uniqueness check (v185): "taken" when another account
+  // already uses the tag, "free" when it is available, "missing" when
+  // the check function is not in the database yet (the migration has
+  // not run), "error" for any other failure. "missing" lets the
+  // sign-up go through: the migration's unique index is the backstop
+  // once it lands, and the only tag in the database today is
+  // Kcrazeynate, so nothing can collide in the meantime.
+  async function isGamerTagTaken(tag) {
+    var res;
+    try {
+      res = await db.rpc("is_gamer_tag_taken", { p_display_name: tag });
+    } catch (e) {
+      return "error";
+    }
+    if (res.error) {
+      if (res.error.code === "PGRST202" || (res.error.message && res.error.message.indexOf("Could not find the function") !== -1)) return "missing";
+      return "error";
+    }
+    return res.data ? "taken" : "free";
+  }
+
   async function tryAuth() {
     var email = ($("auth-email").value || "").trim();
     var password = $("auth-password").value || "";
@@ -1374,6 +1399,15 @@
       return;
     }
     if (authMode === "signup") {
+      var taken = await isGamerTagTaken(tag);
+      if (taken === "taken") {
+        showAuthError("That gamer tag is already taken. Pick another one.");
+        return;
+      }
+      if (taken === "error") {
+        showAuthError("Could not check that gamer tag. Try again.");
+        return;
+      }
       var res = await db.auth.signUp({
         email: email,
         password: password,
@@ -2635,10 +2669,24 @@
     if (!configured) return setupNeeded();
     if (!currentUser) return;
     var status = $("profile-save-status");
+    var name = $("profile-display-name").value.trim() || null;
+    // The check excludes your own row, so saving the tag you already
+    // have passes; only another account's tag is refused.
+    if (name) {
+      var taken = await isGamerTagTaken(name);
+      if (taken === "taken") {
+        if (status) status.textContent = "That gamer tag is already taken. Pick another one.";
+        return;
+      }
+      if (taken === "error") {
+        if (status) status.textContent = "Could not check that gamer tag. Try again.";
+        return;
+      }
+    }
     var looking = lookingForValues();
     var row = {
       user_id: currentUser.id,
-      display_name: $("profile-display-name").value.trim() || null,
+      display_name: name,
       bio: $("profile-bio").value.trim() || null,
       looking_for: looking.length ? JSON.stringify(looking) : null,
       updated_at: new Date().toISOString()
@@ -7472,6 +7520,18 @@
   };
   var MUSIC_FADE_MS = 4000;
   var musicMood = "opening";
+  // DM mode override: the music pop-out's mode selector lets the DM
+  // pick a mood by hand instead of the automatic one. null means Auto:
+  // the mood follows the automatic logic (a battle flips it to combat,
+  // and it returns to the mood from before the fight when the fight
+  // ends). A picked mood is per-device and clears when the campaign
+  // is switched. A fight still flips to combat while a pick is active,
+  // and the pick comes back when the fight ends.
+  var musicMoodManual = null;
+  try {
+    var savedManual = localStorage.getItem("hub-music-manual-mood");
+    if (savedManual && MUSIC_TRACKS.hasOwnProperty(savedManual)) musicMoodManual = savedManual;
+  } catch (e) { /* storage unavailable: defaults to Auto */ }
   var musicReady = false;
   var musicPlaying = false;
   var musicVolume = 0.7;
@@ -8311,6 +8371,25 @@
       musicAdvance();
     }
   }
+  // DM mode selector in the music pop-out: pick a mood by hand, or
+  // Auto to hand control back to the automatic logic. A picked mood
+  // switches the shared mood now, so both phones hear it. Auto clears
+  // the pick; if a fight is on, the mood follows the automatic rule
+  // straight to combat, otherwise the mood stays where it is until
+  // the next automatic change.
+  function musicSetManualMood(value) {
+    if (value === "auto") {
+      musicMoodManual = null;
+      try { localStorage.removeItem("hub-music-manual-mood"); } catch (e) {}
+      if (typeof battleActive !== "undefined" && battleActive) setMusicMood("combat");
+      else musicUpdateUI();
+      return;
+    }
+    if (!MUSIC_TRACKS.hasOwnProperty(value)) return;
+    musicMoodManual = value;
+    try { localStorage.setItem("hub-music-manual-mood", value); } catch (e) {}
+    setMusicMood(value);
+  }
   // If the song title in the music panel is too long to fit, scroll
   // it across so the whole name is visible. The shift is how far the
   // text has to travel, and the duration keeps the scroll speed
@@ -8349,6 +8428,7 @@
     document.querySelectorAll("[data-music-mood-btn]").forEach(function (btn) {
       btn.classList.toggle("active", btn.dataset.musicMoodBtn === musicMood);
     });
+    document.querySelectorAll("[data-music-mode-select]").forEach(function (sel) { sel.value = musicMoodManual || "auto"; });
     musicTitleMarquee();
   }
   function renderMusicTab() {
@@ -9380,16 +9460,18 @@
     }
 
     // A smaller floating button to the left of the hamburger button,
-    // so the AI Chat is one tap away from any tab. It carries no
+    // so Home is one tap away from any tab. It carries no
     // data-mode tag, so it is visible in every mode, and tapping it
-    // closes the menu (if open) and jumps to the AI Chat tab.
-    var aiChatBtn = $("aichat-btn");
-    if (aiChatBtn) {
-      aiChatBtn.addEventListener("click", function () { switchTab("aichat"); closeMenu(); closeMusicPanel(); });
+    // closes the menu (if open) and jumps to the Home tab. AI Chat
+    // stays reachable from the menu and Settings, it just loses the
+    // floating button.
+    var homeBtn = $("home-btn");
+    if (homeBtn) {
+      homeBtn.addEventListener("click", function () { switchTab("home"); closeMenu(); closeMusicPanel(); });
     }
 
     // ---------- floating music button ----------
-    // A smaller floating button directly above the chat button, so the
+    // A smaller floating button directly above the home button, so the
     // music controls are one tap away from any tab. It carries no
     // data-mode tag, so it is visible in every mode. Tapping it pops
     // out a small panel with the song now playing, the volume slider,
@@ -10002,6 +10084,9 @@
       // The change event fires when the slider is released; a backup for
       // browsers that swallow input events mid-drag.
       el.addEventListener("change", function () { musicSetVolume(parseInt(el.value, 10) / 100); });
+    });
+    document.querySelectorAll("[data-music-mode-select]").forEach(function (sel) {
+      sel.addEventListener("change", function () { musicSetManualMood(sel.value); });
     });
     // Put the user back on the tab they were on when they left, if this
     // is still the same session. A full close clears sessionStorage, so

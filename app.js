@@ -645,7 +645,16 @@
       // A party campaign's active campaign is set by the DM, not by
       // each player. Only the party DM switches it, and the switch
       // goes through the party flow, which asks what happens to the
-      // old campaign first.
+      // old campaign first. But any member may open the campaign
+      // that is already the party's active one, the same rule the
+      // campaign cards use, so a player in two parties can switch
+      // between the two groups from the picker.
+      var party = partyById(target.party_id);
+      if (party && party.active_campaign_id === id) {
+        setActiveCampaign(id);
+        location.reload();
+        return;
+      }
       if (!isPartyDm(target.party_id)) {
         alert("Only the DM can switch the party's active campaign.");
         return;

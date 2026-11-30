@@ -3819,6 +3819,18 @@ body.light .profile-tab.active {
   border-radius: 0;
 }
 
+/* The header never changes background or color, open or closed. The
+   global button:hover rule paints a gold background, which sticks on a
+   tapped button on touch screens and left gold text on gold. This
+   outranks it, so the only things that change when a group opens are
+   the chevron and the rows showing. */
+.looking-for-group-toggle:hover,
+.looking-for-group-toggle:focus,
+.looking-for-group-toggle:active {
+  background: transparent;
+  color: #e8c87a;
+}
+
 .looking-for-group-chevron {
   flex: none;
   width: 0.55rem;

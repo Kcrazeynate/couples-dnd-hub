@@ -1788,7 +1788,15 @@
       }
       return;
     }
-    alert("Character submitted. The DM needs to approve it before it can play.");
+    // A DM bringing their own vault character into their own campaign is
+    // auto-approved by the database; anyone else goes pending for the DM.
+    var myRole = null;
+    myMemberships.forEach(function (m) { if (m.campaign_id === targetCampaignId) myRole = m.role; });
+    if (myRole === "owner" || myRole === "dm") {
+      alert("Character is in the campaign.");
+    } else {
+      alert("Character submitted. The DM needs to approve it before it can play.");
+    }
     loadVaultList();
   }
 

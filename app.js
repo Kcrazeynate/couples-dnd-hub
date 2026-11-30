@@ -1498,17 +1498,14 @@
     return profileNameCache[userId] || "Player";
   }
 
-  // Password recovery by email code. Supabase sends a code
-  // (signInWithOtp) when email OTP is on for this project; the code
-  // is verified (verifyOtp, type "email"), which signs the user in,
-  // and the new password is set with updateUser. This is the native
-  // code path, not the reset link (resetPasswordForEmail only sends
-  // a link, never a code). The reply never says whether the email
-  // has an account: the same note shows either way. Three wrong
-  // codes use up the code; the user asks for a new one.
-  var RECOVERY_MAX_ATTEMPTS = 3;
-  var recoveryEmail = "";
-  var recoveryAttempts = 0;
+  // Password recovery by reset link, the Supabase built-in flow.
+  // resetPasswordForEmail sends the default reset email (a link, no
+  // code); clicking it lands back here with a recovery session
+  // (#access_token=...&type=recovery), and initGate shows the new
+  // password form instead of entering the app. The reply never says
+  // whether the email has an account: the same note shows either
+  // way. In preview the link is never sent and the note says so
+  // plainly, instead of pretending a link is on its way.
 
   function showRecovery() {
     $("auth-form").classList.add("hidden");
@@ -1533,13 +1530,15 @@
     if (err) err.classList.add("hidden");
   }
 
-  function showRecoveryCodeStep() {
+  function showRecoveryPasswordStep() {
     $("recovery-step-email").classList.add("hidden");
-    $("recovery-step-code").classList.remove("hidden");
-    var err = $("recovery-code-error");
+    $("recovery-step-password").classList.remove("hidden");
+    var err = $("recovery-password-error");
     if (err) err.classList.add("hidden");
-    var code = $("recovery-code");
-    if (code) { code.value = ""; code.focus(); }
+    var pw = $("recovery-password");
+    if (pw) { pw.value = ""; pw.focus(); }
+    var pw2 = $("recovery-password-confirm");
+    if (pw2) pw2.value = "";
   }
 
   function showRecoveryError(msg) {
@@ -1549,8 +1548,8 @@
     err.classList.remove("hidden");
   }
 
-  function showRecoveryCodeError(msg) {
-    var err = $("recovery-code-error");
+  function showRecoveryPasswordError(msg) {
+    var err = $("recovery-password-error");
     if (!err) return;
     err.textContent = msg;
     err.classList.remove("hidden");
@@ -1563,71 +1562,76 @@
     note.classList.remove("hidden");
   }
 
-  async function sendRecoveryCode() {
+  function clearRecoveryHash() {
+    // The reset link's token sits in the URL hash; strip it once it
+    // has been used, so a reload does not reopen the password form.
+    try {
+      if (window.location.hash && window.location.hash.indexOf("type=recovery") !== -1) {
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+    } catch (e) {}
+  }
+
+  async function sendRecoveryLink() {
     var email = ($("recovery-email").value || "").trim();
     if (!email || email.indexOf("@") < 0) {
       showRecoveryError("Enter your email address.");
       return;
     }
-    recoveryEmail = email;
-    recoveryAttempts = 0;
     var note = $("recovery-note");
     if (note) note.classList.add("hidden");
     var err = $("recovery-error");
     if (err) err.classList.add("hidden");
-    // The same note shows whether or not the email has an account,
-    // so the reply never reveals if it is on file. In preview the
-    // code is never sent; the code step still opens so the flow can
-    // be walked.
-    if (!previewMode) {
-      try { await db.auth.signInWithOtp({ email: email }); } catch (e) {}
-    }
-    showRecoveryNote("If that email matches an account, a code is on its way. Check your inbox.");
-    showRecoveryCodeStep();
-  }
-
-  async function resetPasswordWithCode() {
-    var code = ($("recovery-code").value || "").replace(/[^0-9]/g, "");
-    var pw = $("recovery-password").value || "";
-    var pw2 = $("recovery-password-confirm").value || "";
-    var err = $("recovery-code-error");
-    if (err) err.classList.add("hidden");
-    if (!code) {
-      showRecoveryCodeError("Enter the code from your email.");
+    // Preview: walk the flow without calling the auth API, and say
+    // plainly that nothing was sent.
+    if (previewMode) {
+      showRecoveryNote("Preview: that would send a reset link. Nothing was sent or changed.");
       return;
     }
+    // No redirect is passed, so Supabase sends the link back to the
+    // Site URL. The same note shows whether or not the email has an
+    // account, so the reply never reveals if it is on file. A failed
+    // send is shown, not swallowed: a quiet "link is on its way" over
+    // a failed request is how the code flow went wrong.
+    var res = null;
+    try { res = await db.auth.resetPasswordForEmail(email); } catch (e) { res = { error: e }; }
+    if (res && res.error) {
+      showRecoveryError(friendlyAuthError(res.error));
+      return;
+    }
+    showRecoveryNote("If that email matches an account, a reset link is on its way from Supabase. Look for the subject \"Reset Your Password\". The link expires in about an hour.");
+    var resend = $("recovery-resend-wrap");
+    if (resend) resend.classList.remove("hidden");
+  }
+
+  async function resetPasswordFromLink() {
+    var pw = $("recovery-password").value || "";
+    var pw2 = $("recovery-password-confirm").value || "";
+    var err = $("recovery-password-error");
+    if (err) err.classList.add("hidden");
     if (pw.length < 8) {
-      showRecoveryCodeError("Password must be at least 8 characters.");
+      showRecoveryPasswordError("Password must be at least 8 characters.");
       return;
     }
     if (pw !== pw2) {
-      showRecoveryCodeError("The new passwords do not match.");
+      showRecoveryPasswordError("The new passwords do not match.");
       return;
     }
-    // Preview: no code is verified and no password is set. Show the
-    // success state the real flow would reach, and say it is a preview.
+    // Preview: no password is set. Show the success state the real
+    // flow would reach, and say it is a preview.
     if (previewMode) {
+      clearRecoveryHash();
       hideRecovery();
       showAuthNote("Preview: that password would be set and you would be signed in. Nothing was sent or changed.");
       return;
     }
-    var ver = await db.auth.verifyOtp({ email: recoveryEmail, token: code, type: "email" });
-    if (ver.error) {
-      recoveryAttempts += 1;
-      if (recoveryAttempts >= RECOVERY_MAX_ATTEMPTS) {
-        showRecoveryEmailStep();
-        showRecoveryError("Too many tries. Ask for a new code.");
-        return;
-      }
-      showRecoveryCodeError("That code did not match. " + (RECOVERY_MAX_ATTEMPTS - recoveryAttempts) + " tries left.");
-      return;
-    }
     var upd = await db.auth.updateUser({ password: pw });
     if (upd.error) {
-      showRecoveryCodeError(friendlyAuthError(upd.error));
+      showRecoveryPasswordError(friendlyAuthError(upd.error));
       return;
     }
-    currentUser = (ver.data && ver.data.user) || (upd.data && upd.data.user) || currentUser;
+    currentUser = (upd.data && upd.data.user) || currentUser;
+    clearRecoveryHash();
     hideRecovery();
     afterSignIn();
   }
@@ -1736,20 +1740,17 @@
     bindPasswordEye("recovery-password", "recovery-password-eye");
     $("auth-forgot-btn").addEventListener("click", showRecovery);
     $("recovery-back-btn").addEventListener("click", hideRecovery);
-    $("recovery-send-btn").addEventListener("click", sendRecoveryCode);
-    $("recovery-reset-btn").addEventListener("click", resetPasswordWithCode);
-    $("recovery-resend-btn").addEventListener("click", sendRecoveryCode);
+    $("recovery-send-btn").addEventListener("click", sendRecoveryLink);
+    $("recovery-reset-btn").addEventListener("click", resetPasswordFromLink);
+    $("recovery-resend-btn").addEventListener("click", sendRecoveryLink);
     $("recovery-email").addEventListener("keydown", function (e) {
-      if (e.key === "Enter") sendRecoveryCode();
-    });
-    $("recovery-code").addEventListener("keydown", function (e) {
-      if (e.key === "Enter") resetPasswordWithCode();
+      if (e.key === "Enter") sendRecoveryLink();
     });
     $("recovery-password").addEventListener("keydown", function (e) {
-      if (e.key === "Enter") resetPasswordWithCode();
+      if (e.key === "Enter") resetPasswordFromLink();
     });
     $("recovery-password-confirm").addEventListener("keydown", function (e) {
-      if (e.key === "Enter") resetPasswordWithCode();
+      if (e.key === "Enter") resetPasswordFromLink();
     });
     $("join-couples-btn").addEventListener("click", joinCouplesCampaign);
     $("create-campaign-btn").addEventListener("click", createCampaignFromGate);
@@ -1769,6 +1770,27 @@
       var sRes = await db.auth.getSession();
       session = sRes && sRes.data ? sRes.data.session : null;
     } catch (e) { session = null; }
+
+    // A password-reset link lands here with a recovery session
+    // (#access_token=...&type=recovery in the URL hash). Show the
+    // new-password form instead of entering the app, so the password
+    // is set before anything else. A link that is expired or already
+    // used brings no session: say so on the recovery screen instead
+    // of dropping into the app.
+    if ((window.location.hash || "").indexOf("type=recovery") !== -1) {
+      if (session && session.user) {
+        currentUser = session.user;
+        showGate("signin");
+        showRecovery();
+        showRecoveryPasswordStep();
+        return;
+      }
+      clearRecoveryHash();
+      showGate("signin");
+      showRecovery();
+      showRecoveryError("That reset link has expired or was already used. Ask for a new one.");
+      return;
+    }
 
     if (session && session.user) {
       currentUser = session.user;

@@ -1631,6 +1631,92 @@
     return "";
   }
 
+  // Looking-for picker (v166): the "what kind of quest are you looking
+  // to play" field is a checklist, not free text, so the choices match
+  // the Looking for a Campaign Boards exactly. Each category has an
+  // "Any" choice, stored as an any- value, which matches everything in
+  // that category on the boards. Within a category, "Any" and the
+  // specific options are mutually exclusive.
+  var LOOKING_FOR_LABELS = {
+    "any-length": "Any length", "long": "Long campaign", "short": "Short campaign",
+    "any-theme": "Any theme", "action": "Action", "mystery": "Mystery",
+    "romance": "Romance", "horror": "Horror", "adventure": "Adventure",
+    "any-playstyle": "Any play style", "roleplay": "Roleplay", "casual": "Casual",
+    "any-rating": "Any rating", "adult": "Adult", "family": "Family friendly"
+  };
+
+  function lookingForBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll("[data-looking-for]"));
+  }
+
+  function lookingForValues() {
+    return lookingForBoxes().filter(function (b) { return b.checked; }).map(function (b) { return b.dataset.lookingFor; });
+  }
+
+  function setLookingFor(values) {
+    var wanted = {};
+    (values || []).forEach(function (v) { if (LOOKING_FOR_LABELS[v]) wanted[v] = true; });
+    lookingForBoxes().forEach(function (b) { b.checked = !!wanted[b.dataset.lookingFor]; });
+    updateLookingForSummary();
+  }
+
+  function parseLookingFor(text) {
+    if (!text) return [];
+    try {
+      var parsed = JSON.parse(text);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(function (v) { return typeof v === "string" && !!LOOKING_FOR_LABELS[v]; });
+    } catch (e) {
+      // Legacy plain text from the old free-type field: no selection.
+      return [];
+    }
+  }
+
+  function updateLookingForSummary() {
+    var btn = $("profile-looking-for-btn");
+    if (!btn) return;
+    var values = lookingForValues();
+    if (!values.length) { btn.textContent = "Choose what you are looking for"; return; }
+    if (values.length > 3) { btn.textContent = values.length + " selected"; return; }
+    btn.textContent = values.map(function (v) { return LOOKING_FOR_LABELS[v]; }).join(", ");
+  }
+
+  function openLookingForModal() {
+    var modal = $("looking-for-modal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  function closeLookingForModal() {
+    var modal = $("looking-for-modal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  function wireLookingForPicker() {
+    var btn = $("profile-looking-for-btn");
+    if (btn) btn.addEventListener("click", openLookingForModal);
+    var done = $("looking-for-done");
+    if (done) done.addEventListener("click", closeLookingForModal);
+    var modal = $("looking-for-modal");
+    if (modal) modal.addEventListener("click", function (e) { if (e.target === modal) closeLookingForModal(); });
+    lookingForBoxes().forEach(function (box) {
+      box.addEventListener("change", function () {
+        if (!box.checked) { updateLookingForSummary(); return; }
+        // Within a category, "Any" and the specific options exclude
+        // each other: checking "Any" clears the specifics, and checking
+        // a specific clears "Any".
+        var group = box.closest(".looking-for-group");
+        if (!group) { updateLookingForSummary(); return; }
+        var isAny = box.dataset.lookingFor.indexOf("any-") === 0;
+        group.querySelectorAll("[data-looking-for]").forEach(function (other) {
+          if (other === box) return;
+          var otherIsAny = other.dataset.lookingFor.indexOf("any-") === 0;
+          if (isAny ? !otherIsAny : otherIsAny) other.checked = false;
+        });
+        updateLookingForSummary();
+      });
+    });
+  }
+
   async function loadProfileForm() {
     if (profileFormLoaded) return;
     var form = $("profile-form");
@@ -1653,7 +1739,7 @@
     var row = res.data || null;
     $("profile-display-name").value = row && row.display_name ? row.display_name : defaultDisplayName();
     $("profile-bio").value = row && row.bio ? row.bio : "";
-    $("profile-looking-for").value = row && row.looking_for ? row.looking_for : "";
+    setLookingFor(parseLookingFor(row && row.looking_for ? row.looking_for : ""));
     var nameEl = $("home-profile-name");
     if (nameEl) nameEl.textContent = $("profile-display-name").value || "Your profile";
     profileFormLoaded = true;
@@ -1664,11 +1750,12 @@
     if (!configured) return setupNeeded();
     if (!currentUser) return;
     var status = $("profile-save-status");
+    var looking = lookingForValues();
     var row = {
       user_id: currentUser.id,
       display_name: $("profile-display-name").value.trim() || null,
       bio: $("profile-bio").value.trim() || null,
-      looking_for: $("profile-looking-for").value.trim() || null,
+      looking_for: looking.length ? JSON.stringify(looking) : null,
       updated_at: new Date().toISOString()
     };
     var res = await db.from("profiles").upsert(row, { onConflict: "user_id" });
@@ -7743,6 +7830,7 @@
     if (homeBackBtn) homeBackBtn.addEventListener("click", function () { setHomeView("profile"); loadHomeOverview(); });
     var profileForm = $("profile-form");
     if (profileForm) profileForm.addEventListener("submit", saveProfile);
+    wireLookingForPicker();
     var vaultNewBtn = $("vault-new-btn");
     if (vaultNewBtn) vaultNewBtn.addEventListener("click", function () { openVaultCharModal(null); });
     var campaignsShareBtn = $("campaigns-share-btn");

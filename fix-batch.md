@@ -271,6 +271,14 @@ you were). Fix: raise the panel background transparency, keep
 inputs, selects, and buttons at full opacity, and remove the X
 button, keeping tap-outside (and Escape/tab switch) as the close
 path. Nathan's call 2026-11-30 ~12:22 PT: build it in the next batch.
+DONE in v189, live-verified 2026-11-30 ~13:02 PT (live index
+app.js?v=189 and styles.css?v=139, live app.js and styles.css byte
+sizes match local, zero aichat-close in live files): panel background
+0.95 to 0.8 dark to match the music panel, new light rule parchment
+0.8 with the gold title recolored #7a5c1e, X button and its handler
+and CSS removed; tap-outside (backdrop), Escape, and tab taps still
+close it; inputs, bubbles, and buttons were already solid and are
+unchanged.
 
 ## 17. Resume after a pause plays the old track over the new one for a few seconds
 
@@ -295,6 +303,13 @@ track than the one just started locally, cut the stale track at
 once instead of crossfading (the fade stays for normal track
 changes). Queued for the next batch with item 16; nothing built
 until he says fix it.
+DONE in v189, live-verified 2026-11-30 ~13:02 PT (live index
+app.js?v=189, live app.js byte size matches local): musicResyncTick
+now refreshes the shared state even while paused (the 15s tick and
+focus/visibility handlers), and both musicStart correction calls
+pass cut=true through musicFollowShared/musicPlayTrack, so the
+stale track is paused at once at volume 0 instead of fading out
+over the right one for 4 seconds.
 
 ## 18. In preview, the recovery flow says a code is on its way when none was sent
 

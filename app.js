@@ -4099,6 +4099,13 @@
       list.innerHTML = "";
       return;
     }
+    if (!currentUser) {
+      // Signed out: the owner-only policy returns no rows anyway,
+      // so leave the list blank instead of saying "No devices yet".
+      list.innerHTML = "";
+      if (note) note.textContent = "";
+      return;
+    }
     var res = await db.from("push_subscriptions").select("id,label,endpoint,enabled").eq("campaign_id", campaignId()).order("created_at", { ascending: true });
     if (res.error && (res.error.code === "42703" || (res.error.message && res.error.message.indexOf("enabled") !== -1))) {
       // The enabled column is not in the database yet (the
@@ -4189,6 +4196,7 @@
       // switching campaigns moves it to the campaign in view, so push
       // routing follows the campaign, not the device's first campaign.
       var res = await db.from("push_subscriptions").upsert({ campaign_id: campaignId(),
+        user_id: currentUser.id,
         label: label,
         endpoint: json.endpoint,
         p256dh: json.keys.p256dh,

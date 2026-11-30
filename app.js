@@ -1631,32 +1631,54 @@
     return "";
   }
 
-  // Looking-for picker (v166): the "what kind of quest are you looking
+  // Looking-for picker (v167): the "what kind of quest are you looking
   // to play" field is a checklist, not free text, so the choices match
-  // the Looking for a Campaign Boards exactly. Each category has an
-  // "Any" choice, stored as an any- value, which matches everything in
-  // that category on the boards. Within a category, "Any" and the
-  // specific options are mutually exclusive.
+  // the Looking for a Campaign Boards exactly. "Any" is only a shortcut
+  // on this side: tapping it checks every specific option in its
+  // category, tapping it again unchecks them all. Only specific values
+  // are saved, so a profile with every option in a category checked
+  // matches any campaign in that category on the boards, with no "any"
+  // concept stored. The "Any" box stays in sync: it shows checked when
+  // every specific option in its category is checked.
   var LOOKING_FOR_LABELS = {
-    "any-length": "Any length", "long": "Long campaign", "short": "Short campaign",
-    "any-theme": "Any theme", "action": "Action", "mystery": "Mystery",
-    "romance": "Romance", "horror": "Horror", "adventure": "Adventure",
-    "any-playstyle": "Any play style", "roleplay": "Roleplay", "casual": "Casual",
-    "any-rating": "Any rating", "adult": "Adult", "family": "Family friendly"
+    "long": "Long campaign", "short": "Short campaign",
+    "dungeon-crawl": "Dungeon Crawl", "epic-quest": "Epic Quest",
+    "mystery": "Mystery / Investigation", "intrigue": "Intrigue / Politics",
+    "hexcrawl": "Hexcrawl / Sandbox", "heist": "Heist",
+    "survival": "Survival & Treasure Hunt", "war": "War",
+    "roleplay": "Roleplay", "casual": "Casual",
+    "adult": "Adult", "family": "Family friendly"
   };
 
   function lookingForBoxes() {
     return Array.prototype.slice.call(document.querySelectorAll("[data-looking-for]"));
   }
 
+  function isAnyBox(box) {
+    return box.dataset.lookingFor.indexOf("any-") === 0;
+  }
+
   function lookingForValues() {
-    return lookingForBoxes().filter(function (b) { return b.checked; }).map(function (b) { return b.dataset.lookingFor; });
+    return lookingForBoxes().filter(function (b) { return b.checked && !isAnyBox(b); }).map(function (b) { return b.dataset.lookingFor; });
+  }
+
+  function syncAnyBoxes() {
+    document.querySelectorAll(".looking-for-group").forEach(function (group) {
+      var anyBox = group.querySelector("[data-looking-for^='any-']");
+      if (!anyBox) return;
+      var specifics = Array.prototype.slice.call(group.querySelectorAll("[data-looking-for]")).filter(function (b) { return !isAnyBox(b); });
+      anyBox.checked = specifics.length > 0 && specifics.every(function (b) { return b.checked; });
+    });
   }
 
   function setLookingFor(values) {
     var wanted = {};
     (values || []).forEach(function (v) { if (LOOKING_FOR_LABELS[v]) wanted[v] = true; });
-    lookingForBoxes().forEach(function (b) { b.checked = !!wanted[b.dataset.lookingFor]; });
+    lookingForBoxes().forEach(function (b) {
+      if (isAnyBox(b)) return;
+      b.checked = !!wanted[b.dataset.lookingFor];
+    });
+    syncAnyBoxes();
     updateLookingForSummary();
   }
 
@@ -1700,18 +1722,19 @@
     if (modal) modal.addEventListener("click", function (e) { if (e.target === modal) closeLookingForModal(); });
     lookingForBoxes().forEach(function (box) {
       box.addEventListener("change", function () {
-        if (!box.checked) { updateLookingForSummary(); return; }
-        // Within a category, "Any" and the specific options exclude
-        // each other: checking "Any" clears the specifics, and checking
-        // a specific clears "Any".
         var group = box.closest(".looking-for-group");
-        if (!group) { updateLookingForSummary(); return; }
-        var isAny = box.dataset.lookingFor.indexOf("any-") === 0;
-        group.querySelectorAll("[data-looking-for]").forEach(function (other) {
-          if (other === box) return;
-          var otherIsAny = other.dataset.lookingFor.indexOf("any-") === 0;
-          if (isAny ? !otherIsAny : otherIsAny) other.checked = false;
-        });
+        if (group) {
+          if (isAnyBox(box)) {
+            // "Any" is a shortcut: it checks or unchecks every specific
+            // option in its category.
+            group.querySelectorAll("[data-looking-for]").forEach(function (other) {
+              if (!isAnyBox(other)) other.checked = box.checked;
+            });
+          } else {
+            // A specific change re-syncs the "Any" box for its category.
+            syncAnyBoxes();
+          }
+        }
         updateLookingForSummary();
       });
     });

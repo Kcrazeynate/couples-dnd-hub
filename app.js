@@ -7988,7 +7988,7 @@
   // so both phones hear the same song together. Returns true when it
   // started a follow. A phone that is paused never follows on its own;
   // it only follows when it is already playing or when Play is tapped.
-  function musicFollowShared() {
+  function musicFollowShared(cut) {
     if (!musicSharedTrack || !musicSharedStartedAt) return false;
     // The other phone picked a song this phone has turned off: do not
     // follow it. The caller then picks from this phone's own queue,
@@ -8002,7 +8002,7 @@
     var offset = (Date.now() - musicSharedStartedAt) / 1000;
     if (offset < 0) offset = 0;
     if (offset > 600) return false; // stale: the track is long over
-    musicPlayTrack(track, offset, true);
+    musicPlayTrack(track, offset, true, cut);
     return true;
   }
   // Nathan's switch rule: switching campaigns while music is playing
@@ -8205,7 +8205,7 @@
     var track = musicNextTrack();
     if (track) musicPlayTrack(track);
   }
-  function musicPlayTrack(track, startAtSec, isFollow) {
+  function musicPlayTrack(track, startAtSec, isFollow, cut) {
     if (!track) return;
     musicEnsureAudio();
     musicSetAudioSession();
@@ -8242,8 +8242,16 @@
         musicCurrentFile = "";
         musicUpdateUI();
       });
-      musicFade(next, musicTargetVolume(), MUSIC_FADE_MS);
-      musicFade(cur, 0, MUSIC_FADE_MS);
+      if (cut) {
+        // A resume correction, not a track change: the track this
+        // phone just started was stale, so cut it at once instead
+        // of fading it out over the right one for four seconds.
+        musicSetElVolume(next, musicTargetVolume());
+        if (cur) { musicSetElVolume(cur, 0); try { cur.pause(); } catch (e) {} }
+      } else {
+        musicFade(next, musicTargetVolume(), MUSIC_FADE_MS);
+        musicFade(cur, 0, MUSIC_FADE_MS);
+      }
       musicActive = musicActive === "A" ? "B" : "A";
       musicUpdateUI();
     };
@@ -8311,9 +8319,12 @@
   // seek to the shared spot; if the other phone paused, pause here too.
   // Runs on the 15s tick and whenever the page comes back into view, so
   // a phone that missed a Realtime update (sleep, background tab) does
-  // not sit a whole song behind the other phone.
+  // not sit a whole song behind the other phone. A paused phone only
+  // refreshes the shared track below (no pause or play), so its cache
+  // is fresh when Play is tapped instead of still naming the track it
+  // paused on while the other phone moved on.
   async function musicResyncTick() {
-    if (!musicReady || !musicPlaying || musicAdvancing) return;
+    if (!musicReady || musicAdvancing) return;
     try { await musicRefreshShared(); } catch (e) { return; }
     if (!musicPlaying) return;
     if (musicSharedPlaying === false && musicSharedTrack) { musicPause(); return; }
@@ -8386,14 +8397,14 @@
             musicSharedStartedAt = Date.parse(at);
             try { await db.from("music_state").update({ started_at: at, updated_at: at }).eq("campaign_id", campaignId()).eq("id", musicMainRowId()); } catch (e) { /* offline: the clock stays stale until the next write */ }
           } else {
-            musicPlayTrack(shared, 0, false);
+            musicPlayTrack(shared, 0, false, true);
           }
           musicUpdateUI();
           return;
         }
         // Shared track turned off here: fall through to pick this
         // phone's own next track below.
-      } else if (musicFollowShared()) {
+      } else if (musicFollowShared(true)) {
         musicUpdateUI();
         return;
       }
@@ -9635,10 +9646,11 @@
     // ---------- AI Chat popup ----------
     // The chat lives in a floating panel like the music controls,
     // not a tab: it opens over whatever the player was doing, and
-    // closing it (the X, a tap outside, Escape, or switching tabs)
-    // puts them straight back where they were. One popup at a time:
-    // opening the chat closes the music panel, and opening the music
-    // panel closes the chat. The Settings AI Chat button opens it.
+    // closing it (a tap outside, Escape, or switching tabs) puts
+    // them straight back where they were. There is no X button: a
+    // tap outside already closes it. One popup at a time: opening
+    // the chat closes the music panel, and opening the music panel
+    // closes the chat. The Settings AI Chat button opens it.
     var aiChatPanel = $("aichat-panel");
     function closeAiChatPanel() {
       if (!aiChatPanel) return;
@@ -9653,8 +9665,6 @@
       if (menuBackdrop) menuBackdrop.classList.remove("hidden");
       loadAiChat();
     }
-    var aiChatCloseBtn = $("aichat-close");
-    if (aiChatCloseBtn) aiChatCloseBtn.addEventListener("click", closeAiChatPanel);
     document.querySelectorAll("[data-open-aichat]").forEach(function (btn) {
       btn.addEventListener("click", function () { openAiChatPanel(); });
     });

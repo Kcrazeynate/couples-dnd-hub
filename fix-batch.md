@@ -182,7 +182,9 @@ Immediate workaround: on the phone tap Pause then Play, which
 re-reads the shared row fresh and joins at the other device's exact
 spot.
 
-## 11. Floating chat button should be a floating home button
+## 11. Floating chat button should be a floating home button — DONE in v185
+
+Added 2026-11-30 ~09:52 PT, deployed and live-verified 2026-11-30 ~11:24 PT (live index app.js?v=185 and styles.css?v=136, live app.js and styles byte sizes match local, contains home-btn and zero aichat-btn).
 
 Recovered 2026-11-30 ~09:52 PT: Nathan's call 2026-11-29 ("home is
 more important than chat"). Promised for v178 ("That goes in with
@@ -194,7 +196,9 @@ floating button becomes a floating home button that jumps to Home
 from any tab; AI Chat stays reachable from the menu and Settings, it
 just loses the floating button.
 
-## 12. Gamer tag must be UNIQUE
+## 12. Gamer tag must be UNIQUE — DONE in v185 (app code live; migration still needs Nathan to run it)
+
+Added 2026-11-30 ~09:52 PT, deployed and live-verified 2026-11-30 ~11:24 PT (live index app.js?v=185, live app.js byte size matches local, contains isGamerTagTaken and the exact taken message; migration file ~/workspace/dnd-hub/migrations/gamer-tag-unique.sql handed to Nathan 2026-11-30 ~11:17 PT, two chunks, not yet run). Until he runs it, the app check fails open on PGRST202 (function missing) so sign-ups still go through; the unique index is the backstop once it lands.
 
 Recovered 2026-11-30 ~09:52 PT: Nathan's call 2026-11-29. Promised
 for v178, but v178 shipped as only the picker fix; no
@@ -205,7 +209,9 @@ race backstop; app calls it before signUp and when saving a profile
 name. Needs the DB step in the Supabase SQL editor, like the phase
 migrations.
 
-## 13. Music pop-out DM mode selector (Auto default)
+## 13. Music pop-out DM mode selector (Auto default) — DONE in v185
+
+Added 2026-11-30 ~09:52 PT, deployed and live-verified 2026-11-30 ~11:24 PT (live index app.js?v=185 and styles.css?v=136, live app.js and styles byte sizes match local, contains musicSetManualMood, musicMoodManual and .music-mode-row).
 
 Recovered 2026-11-30 ~09:52 PT: Nathan's yes 2026-11-29. Promised
 for v178 ("In DM mode it will get a mode selector so you can

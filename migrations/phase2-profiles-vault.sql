@@ -15,12 +15,20 @@
 --    write their row; any signed-in player can read profiles.
 -- 5. A bring_vault_character function: the ONLY way to bring a vault
 --    character into a campaign. It checks ownership, target membership,
---    assigns the next free player slot in the target campaign, and sets
---    the character pending for DM approval. It uses the same
+--    locks the campaign row so two players joining at once cannot take
+--    the same slot, assigns the next free player slot (the player's
+--    name slugified, like the app's "Add another player" form, falling
+--    back to player-N), and sets the character pending for DM approval.
+--    A DM bringing their own vault character into their own campaign is
+--    auto-approved (they are the approver). It uses the same
 --    transaction-scoped flag as move_character so the trigger allows the
 --    campaign_id change. Unlike move_character it does NOT require the
 --    target to be between missions: joining is like creating a new
---    character, and the DM approves it whenever they choose.
+--    character, and the DM approves it whenever they choose. There is no
+--    archived/closed campaign state to check (campaigns have no status
+--    column), and no player cap is enforced here: the DM approval gate
+--    is the control, and the character limits are a pricing rule with no
+--    billing enforcement built yet.
 
 begin;
 
@@ -178,7 +186,9 @@ declare
   v_owner uuid;
   v_old_campaign uuid;
   v_slot text;
+  v_base text;
   v_n integer := 1;
+  v_is_dm boolean;
 begin
   if auth.uid() is null then
     raise exception 'Not authenticated.';
@@ -198,25 +208,50 @@ begin
   if not public.is_campaign_member(p_target_campaign_id) then
     raise exception 'You are not a member of that campaign.';
   end if;
-  -- Assign the next free player slot in the target campaign.
+  -- Lock the campaign row before assigning a slot, so two players
+  -- bringing characters into the same campaign at once cannot read the
+  -- same free slot. The unique index on (campaign_id, player) is the
+  -- backstop; this lock keeps it from ever firing.
+  perform 1 from public.campaigns where id = p_target_campaign_id for update;
+  -- Slot format matches the app: the player's name slugified
+  -- (lowercase, non-alphanumeric to "-", trimmed), the same way the
+  -- "Add another player" form builds a slot. Fall back to player-N
+  -- when there is no profile display name to slug.
+  select lower(regexp_replace(coalesce(display_name, ''), '[^a-z0-9]+', '-', 'g'))
+  into v_base from public.profiles where user_id = auth.uid();
+  v_base := btrim(v_base, '-');
+  if v_base is null or v_base = '' then
+    v_base := 'player';
+  end if;
+  v_slot := v_base;
   loop
-    v_slot := 'player-' || v_n;
     exit when not exists (
       select 1 from public.characters
       where campaign_id = p_target_campaign_id and player = v_slot
     );
     v_n := v_n + 1;
+    v_slot := v_base || '-' || v_n;
   end loop;
-  -- Same transaction-scoped flag as move_character, so the trigger
-  -- allows the campaign_id change. Only this function can set it.
+  -- A DM bringing their own vault character into their own campaign is
+  -- auto-approved (they are the approver); anyone else goes pending
+  -- for the DM to approve, like a new character.
+  v_is_dm := public.is_campaign_dm(p_target_campaign_id);
+  -- Mark this transaction as a sanctioned character move, so the
+  -- triggers allow the campaign_id change. PostgREST clients cannot
+  -- set this flag themselves; only SECURITY DEFINER functions in the
+  -- database can. The flag is transaction-scoped, so it vanishes when
+  -- this call commits.
   perform set_config('app.character_move', '1', true);
   update public.characters
   set campaign_id = p_target_campaign_id,
       player = v_slot,
-      join_mode = 'pending',
-      status = 'pending',
+      join_mode = case when v_is_dm then null else 'pending' end,
+      status = case when v_is_dm then 'approved' else 'pending' end,
       updated_at = now()
   where id = p_character_id;
+  if not found then
+    raise exception 'Character not found.';
+  end if;
   perform set_config('app.character_move', '', true);
 end;
 $$;

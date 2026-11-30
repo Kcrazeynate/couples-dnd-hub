@@ -1,15 +1,18 @@
 -- Gamer tag uniqueness (v185, fix-batch item 12).
--- A gamer tag must be unique across accounts, case-insensitive.
+-- A gamer tag must be unique across accounts, case-insensitive,
+-- ignoring leading and trailing spaces: QuestMage and " QuestMage "
+-- count as the same tag (Nathan's call, 2026-11-30).
 -- Run chunk 1, report the result, then run chunk 2.
 --
 -- Chunk 1: is_gamer_tag_taken(p_display_name text) returns true when
--- another account already uses that tag (case-insensitive, ignoring
--- the caller's own row so saving your own tag passes). SECURITY
--- DEFINER so it can read profiles. Granted to anon (the sign-up
--- check runs before sign-in) and authenticated.
--- Chunk 2: unique index on lower(display_name), the backstop that
--- stops two accounts ever holding the same tag. Only one profiles
--- row exists today (Kcrazeynate), so no duplicates can block it.
+-- another account already uses that tag (case-insensitive, spaces
+-- ignored, ignoring the caller's own row so saving your own tag
+-- passes). SECURITY DEFINER so it can read profiles. Granted to anon
+-- (the sign-up check runs before sign-in) and authenticated.
+-- Chunk 2: unique index on lower(btrim(display_name)), the backstop
+-- that stops two accounts ever holding the same tag. Only one
+-- profiles row exists today (Kcrazeynate), so no duplicates can
+-- block it.
 
 -- Chunk 1
 begin;
@@ -22,7 +25,7 @@ as $$
   select exists (
     select 1 from public.profiles
     where display_name is not null
-      and lower(display_name) = lower(btrim(p_display_name))
+      and lower(btrim(display_name)) = lower(btrim(p_display_name))
       and (auth.uid() is null or user_id <> auth.uid())
   );
 $$;
@@ -32,5 +35,5 @@ commit;
 
 -- Chunk 2
 begin;
-create unique index profiles_display_name_unique on public.profiles (lower(display_name));
+create unique index profiles_display_name_unique on public.profiles (lower(btrim(display_name)));
 commit;

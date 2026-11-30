@@ -3747,3 +3747,43 @@ body.light .theme-option {
   color: #2b2113;
   border-color: #cbb98e;
 }
+
+/* Player profile (v127): sub-tabs on the profile view, and campaign
+   cards that open a campaign when tapped. The tab look follows the
+   theme options: a muted tab, gold when active. */
+.profile-tabs {
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.profile-tab {
+  flex: 1 1 0;
+  margin-top: 0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.95rem;
+  background: #342f27;
+  color: #f2e9d5;
+  border: 1px solid #57503f;
+}
+
+.profile-tab.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+.profile-campaign-card {
+  cursor: pointer;
+}
+
+body.light .profile-tab {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}
+
+body.light .profile-tab.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}

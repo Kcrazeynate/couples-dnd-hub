@@ -1020,8 +1020,10 @@
       var partyCampaigns = myCampaigns.filter(function (c) { return c.party_id === p.id; });
       var campHtml = partyCampaigns.length
         ? '<p class="meta">Campaigns: ' + partyCampaigns.map(function (c) {
-            var state = c.completed_at ? "ended" : (active && c.id === active.id ? "active" : "saved for later");
-            return escapeHtml(c.name) + " (" + state + ")";
+            var state = "";
+            if (active && c.id === active.id) state = "active";
+            else if (c.completed_at && dm) state = "ended";
+            return escapeHtml(c.name) + (state ? " (" + state + ")" : "");
           }).join(", ") + '</p>'
         : '<p class="meta">No campaigns yet.</p>';
       // Transfer DM is a privilege, and it only renders for the
@@ -2696,15 +2698,16 @@
     return true;
   }
 
-  // The state shown on a profile campaign card. Party campaigns
-  // show whether they are the party's active campaign, saved for
-  // later, or ended. Campaigns with no party show nothing.
+  // The state shown on a profile campaign card. A player sees only
+  // which campaign is the party's active one, for their board; the
+  // DM also sees when a campaign is ended. A campaign that is
+  // neither needs no tag. Campaigns with no party show nothing.
   function campaignCardState(c) {
     if (!c || !c.party_id) return "";
-    if (c.completed_at) return "Ended";
+    if (c.completed_at) return isPartyDm(c.party_id) ? "Ended" : "";
     var party = partyById(c.party_id);
     if (party && party.active_campaign_id === c.id) return "Active";
-    return "Saved for later";
+    return "";
   }
 
   async function loadProfileCampaigns() {
@@ -8885,13 +8888,12 @@
       var leaveBtn = "";
       if (party) {
         // In a party, the DM sets the active campaign. A player sees
-        // whether each campaign is active, saved for later, or ended,
-        // and only the DM gets the switch button. Leaving a party
-        // campaign leaves the whole party, not just that campaign.
+        // only whether a campaign is the party's current one; the DM
+        // also sees when one is ended. Leaving a party campaign
+        // leaves the whole party, not just that campaign.
         stateNote = ' · Party: ' + escapeHtml(party.name);
         if (active) stateNote += ' · Current campaign';
-        else if (c.completed_at) stateNote += ' · Ended';
-        else stateNote += ' · Saved for later';
+        else if (c.completed_at && isPartyDm(party.id)) stateNote += ' · Ended';
         if (!active && !c.completed_at && isPartyDm(party.id)) {
           switchBtn = '<div class="actions"><button type="button" data-switch-campaign="' + c.id + '">Switch to this campaign</button></div>';
         }

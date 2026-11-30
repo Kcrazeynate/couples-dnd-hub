@@ -991,8 +991,9 @@
       return;
     }
     // Members of each party, for the DM to see. Emails are not
-    // visible to the app, so members show as a short user id, with
-    // "you" for the signed-in user, the same as campaign members.
+    // visible to the app, so members show as a masked short user id
+    // with an eye button to reveal it, with "you" for the signed-in
+    // user, the same as campaign members.
     // Kick votes ride along: each member row shows the vote button
     // (players) or the vote count and Kick button (DM). If the
     // votes table is not there yet, the read fails and the rows
@@ -1011,7 +1012,7 @@
       var memberHtml = members.length
         ? '<div class="party-members">' + members.map(function (m) {
             var you = currentUser && m.user_id === currentUser.id;
-            var label = (you ? "You" : ("Member " + String(m.user_id).slice(0, 8))) + (m.role === "dm" ? " (DM)" : "");
+            var labelHtml = (you ? "You" : maskedMemberIdHtml(m.user_id)) + (m.role === "dm" ? " (DM)" : "");
             var actions = "";
             var votesAgainst = voteRows.filter(function (v) { return v.party_id === p.id && v.target_user_id === m.user_id; });
             if (!you && m.role !== "dm" && !dm) {
@@ -1025,7 +1026,7 @@
               actions = '<span class="meta">' + votesAgainst.length + (votesAgainst.length === 1 ? " player voted" : " players voted") + ' to kick</span>' +
                 '<button type="button" class="small-danger" data-party-kick="' + p.id + '" data-kick-target="' + m.user_id + '">Kick</button>';
             }
-            return '<div class="party-member"><span>' + escapeHtml(label) + '</span>' + (actions ? '<span class="party-member-actions">' + actions + '</span>' : '') + '</div>';
+            return '<div class="party-member"><span>' + labelHtml + '</span>' + (actions ? '<span class="party-member-actions">' + actions + '</span>' : '') + '</div>';
           }).join("") + '</div>'
         : "";
       var partyCampaigns = myCampaigns.filter(function (c) { return c.party_id === p.id; });
@@ -1094,6 +1095,7 @@
         if (newDm) transferPartyDmFlow(pid, newDm);
       });
     });
+    bindMemberIdEyes(list);
   }
 
   async function signOut() {
@@ -1310,6 +1312,34 @@
     if (!input || !btn) return;
     btn.addEventListener("click", function () {
       setPasswordVisible(input, btn, input.type !== "text");
+    });
+  }
+
+  // Member IDs are masked by default, like a password: the row shows
+  // dots, and a small eye button reveals the short id. The full user
+  // id is already in the page (vote/kick buttons carry it), so this
+  // is about what is shown on screen, not a security boundary.
+  var EYE_SVG = '<svg class="icon-eye" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  var EYE_OFF_SVG = '<svg class="icon-eye-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+  // HTML for a masked member id with its eye button. The short id
+  // lives in a data attribute so the toggle can reveal it.
+  function maskedMemberIdHtml(userId) {
+    var shortId = String(userId).slice(0, 8);
+    return 'Member <span class="member-id-text" data-member-id-text="' + escapeHtml(shortId) + '">••••••••</span> ' +
+      '<button type="button" class="eye-btn member-id-eye" data-member-id-eye aria-label="Show member ID" aria-pressed="false">' + EYE_SVG + EYE_OFF_SVG + '</button>';
+  }
+
+  function bindMemberIdEyes(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-member-id-eye]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var shown = btn.classList.toggle("showing");
+        btn.setAttribute("aria-pressed", shown ? "true" : "false");
+        btn.setAttribute("aria-label", shown ? "Hide member ID" : "Show member ID");
+        var span = btn.parentElement ? btn.parentElement.querySelector("[data-member-id-text]") : null;
+        if (span) span.textContent = shown ? span.dataset.memberIdText : "••••••••";
+      });
     });
   }
 
@@ -8857,8 +8887,8 @@
     });
     // Members of this campaign, for the DM to manage. Emails are not
     // visible to the app (auth users are not queryable), so members show
-    // as a short user id, with "you" for the signed-in user. Your own
-    // role cannot be changed here, so the owner seat cannot be given
+    // as a masked short user id with an eye button to reveal it, with
+    // "you" for the signed-in user. Your own role cannot be changed here, so the owner seat cannot be given
     // away by accident; handing it over needs a database edit for now.
     if (membersBox) {
       if (!isDm()) {
@@ -8868,12 +8898,12 @@
         var rows = (!mRes.error && mRes.data) ? mRes.data : [];
         membersBox.innerHTML = rows.map(function (m) {
           var you = currentUser && m.user_id === currentUser.id;
-          var label = you ? "You" : ("Member " + String(m.user_id).slice(0, 8));
+          var labelHtml = you ? "You" : maskedMemberIdHtml(m.user_id);
           var sel = '<select data-member-role="' + m.user_id + '"' + (you ? ' disabled' : '') + '>' +
             ["owner", "dm", "player"].map(function (r) {
               return '<option value="' + r + '"' + (m.role === r ? " selected" : "") + '>' + r + '</option>';
             }).join("") + '</select>';
-          return '<div class="card"><p class="title">' + escapeHtml(label) + '</p><p class="meta">Role: ' + sel + '</p></div>';
+          return '<div class="card"><p class="title">' + labelHtml + '</p><p class="meta">Role: ' + sel + '</p></div>';
         }).join("") || '<p class="empty">No members yet.</p>';
         membersBox.querySelectorAll("[data-member-role]").forEach(function (sel) {
           sel.addEventListener("change", async function () {
@@ -8885,6 +8915,7 @@
             }
           });
         });
+        bindMemberIdEyes(membersBox);
       }
     }
     // Which character is mine in this campaign. The DM uses this to know

@@ -623,6 +623,72 @@
     try { localStorage.setItem(ACTIVE_CAMPAIGN_KEY, id); } catch (e) {}
   }
 
+  // Switch campaigns without reloading the page, so the music never
+  // stops and the background morphs instead of popping in. A reload
+  // kills the audio element, and the browser blocks autoplay on the
+  // fresh load, so the music sat paused until Play was tapped again.
+  // The switch re-resolves the memberships (which sets
+  // currentCampaign/currentRole/currentParty), clears the
+  // per-campaign caches, re-subscribes Realtime to the new campaign
+  // (its filters are baked in at subscribe time), re-runs the
+  // startup loaders, refreshes the tab the user is on, and offers
+  // the character prompt for the new campaign. If the memberships
+  // cannot be re-read, or the new campaign is not the one resolved,
+  // fall back to the old reload, which is the known-good recovery.
+  async function switchCampaignInPlace(id) {
+    var ok = await loadMyMemberships();
+    if (!ok || !currentCampaign || currentCampaign.id !== id) { location.reload(); return; }
+    // Per-campaign caches: the next tab open or music read rebuilds
+    // them for the new campaign. The vote label especially must not
+    // carry over, or a vote would be cast under the old campaign's
+    // character name.
+    charPlayers = [];
+    charByPlayer = {};
+    musicSkipVoter = null;
+    musicSkipVotes = [];
+    musicSkipTrack = null;
+    // Realtime filters are baked in at subscribe time, so the old
+    // channel would keep listening to the old campaign and miss the
+    // new one entirely.
+    if (liveChannel) {
+      try { await db.removeChannel(liveChannel); } catch (e) {}
+      liveChannel = null;
+    }
+    subscribeLive();
+    // The DM mode button and the saved mode follow the new role: a
+    // player who DMs another group gets the button back, and a DM
+    // mode saved in the old campaign drops to View when the new
+    // campaign does not make them a DM.
+    document.querySelectorAll('[data-mode-option="dm"]').forEach(function (b) { b.classList.toggle("hidden", !isDm()); });
+    var savedMode = null;
+    try { savedMode = localStorage.getItem("hub-mode"); } catch (e) {}
+    if (!isDm() && document.body.classList.contains("mode-dm")) {
+      document.body.classList.remove("mode-dm");
+      document.body.classList.add("mode-view");
+      try { localStorage.setItem("hub-mode", "view"); } catch (e) {}
+      document.querySelectorAll("[data-mode-option]").forEach(function (b) { b.classList.toggle("active", b.dataset.modeOption === "view"); });
+      closeCharModal();
+    } else if (savedMode === "dm" && isDm() && !document.body.classList.contains("mode-dm")) {
+      document.body.classList.remove("mode-view", "mode-interact", "mode-dm");
+      document.body.classList.add("mode-dm");
+      document.querySelectorAll("[data-mode-option]").forEach(function (b) { b.classList.toggle("active", b.dataset.modeOption === "dm"); });
+    }
+    // Same eager loaders as startup, in the same order: combatants
+    // first, because battleActive feeds the background the music
+    // loader applies. Music keeps playing across the switch: the
+    // audio element survives, so the new campaign's track starts
+    // without needing a fresh autoplay gesture.
+    loadMessages();
+    loadAiChat();
+    loadCombatants();
+    loadMusicState();
+    var currentTab = "home";
+    try { currentTab = sessionStorage.getItem("hub-current-tab") || "home"; } catch (e) {}
+    if (!document.getElementById("tab-" + currentTab)) currentTab = "home";
+    switchTab(currentTab, false);
+    promptFirstCharacter();
+  }
+
   async function switchCampaign(id) {
     if (!id || id === campaignId()) return;
     var target = null;
@@ -640,7 +706,7 @@
     // they want, including a saved or ended one in a party; the DM
     // only updates what shows up on the card.
     setActiveCampaign(id);
-    location.reload();
+    await switchCampaignInPlace(id);
   }
 
   // ---------- party flows (Phase 4) ----------
@@ -701,7 +767,7 @@
           return;
         }
         setActiveCampaign(newCampaignId);
-        location.reload();
+        await switchCampaignInPlace(newCampaignId);
         return;
       }
     }
@@ -711,7 +777,7 @@
       return;
     }
     setActiveCampaign(newCampaignId);
-    location.reload();
+    await switchCampaignInPlace(newCampaignId);
   }
 
   // Start a new campaign for a party (DM only). The party's players
@@ -744,7 +810,7 @@
       return;
     }
     setActiveCampaign(res.data);
-    location.reload();
+    await switchCampaignInPlace(res.data);
   }
 
   // Create a party. The creator becomes its DM.
@@ -2770,7 +2836,7 @@
     });
   }
 
-  function openCampaignFromCard(id) {
+  async function openCampaignFromCard(id) {
     if (!id) return;
     // Tapping a campaign card opens that campaign for the player.
     // Any campaign they are in, including a saved or ended one in
@@ -2782,7 +2848,7 @@
       return;
     }
     setActiveCampaign(id);
-    location.reload();
+    await switchCampaignInPlace(id);
   }
 
   // ---------- Supabase ----------
@@ -4415,7 +4481,6 @@
     var mood = bgTestOverride || (battleActive ? "combat" : musicMood);
     var theme = resolveTheme();
     if (mood === currentBgMood && theme === currentBgTheme) return;
-    var first = currentBgMood === null;
     currentBgMood = mood;
     currentBgTheme = theme;
     var table = theme === "light" ? BG_SETS_LIGHT : BG_SETS_DARK;
@@ -4426,12 +4491,11 @@
     var rightB = $("bg-art-right-b");
     if (!left || !right || !leftB || !rightB) return;
     if (bgFadeTimer) clearTimeout(bgFadeTimer);
-    if (first) {
-      // First load: set the base layer directly, no morph.
-      left.style.backgroundImage = 'url("' + set.left + '")';
-      right.style.backgroundImage = 'url("' + set.right + '")';
-      return;
-    }
+    // First load morphs too: the base layer starts on the default
+    // opening-dark art from the stylesheet, and the new image fades
+    // in on the top layer over the old one, the same as every later
+    // change. Setting the base directly here used to pop the art in
+    // with no transition on a fresh load or a campaign switch.
     // Morph: the new image goes on the top layer and fades in over
     // the old one. Once it is fully in, copy it down to the base
     // layer and reset the top layer, ready for the next change.
@@ -7781,6 +7845,12 @@
   // under one of those names does not count toward the skip.
   async function musicVoterName() {
     if (musicSkipVoter) return musicSkipVoter;
+    // The vote pool and my own vote label come from this campaign's
+    // characters. The music panel can open before the Characters tab
+    // ever loaded, so load them here when nothing is cached yet; a
+    // solo campaign otherwise falls back to Milo and Sylvie and the
+    // one player's vote never counts.
+    if (!Object.keys(charByPlayer).length) await loadCharacters();
     var voter = null;
     // My own character's name is the most reliable vote label.
     var myChar = charByPlayer[myPlayerKey()];

@@ -153,7 +153,8 @@
       sessions: "1-2 sessions",
       image: "assets/campaign-frozen-sick.webp",
       synopsis: "A deadly illness plagues a small mountain community. A mystery to solve, not just a dungeon to clear.",
-      description: "A deadly illness called the Frigid Woe is spreading through the remote village of Palebank. The party must find where it came from, help the sick, and stop it before the whole village freezes from the inside out. A short mystery campaign with investigation, social play, and danger in the wilds beyond the village."
+      description: "A deadly illness called the Frigid Woe is spreading through the remote village of Palebank. The party must find where it came from, help the sick, and stop it before the whole village freezes from the inside out. A short mystery campaign with investigation, social play, and danger in the wilds beyond the village.",
+      categories: ["short", "mystery", "survival", "roleplay", "casual", "family"]
     },
     {
       id: "potent-brew",
@@ -163,7 +164,8 @@
       sessions: "1 session",
       image: "assets/campaign-potent-brew.webp",
       synopsis: "A brewery cellar has a problem, and the party is asked to deal with it. Simple, funny, and the easiest free adventure to run. A perfect first dungeon.",
-      description: "The local brewery's cellar has a problem, and the brewers need brave souls to sort it out. A short, funny first dungeon with a surprise waiting below the barrels. The easiest free adventure to run, and a perfect first taste of D&D."
+      description: "The local brewery's cellar has a problem, and the brewers need brave souls to sort it out. A short, funny first dungeon with a surprise waiting below the barrels. The easiest free adventure to run, and a perfect first taste of D&D.",
+      categories: ["short", "dungeon-crawl", "mystery", "roleplay", "casual", "family"]
     },
     {
       id: "icespire-peak",
@@ -173,7 +175,8 @@
       sessions: "A full campaign",
       image: "assets/campaign-icespire-peak.webp",
       synopsis: "A white dragon named Cryovain terrorizes the frontier town of Phandalin. A sprawling adventure of quests, danger, and a dragon to face. Requires the Essentials Kit.",
-      description: "The frontier town of Phandalin needs heroes. A white dragon named Cryovain has claimed Icespire Peak and terrorizes the region, while quests pile up: a missing prospector, orc raiders, a haunted lighthouse, and more. A sprawling campaign of linked quests that takes a party from level 1 to 6. Requires the D&D Essentials Kit."
+      description: "The frontier town of Phandalin needs heroes. A white dragon named Cryovain has claimed Icespire Peak and terrorizes the region, while quests pile up: a missing prospector, orc raiders, a haunted lighthouse, and more. A sprawling campaign of linked quests that takes a party from level 1 to 6. Requires the D&D Essentials Kit.",
+      categories: ["long", "hexcrawl", "epic-quest", "roleplay", "casual", "family"]
     }
   ];
 
@@ -243,14 +246,25 @@
       var c = findCampaign(id);
       if (!c || !modal) return;
       currentId = id;
+      boardDetailCampaign = null;
       var img = $("campaign-detail-img");
       img.src = c.image;
       img.alt = c.title + " artwork";
+      img.style.display = "";
       $("campaign-detail-title").textContent = c.title;
       $("campaign-detail-desc").textContent = c.description;
+      var tags = $("campaign-detail-tags");
+      if (tags) {
+        tags.innerHTML = boardCategoryTags(c.categories || []).join("");
+        tags.classList.toggle("hidden", !(c.categories && c.categories.length));
+      }
+      var facts = modal.querySelector(".campaign-facts");
+      if (facts) facts.classList.remove("hidden");
       $("campaign-detail-levels").textContent = c.levels + (c.author ? " (" + c.author + ")" : "");
       $("campaign-detail-source").textContent = c.source;
       $("campaign-detail-sessions").textContent = c.sessions;
+      var ratingBox = $("campaign-detail-rating");
+      if (ratingBox) { ratingBox.classList.add("hidden"); ratingBox.innerHTML = ""; }
       startNote.classList.add("hidden");
       startNote.textContent = "";
       startBtn.disabled = false;
@@ -258,10 +272,14 @@
       modal.classList.remove("hidden");
     }
 
+    // The board opens starter details too, so expose the opener.
+    openStarterDetail = openCampaignDetail;
+
     function closeCampaignDetail() {
       if (!modal) return;
       modal.classList.add("hidden");
       currentId = null;
+      boardDetailCampaign = null;
     }
 
     if (closeBtn) closeBtn.addEventListener("click", closeCampaignDetail);
@@ -277,6 +295,17 @@
     });
     if (startBtn) {
       startBtn.addEventListener("click", function () {
+        // A board campaign open in this modal joins instead of
+        // starting: the Join flow asks a visitor for an account
+        // first, and a signed-in player joins through the code
+        // check. The starter handler below returns early for a
+        // board campaign, since it is not in the starter list.
+        if (boardDetailCampaign) {
+          var bid = boardDetailCampaign.id;
+          closeCampaignDetail();
+          requestJoinCampaign(bid);
+          return;
+        }
         var c = findCampaign(currentId);
         if (!c) return;
         // Starting a campaign is doing something, so a visitor is
@@ -922,7 +951,7 @@
     var home = $("home");
     if (home) home.classList.remove("hidden");
     updatePreviewNote();
-    loadPublicCampaigns();
+    loadStoreMissionBoard();
   }
 
   function showGate(mode) {
@@ -975,44 +1004,6 @@
     document.body.classList.remove("store");
     $("app").classList.remove("hidden");
     switchTab("home", false);
-  }
-
-  // Public campaigns for the store window. There is no visibility
-  // column yet, so a campaign is listed unless it is the couples
-  // campaign (Nathan and Angela's own game, not a public listing)
-  // or the host marked it private on this device. Visibility is not
-  // enforced yet, so any campaign can be joined for now.
-  async function loadPublicCampaigns() {
-    var list = $("public-campaigns-list");
-    if (!list) return;
-    if (!configured) {
-      list.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';
-      return;
-    }
-    var res = await db.from("campaigns").select("id, name, created_at").order("created_at", { ascending: false });
-    if (res.error) {
-      list.innerHTML = '<p class="error">Could not load campaigns.</p>';
-      return;
-    }
-    var rows = (res.data || []).filter(function (c) {
-      if (c.id === COUPLES_CAMPAIGN_ID) return false;
-      try {
-        var settings = JSON.parse(localStorage.getItem("hub-campaign-settings-" + c.id) || "null");
-        if (settings && settings.visibility === "private") return false;
-      } catch (e) {}
-      return true;
-    });
-    if (!rows.length) {
-      list.innerHTML = '<p class="empty">No public campaigns looking for players yet. When a host marks a campaign public, it shows up here.</p>';
-      return;
-    }
-    list.innerHTML = rows.map(function (c) {
-      return '<div class="card"><p class="title">' + escapeHtml(c.name) + '</p>' +
-        '<div class="actions"><button type="button" data-public-join="' + escapeHtml(c.id) + '">Join</button></div></div>';
-    }).join("");
-    list.querySelectorAll("[data-public-join]").forEach(function (btn) {
-      btn.addEventListener("click", function () { requestJoinCampaign(btn.dataset.publicJoin); });
-    });
   }
 
   // Joining a public campaign. A visitor who taps Join is asked for
@@ -2008,10 +1999,655 @@
     db = window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
   }
 
+  // ---------- Mission Board ----------
+  //
+  // The Mission Board is where players find a campaign: carousel rows
+  // (Starters, Most popular, New, Matches for you, All), a search bar
+  // (campaign or host name), and a filter by the same four category
+  // groups as the profile checklist. Signed-in players reach it from
+  // the nav; visitors browse the same board on the store window.
+  // A player rates a campaign 1 to 5 stars once they have finished
+  // it, or played in it and left. Most popular blends players joined
+  // with average rating, so an unrated campaign can rank on players
+  // alone, while a much-played but low-rated one drops.
+
+  var BOARD_CATEGORY_GROUPS = [
+    { key: "length", name: "Length", options: ["long", "short"] },
+    { key: "theme", name: "Theme", options: ["dungeon-crawl", "epic-quest", "mystery", "intrigue", "hexcrawl", "heist", "survival", "war"] },
+    { key: "playstyle", name: "Play style", options: ["roleplay", "casual"] },
+    { key: "rating", name: "Content rating", options: ["adult", "family"] }
+  ];
+
+  var boardDetailCampaign = null;
+  var openStarterDetail = null;
+  var boardData = null;
+  var boardState = { search: "", filters: [] };
+  var boardFilterModalWired = false;
+
+  function boardValueGroup(value) {
+    for (var i = 0; i < BOARD_CATEGORY_GROUPS.length; i++) {
+      if (BOARD_CATEGORY_GROUPS[i].options.indexOf(value) !== -1) return BOARD_CATEGORY_GROUPS[i].key;
+    }
+    return null;
+  }
+
+  function boardCategoryTags(values) {
+    return (values || []).filter(function (v) { return !!LOOKING_FOR_LABELS[v]; }).map(function (v) {
+      return '<span class="board-tag">' + escapeHtml(LOOKING_FOR_LABELS[v]) + '</span>';
+    });
+  }
+
+  // Build the four collapsible category groups as HTML. attr is the
+  // data attribute on the checkboxes (board-filter or board-category).
+  // includeAny adds the "Any" shortcut row to each group, which checks
+  // or unchecks every specific option in that group.
+  function buildBoardCategoryGroups(attr, includeAny) {
+    return BOARD_CATEGORY_GROUPS.map(function (g) {
+      var rows = "";
+      if (includeAny) {
+        rows += '<label class="check"><input type="checkbox" data-' + attr + '="any-' + g.key + '"> Any ' + escapeHtml(g.name.toLowerCase()) + '</label>';
+      }
+      g.options.forEach(function (v) {
+        rows += '<label class="check"><input type="checkbox" data-' + attr + '="' + v + '"> ' + escapeHtml(LOOKING_FOR_LABELS[v]) + '</label>';
+      });
+      return '<div class="board-cat-group">' +
+        '<button type="button" class="board-cat-toggle"><span class="board-cat-chevron"></span><span class="board-cat-name">' + escapeHtml(g.name) + '</span><span class="board-cat-picked"></span></button>' +
+        '<div class="board-cat-rows">' + rows + '</div></div>';
+    }).join("");
+  }
+
+  function boardCategoryBoxes(container, attr) {
+    return Array.prototype.slice.call(container.querySelectorAll("[data-" + attr + "]"));
+  }
+
+  function boardBoxValue(box, attr) {
+    return box.getAttribute("data-" + attr) || "";
+  }
+
+  function isBoardAnyBox(box, attr) {
+    return boardBoxValue(box, attr).indexOf("any-") === 0;
+  }
+
+  function boardCategoryValues(container, attr) {
+    return boardCategoryBoxes(container, attr).filter(function (b) {
+      return b.checked && !isBoardAnyBox(b, attr);
+    }).map(function (b) { return boardBoxValue(b, attr); });
+  }
+
+  function setBoardCategoryValues(container, attr, values) {
+    var wanted = {};
+    (values || []).forEach(function (v) { if (LOOKING_FOR_LABELS[v]) wanted[v] = true; });
+    boardCategoryBoxes(container, attr).forEach(function (b) {
+      if (isBoardAnyBox(b, attr)) return;
+      b.checked = !!wanted[boardBoxValue(b, attr)];
+    });
+    syncBoardCategoryAny(container, attr);
+  }
+
+  function syncBoardCategoryAny(container, attr) {
+    container.querySelectorAll(".board-cat-group").forEach(function (group) {
+      var anyBox = null;
+      var specifics = [];
+      group.querySelectorAll("[data-" + attr + "]").forEach(function (b) {
+        if (isBoardAnyBox(b, attr)) anyBox = b;
+        else specifics.push(b);
+      });
+      if (anyBox) anyBox.checked = specifics.length > 0 && specifics.every(function (b) { return b.checked; });
+      var hint = group.querySelector(".board-cat-picked");
+      if (hint) {
+        var picked = specifics.filter(function (b) { return b.checked; });
+        if (!picked.length) hint.textContent = "";
+        else if (picked.length === specifics.length) hint.textContent = "Any";
+        else if (picked.length <= 2) hint.textContent = picked.map(function (b) { return LOOKING_FOR_LABELS[boardBoxValue(b, attr)]; }).join(", ");
+        else hint.textContent = picked.length + " picked";
+      }
+    });
+  }
+
+  function wireBoardCategoryGroups(container, attr, onChange) {
+    container.querySelectorAll(".board-cat-toggle").forEach(function (toggle) {
+      toggle.addEventListener("click", function () {
+        var group = toggle.closest(".board-cat-group");
+        if (group) group.classList.toggle("open");
+      });
+    });
+    boardCategoryBoxes(container, attr).forEach(function (box) {
+      box.addEventListener("change", function () {
+        var group = box.closest(".board-cat-group");
+        if (!group) return;
+        if (isBoardAnyBox(box, attr)) {
+          var on = box.checked;
+          group.querySelectorAll("[data-" + attr + "]").forEach(function (other) {
+            if (!isBoardAnyBox(other, attr)) other.checked = on;
+          });
+        }
+        syncBoardCategoryAny(container, attr);
+        if (onChange) onChange();
+      });
+    });
+  }
+
+  function boardCreatorName(c) {
+    if (!boardData || !boardData.creators) return "Host";
+    return boardData.creators[c.owner_id] || "Host";
+  }
+
+  function boardAvg(c) {
+    var agg = boardData && boardData.ratings ? boardData.ratings[c.id] : null;
+    return agg || { count: 0, sum: 0, avg: null, mine: null };
+  }
+
+  function boardPlayerCount(c) {
+    if (!boardData || !boardData.playersReady) return null;
+    return boardData.players[c.id] || 0;
+  }
+
+  function boardPopularScore(c) {
+    var players = boardPlayerCount(c);
+    if (players === null) players = 0;
+    var avg = boardAvg(c).avg;
+    return players * (avg === null ? 3 : avg);
+  }
+
+  function boardStarsText(avg) {
+    if (avg === null) return "";
+    var full = Math.round(avg);
+    var s = "";
+    for (var i = 1; i <= 5; i++) s += i <= full ? "★" : "☆";
+    return s;
+  }
+
+  // Load everything the board shows. If the Phase 3 columns are not
+  // there yet, the first select fails and the board falls back to the
+  // old columns, so the starter row and the public campaigns still
+  // load and the rating control says the update is needed instead of
+  // crashing. Ratings, player counts, and creator names need a
+  // signed-in user; visitors get the campaigns without them.
+  async function loadBoardData() {
+    var data = { campaigns: [], ratings: {}, players: {}, creators: {}, myLookingFor: [], dbReady: true, ratingsReady: true, playersReady: true };
+    var res = await db.from("campaigns").select("id, name, owner_id, created_at, is_public, categories, completed_at").order("created_at", { ascending: false });
+    if (res.error) {
+      var res2 = await db.from("campaigns").select("id, name, owner_id, created_at").order("created_at", { ascending: false });
+      if (res2.error || !res2.data) return data;
+      data.dbReady = false;
+      data.campaigns = res2.data.map(function (c) {
+        return { id: c.id, name: c.name, owner_id: c.owner_id, created_at: c.created_at, is_public: null, categories: [], completed_at: null };
+      });
+    } else {
+      data.campaigns = (res.data || []).map(function (c) {
+        return {
+          id: c.id, name: c.name, owner_id: c.owner_id, created_at: c.created_at,
+          is_public: c.is_public === true,
+          categories: Array.isArray(c.categories) ? c.categories.filter(function (v) { return !!LOOKING_FOR_LABELS[v]; }) : [],
+          completed_at: c.completed_at || null
+        };
+      });
+    }
+    data.campaigns = data.campaigns.filter(function (c) {
+      if (c.id === COUPLES_CAMPAIGN_ID) return false;
+      if (c.is_public === null) return true;
+      return c.is_public === true;
+    });
+    if (!currentUser) return data;
+    try {
+      var r = await db.from("campaign_ratings").select("campaign_id, user_id, rating");
+      if (r.error) { data.ratingsReady = false; }
+      else {
+        (r.data || []).forEach(function (row) {
+          var agg = data.ratings[row.campaign_id] || { count: 0, sum: 0, avg: null, mine: null };
+          agg.count += 1;
+          agg.sum += row.rating;
+          if (row.user_id === currentUser.id) agg.mine = row.rating;
+          data.ratings[row.campaign_id] = agg;
+        });
+        Object.keys(data.ratings).forEach(function (id) {
+          var agg = data.ratings[id];
+          agg.avg = agg.count ? agg.sum / agg.count : null;
+        });
+      }
+    } catch (e) { data.ratingsReady = false; }
+    try {
+      var p = await db.from("campaign_players").select("campaign_id");
+      if (p.error) { data.playersReady = false; }
+      else {
+        (p.data || []).forEach(function (row) {
+          data.players[row.campaign_id] = (data.players[row.campaign_id] || 0) + 1;
+        });
+      }
+    } catch (e) { data.playersReady = false; }
+    try {
+      var prof = await db.from("profiles").select("user_id, display_name, looking_for");
+      if (!prof.error && prof.data) {
+        prof.data.forEach(function (row) {
+          if (row.display_name) data.creators[row.user_id] = row.display_name;
+          if (currentUser && row.user_id === currentUser.id) data.myLookingFor = parseLookingFor(row.looking_for || "");
+        });
+      }
+    } catch (e) {}
+    return data;
+  }
+
+  function boardMatchesFilter(c) {
+    var byGroup = {};
+    boardState.filters.forEach(function (v) {
+      var g = boardValueGroup(v);
+      if (!g) return;
+      (byGroup[g] = byGroup[g] || []).push(v);
+    });
+    var groups = Object.keys(byGroup);
+    for (var i = 0; i < groups.length; i++) {
+      var wanted = byGroup[groups[i]];
+      var ok = wanted.some(function (v) { return (c.categories || []).indexOf(v) !== -1; });
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  function boardMatchesSearch(c) {
+    var q = (boardState.search || "").trim().toLowerCase();
+    if (!q) return true;
+    return (c.name || "").toLowerCase().indexOf(q) !== -1 ||
+      boardCreatorName(c).toLowerCase().indexOf(q) !== -1;
+  }
+
+  function boardIsFiltering() {
+    return (boardState.search || "").trim() !== "" || boardState.filters.length > 0;
+  }
+
+  function boardByPopular(list) {
+    return list.slice().sort(function (a, b) {
+      var sa = boardPopularScore(a), sb = boardPopularScore(b);
+      if (sb !== sa) return sb - sa;
+      var aa = boardAvg(a).avg, ab = boardAvg(b).avg;
+      if ((ab || 0) !== (aa || 0)) return (ab || 0) - (aa || 0);
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+  }
+
+  function boardByNew(list) {
+    return list.slice().sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
+  }
+
+  function boardCampaignCardHTML(c) {
+    var agg = boardAvg(c);
+    var players = boardPlayerCount(c);
+    var meta = [];
+    if (agg.count) meta.push(boardStarsText(agg.avg) + " " + agg.avg.toFixed(1) + " (" + agg.count + ")");
+    else meta.push("No ratings yet");
+    if (players !== null) meta.push(players + (players === 1 ? " player" : " players"));
+    var tags = boardCategoryTags(c.categories).join("");
+    return '<article class="campaign-card board-card" tabindex="0" role="button" data-board-campaign="' + escapeHtml(c.id) + '" aria-label="' + escapeHtml(c.name) + '. View details.">' +
+      '<div class="campaign-card-body">' +
+      '<h3>' + escapeHtml(c.name) + '</h3>' +
+      '<p class="meta">by ' + escapeHtml(boardCreatorName(c)) + '</p>' +
+      (tags ? '<p class="board-tags">' + tags + '</p>' : "") +
+      '<p class="board-meta">' + escapeHtml(meta.join(" · ")) + '</p>' +
+      '</div></article>';
+  }
+
+  function boardStarterCardHTML(c) {
+    var tags = boardCategoryTags(c.categories || []).join("");
+    if (c.id === "icespire-peak") tags += '<span class="board-tag">Requires the Essentials Kit</span>';
+    return '<article class="campaign-card" tabindex="0" role="button" data-board-starter="' + escapeHtml(c.id) + '" aria-label="' + escapeHtml(c.title) + ', ' + escapeHtml(c.levels) + '. View details.">' +
+      '<img src="' + c.image + '" alt="' + escapeHtml(c.title) + ' artwork">' +
+      '<div class="campaign-card-body">' +
+      '<h3>' + escapeHtml(c.title) + '</h3>' +
+      '<p class="meta">' + escapeHtml(c.levels) + ' | ' + escapeHtml(c.source) + '</p>' +
+      '<p>' + escapeHtml(c.synopsis) + '</p>' +
+      (tags ? '<p class="board-tags">' + tags + '</p>' : "") +
+      '</div></article>';
+  }
+
+  function boardRowHTML(title, cardsHTML, emptyText) {
+    var inner = cardsHTML.length ? cardsHTML.join("") : '<p class="empty">' + escapeHtml(emptyText) + '</p>';
+    return '<div class="board-row">' +
+      '<div class="board-row-head"><h3>' + escapeHtml(title) + '</h3>' +
+      '<div class="board-row-arrows"><button type="button" data-board-scroll="-1" aria-label="Scroll left">‹</button><button type="button" data-board-scroll="1" aria-label="Scroll right">›</button></div></div>' +
+      '<div class="carousel"><div class="carousel-track">' + inner + '</div></div></div>';
+  }
+
+  function boardRowsHTML() {
+    var campaigns = (boardData && boardData.campaigns) || [];
+    var html = "";
+    html += boardRowHTML("Starters", STARTER_CAMPAIGNS.map(boardStarterCardHTML), "");
+    html += boardRowHTML("Most popular", boardByPopular(campaigns).slice(0, 10).map(boardCampaignCardHTML), "No public campaigns yet.");
+    html += boardRowHTML("New", boardByNew(campaigns).slice(0, 10).map(boardCampaignCardHTML), "No public campaigns yet.");
+    if (currentUser) {
+      var mine = (boardData && boardData.myLookingFor) || [];
+      if (!mine.length) {
+        html += boardRowHTML("Matches for you", [], "Pick what you are looking for in your profile to see matching campaigns here.");
+      } else {
+        var matches = campaigns.filter(function (c) {
+          return (c.categories || []).some(function (v) { return mine.indexOf(v) !== -1; });
+        });
+        html += boardRowHTML("Matches for you", matches.map(boardCampaignCardHTML), "No campaigns match your picks yet.");
+      }
+    }
+    html += boardRowHTML("All", boardByNew(campaigns).map(boardCampaignCardHTML), "No public campaigns yet.");
+    return html;
+  }
+
+  function boardResultsHTML() {
+    var campaigns = (boardData && boardData.campaigns) || [];
+    var matches = campaigns.filter(function (c) { return boardMatchesFilter(c) && boardMatchesSearch(c); });
+    var head = '<h3>Results</h3><p class="hint">' + matches.length + (matches.length === 1 ? " campaign matches." : " campaigns match.") + '</p>';
+    if (!matches.length) return head + '<p class="empty">No campaigns match that search. Try fewer filters or a different name.</p>';
+    return head + '<div class="list">' + matches.map(boardCampaignCardHTML).join("") + '</div>';
+  }
+
+  // Render the board into a container (the tab panel or the store
+  // window). The shell is built once, so the search box keeps its
+  // value and focus while the rows update underneath it.
+  function renderMissionBoard(root) {
+    if (!root) return;
+    if (!root.dataset.boardBuilt) {
+      root.innerHTML =
+        '<div class="board-search-row">' +
+        '<input type="search" class="board-search" placeholder="Search by campaign or host name" aria-label="Search campaigns">' +
+        '<button type="button" class="board-filter-btn">Filter</button>' +
+        '</div>' +
+        '<p class="hint board-db-note hidden">The Mission Board needs the database update. Run migrations/phase3-mission-board.sql in the SQL editor first.</p>' +
+        '<div class="board-rows"></div>' +
+        '<div class="board-results hidden"></div>';
+      root.dataset.boardBuilt = "1";
+      var search = root.querySelector(".board-search");
+      if (search) {
+        search.value = boardState.search;
+        search.addEventListener("input", function () {
+          boardState.search = search.value;
+          updateBoardRows(root);
+        });
+      }
+      var filterBtn = root.querySelector(".board-filter-btn");
+      if (filterBtn) filterBtn.addEventListener("click", openBoardFilterModal);
+      root.addEventListener("click", function (e) {
+        var scrollBtn = e.target.closest ? e.target.closest("[data-board-scroll]") : null;
+        if (scrollBtn) {
+          var row = scrollBtn.closest(".board-row");
+          var track = row ? row.querySelector(".carousel-track") : null;
+          if (track) {
+            var first = track.querySelector(".campaign-card");
+            var step = first ? first.offsetWidth + 16 : 320;
+            track.scrollBy({ left: parseInt(scrollBtn.dataset.boardScroll, 10) * step, behavior: "smooth" });
+          }
+          return;
+        }
+        var card = e.target.closest ? e.target.closest("[data-board-campaign]") : null;
+        if (card) { openBoardCampaignDetail(card.dataset.boardCampaign); return; }
+        var starter = e.target.closest ? e.target.closest("[data-board-starter]") : null;
+        if (starter && openStarterDetail) openStarterDetail(starter.dataset.boardStarter);
+      });
+      root.addEventListener("keydown", function (e) {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        var card = e.target.closest ? e.target.closest("[data-board-campaign]") : null;
+        if (card) { e.preventDefault(); openBoardCampaignDetail(card.dataset.boardCampaign); return; }
+        var starter = e.target.closest ? e.target.closest("[data-board-starter]") : null;
+        if (starter && openStarterDetail) { e.preventDefault(); openStarterDetail(starter.dataset.boardStarter); }
+      });
+    }
+    updateBoardRows(root);
+  }
+
+  function updateBoardRows(root) {
+    if (!root || !root.dataset.boardBuilt) return;
+    var search = root.querySelector(".board-search");
+    if (search && search.value !== boardState.search) search.value = boardState.search;
+    var filterBtn = root.querySelector(".board-filter-btn");
+    if (filterBtn) filterBtn.textContent = boardState.filters.length ? "Filter (" + boardState.filters.length + ")" : "Filter";
+    var note = root.querySelector(".board-db-note");
+    if (note) note.classList.toggle("hidden", !boardData || boardData.dbReady);
+    var rows = root.querySelector(".board-rows");
+    var results = root.querySelector(".board-results");
+    if (!rows || !results) return;
+    if (boardIsFiltering()) {
+      rows.classList.add("hidden");
+      results.classList.remove("hidden");
+      results.innerHTML = boardResultsHTML();
+    } else {
+      results.classList.add("hidden");
+      rows.classList.remove("hidden");
+      rows.innerHTML = boardRowsHTML();
+    }
+  }
+
+  function boardVisibleRoot() {
+    var tab = $("tab-mission");
+    if (tab && tab.classList.contains("active")) return $("mission-board");
+    var home = $("home");
+    if (home && !home.classList.contains("hidden")) return $("store-mission-board");
+    return $("mission-board");
+  }
+
+  function openBoardFilterModal() {
+    var modal = $("board-filter-modal");
+    if (!modal) return;
+    var groups = $("board-filter-groups");
+    if (groups && !groups.dataset.built) {
+      groups.innerHTML = buildBoardCategoryGroups("board-filter", false);
+      wireBoardCategoryGroups(groups, "board-filter");
+      groups.dataset.built = "1";
+    }
+    if (groups) setBoardCategoryValues(groups, "board-filter", boardState.filters);
+    modal.classList.remove("hidden");
+    if (!boardFilterModalWired) {
+      boardFilterModalWired = true;
+      var done = $("board-filter-done");
+      if (done) done.addEventListener("click", function () {
+        var g = $("board-filter-groups");
+        boardState.filters = g ? boardCategoryValues(g, "board-filter") : [];
+        closeBoardFilterModal();
+        var root = boardVisibleRoot();
+        if (root) updateBoardRows(root);
+      });
+      var clear = $("board-filter-clear");
+      if (clear) clear.addEventListener("click", function () {
+        var g = $("board-filter-groups");
+        if (g) setBoardCategoryValues(g, "board-filter", []);
+        boardState.filters = [];
+        var root = boardVisibleRoot();
+        if (root) updateBoardRows(root);
+      });
+      modal.addEventListener("click", function (e) { if (e.target === modal) closeBoardFilterModal(); });
+    }
+  }
+
+  function closeBoardFilterModal() {
+    var modal = $("board-filter-modal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  // A public campaign open in the campaign detail modal. The modal is
+  // shared with the starters: the image and the starter facts hide,
+  // the action button joins, and the rating section shows below.
+  async function openBoardCampaignDetail(id) {
+    var c = null;
+    ((boardData && boardData.campaigns) || []).forEach(function (x) { if (x.id === id) c = x; });
+    if (!c) return;
+    boardDetailCampaign = c;
+    var modal = $("campaign-modal");
+    if (!modal) return;
+    var img = $("campaign-detail-img");
+    if (img) img.style.display = "none";
+    $("campaign-detail-title").textContent = c.name;
+    $("campaign-detail-desc").textContent = "A campaign looking for players, hosted by " + boardCreatorName(c) + "." + (c.completed_at ? " This campaign is complete." : "");
+    var tags = $("campaign-detail-tags");
+    if (tags) {
+      tags.innerHTML = boardCategoryTags(c.categories).join("");
+      tags.classList.toggle("hidden", !c.categories.length);
+    }
+    var facts = modal.querySelector(".campaign-facts");
+    if (facts) facts.classList.add("hidden");
+    var startBtn = $("campaign-start-btn");
+    var already = false;
+    myMemberships.forEach(function (m) { if (m.campaign_id === id) already = true; });
+    if (startBtn) {
+      startBtn.disabled = already;
+      startBtn.textContent = already ? "You are already in this campaign" : "Join this campaign";
+    }
+    var note = $("campaign-start-note");
+    if (note) { note.classList.add("hidden"); note.textContent = ""; }
+    var ratingBox = $("campaign-detail-rating");
+    if (ratingBox) {
+      ratingBox.classList.remove("hidden");
+      ratingBox.innerHTML = '<p class="hint">Loading ratings...</p>';
+    }
+    modal.classList.remove("hidden");
+    if (ratingBox) await renderBoardRating(c, ratingBox);
+  }
+
+  // A player may rate when any of these is true: the DM marked the
+  // campaign complete, every quest in it is Done, or the player
+  // played in it and left. The last one matters most: nobody should
+  // be stuck in a bad campaign with no way to say so.
+  async function boardRatingEligibility(c) {
+    if (!currentUser) return { eligible: false };
+    if (c.completed_at) return { eligible: true };
+    try {
+      var q = await db.from("quests").select("id, status").eq("campaign_id", c.id);
+      if (!q.error && q.data && q.data.length && q.data.every(function (x) { return x.status === "Done"; })) return { eligible: true };
+    } catch (e) {}
+    try {
+      var p = await db.from("campaign_players").select("left_at").eq("campaign_id", c.id).eq("user_id", currentUser.id).single();
+      if (!p.error && p.data && p.data.left_at) return { eligible: true };
+    } catch (e) {}
+    return { eligible: false };
+  }
+
+  async function renderBoardRating(c, box) {
+    if (!box) return;
+    var agg = (boardData && boardData.ratings ? boardData.ratings[c.id] : null) || { count: 0, avg: null, mine: null };
+    var head = "<h3>Rating</h3>" +
+      (agg.count ? "<p>" + escapeHtml(boardStarsText(agg.avg)) + " " + agg.avg.toFixed(1) + " (" + agg.count + (agg.count === 1 ? " rating" : " ratings") + ")</p>"
+        : '<p class="hint">No ratings yet.</p>');
+    if (!currentUser) {
+      box.innerHTML = head + '<p class="hint">Sign in to rate this campaign.</p>';
+      return;
+    }
+    if (!boardData || !boardData.ratingsReady) {
+      box.innerHTML = head + '<p class="hint">Ratings need the database update. Run migrations/phase3-mission-board.sql in the SQL editor first.</p>';
+      return;
+    }
+    var el = await boardRatingEligibility(c);
+    if (!el.eligible) {
+      box.innerHTML = head + '<p class="hint">Rating opens after the campaign ends, or after you have played in it and left.</p>';
+      return;
+    }
+    box.innerHTML = head +
+      '<p class="hint">Tap a star to rate it. You can change your rating later.</p>' +
+      '<div class="board-rate-row">' + [1, 2, 3, 4, 5].map(function (n) {
+        return '<button type="button" class="board-star" data-rate="' + n + '" aria-label="Rate ' + n + ' star' + (n > 1 ? 's' : '') + '">' + (agg.mine && n <= agg.mine ? '★' : '☆') + '</button>';
+      }).join("") + '</div>' +
+      '<p class="hint board-rate-note">' + (agg.mine ? 'Your rating: ' + agg.mine + ' of 5 stars.' : '') + '</p>';
+    box.querySelectorAll("[data-rate]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var n = parseInt(btn.dataset.rate, 10);
+        if (!n || n < 1 || n > 5) return;
+        var res = await db.from("campaign_ratings").upsert({ campaign_id: c.id, user_id: currentUser.id, rating: n }, { onConflict: "campaign_id,user_id" });
+        if (res.error) {
+          var noteEl = box.querySelector(".board-rate-note");
+          if (noteEl) noteEl.textContent = "Could not save your rating. Check the connection and try again.";
+          return;
+        }
+        boardData = await loadBoardData();
+        var root = boardVisibleRoot();
+        if (root) updateBoardRows(root);
+        await renderBoardRating(c, box);
+      });
+    });
+  }
+
+  async function loadMissionBoard() {
+    var root = $("mission-board");
+    if (!root) return;
+    if (!configured) {
+      root.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';
+      return;
+    }
+    boardData = await loadBoardData();
+    renderMissionBoard(root);
+  }
+
+  async function loadStoreMissionBoard() {
+    var root = $("store-mission-board");
+    if (!root) return;
+    if (!configured) {
+      root.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';
+      return;
+    }
+    boardData = await loadBoardData();
+    renderMissionBoard(root);
+  }
+
+  // The Mission Board listing in Campaign Settings: the DM sets the
+  // campaign's categories and marks it complete when the story ends.
+  // Only public campaigns are listed. Only the owner can save these
+  // (the campaigns update policy is owner-only), so a DM who is not
+  // the owner sees a plain error on save.
+  async function loadBoardListingSection() {
+    var section = $("campaign-board-section");
+    if (!section || !currentCampaign) return;
+    var dm = isDm();
+    section.classList.toggle("hidden", !dm);
+    if (!dm) return;
+    var box = $("campaign-board-categories");
+    var note = $("campaign-board-note");
+    var unavail = $("campaign-board-unavailable");
+    var saveBtn = $("campaign-board-save");
+    var completeBtn = $("campaign-board-complete");
+    var completeNote = $("campaign-board-complete-note");
+    var res = await db.from("campaigns").select("categories, completed_at, is_public").eq("id", currentCampaign.id).single();
+    if (res.error || !res.data) {
+      if (unavail) {
+        unavail.textContent = "The Mission Board listing needs the database update. Run migrations/phase3-mission-board.sql in the SQL editor first.";
+        unavail.classList.remove("hidden");
+      }
+      if (box) box.innerHTML = "";
+      if (saveBtn) saveBtn.disabled = true;
+      if (completeBtn) completeBtn.disabled = true;
+      return;
+    }
+    if (unavail) unavail.classList.add("hidden");
+    var cats = Array.isArray(res.data.categories) ? res.data.categories.filter(function (v) { return !!LOOKING_FOR_LABELS[v]; }) : [];
+    var done = res.data.completed_at || null;
+    var isPublic = res.data.is_public === true;
+    if (box) {
+      box.innerHTML = buildBoardCategoryGroups("board-category", true);
+      wireBoardCategoryGroups(box, "board-category");
+      setBoardCategoryValues(box, "board-category", cats);
+    }
+    if (note) note.textContent = isPublic ? "" : "This campaign is private, so it is not listed on the Mission Board. Make it public in the Invite section above to list it.";
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.onclick = async function () {
+        var values = box ? boardCategoryValues(box, "board-category") : [];
+        var r = await db.from("campaigns").update({ categories: values }).eq("id", currentCampaign.id);
+        if (r.error) {
+          if (note) note.textContent = "Could not save the listing. Only the campaign owner can change it.";
+          return;
+        }
+        if (note) note.textContent = "Listing saved.";
+      };
+    }
+    if (completeBtn) {
+      completeBtn.disabled = false;
+      completeBtn.textContent = done ? "Reopen campaign" : "Mark campaign complete";
+      completeBtn.onclick = async function () {
+        var r = await db.from("campaigns").update({ completed_at: done ? null : new Date().toISOString() }).eq("id", currentCampaign.id);
+        if (r.error) {
+          if (completeNote) completeNote.textContent = "Could not save. Only the campaign owner can change this.";
+          return;
+        }
+        await loadCampaigns();
+      };
+    }
+    if (completeNote) completeNote.textContent = done ? "Completed on " + new Date(done).toLocaleDateString() + "." : "Mark it complete when the story ends. Players can rate it once it is complete.";
+  }
+
   // ---------- tabs ----------
 
   var TAB_LOADERS = {
     home: loadHomeOverview,
+    mission: loadMissionBoard,
     board: loadMessages,
     log: loadLogEntries,
     state: loadState,
@@ -7350,6 +7986,7 @@
         : '<p class="empty">No campaign selected.</p>';
     }
     await loadInviteSection();
+    await loadBoardListingSection();
     loadRenameSection();
     loadBackgroundTestSection();
     list.innerHTML = myCampaigns.map(function (c) {

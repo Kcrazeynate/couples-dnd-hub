@@ -1329,25 +1329,23 @@
   </div>
 </div>
 
-<!-- Party character choice: when a new campaign starts for the
-     party, each player chooses to carry their character over or make
-     a new one. A new character still needs the DM's approval. -->
+<!-- Party character choice: when a player lands in a campaign
+     with no character there yet, they bring one in from their vault
+     or make a new one. A character can only be in one campaign at a
+     time, so the prompt never offers to move a character out of
+     another campaign, except as a secondary choice when the player
+     has only one character, with a warning that moving it gives up
+     that campaign's progress. -->
 <div id="party-char-choice-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="party-char-choice-title">
   <div class="modal-box">
     <h2 id="party-char-choice-title">Your character for this campaign</h2>
     <p class="hint" id="party-char-choice-text"></p>
-    <div class="row">
-      <button type="button" id="party-char-carry-btn">Carry over my character</button>
-      <button type="button" id="party-char-new-btn">Make a new character</button>
-    </div>
-    <div class="row">
-      <button type="button" id="party-char-later-btn">Not yet</button>
-    </div>
+    <div class="row" id="party-char-choice-actions"></div>
   </div>
 </div>
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=179"></script>
+<script src="app.js?v=180"></script>
 </body>
 </html>

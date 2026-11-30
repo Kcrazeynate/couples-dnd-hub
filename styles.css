@@ -1887,8 +1887,80 @@ body.map-fullscreen-on .preview-float-btn,
 body.map-fullscreen-on .dice-btn,
 body.map-fullscreen-on .menu-btn,
 body.map-fullscreen-on #music-panel,
+body.map-fullscreen-on #aichat-panel,
 body.map-fullscreen-on #nav-menu {
   display: none;
+}
+
+/* Left-handed mode: the floating cluster, the menu, and the pop-out
+   panels mirror to the bottom left, under a left thumb. The
+   back-to-top button moves to the bottom right so it never collides
+   with the cluster. Set from Settings, Handedness, saved per device. */
+body.hand-left .dice-btn,
+body.hand-left .menu-btn {
+  left: var(--float-left);
+  right: auto;
+}
+
+body.hand-left .home-btn {
+  left: calc(var(--float-left) + 56px + 12px);
+  right: auto;
+}
+
+body.hand-left .preview-float-btn {
+  left: calc(var(--float-left) + 56px + 12px + 44px + 12px);
+  right: auto;
+}
+
+body.hand-left .music-float-btn,
+body.hand-left .music-panel,
+body.hand-left .aichat-panel {
+  left: calc(var(--float-left) + 56px);
+  right: auto;
+}
+
+body.hand-left .nav-menu {
+  left: max(14px, env(safe-area-inset-left), calc(50% - 360px + 14px));
+  right: auto;
+}
+
+body.hand-left .back-to-top {
+  left: auto;
+  right: var(--float-right);
+}
+
+@media (max-width: 760px) {
+  body.hand-left .dice-btn,
+  body.hand-left .menu-btn {
+    left: max(14px, env(safe-area-inset-left));
+    right: auto;
+  }
+
+  body.hand-left .home-btn {
+    left: calc(max(14px, env(safe-area-inset-left)) + 52px + 10px);
+    right: auto;
+  }
+
+  body.hand-left .music-float-btn {
+    left: calc(max(14px, env(safe-area-inset-left)) + 50px);
+    right: auto;
+  }
+
+  body.hand-left .music-panel,
+  body.hand-left .aichat-panel {
+    left: calc(max(14px, env(safe-area-inset-left)) + 50px);
+    right: auto;
+  }
+
+  body.hand-left .nav-menu {
+    left: max(10px, env(safe-area-inset-left));
+    right: auto;
+  }
+
+  body.hand-left .back-to-top {
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+  }
 }
 #map-view.map-fullscreen .map-viewport {
   /* The viewport is the whole screen; the wrap inside it is sized
@@ -2844,6 +2916,57 @@ header {
   font-size: 14px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+/* AI Chat popup panel: the same floating panel pattern as the music
+   panel, in the same spot above the buttons, one popup at a time.
+   The message list scrolls inside the panel so the form stays
+   visible, and the panel itself scrolls on a short screen. */
+.aichat-panel {
+  position: fixed;
+  right: calc(var(--float-right) + 56px);
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 44px + 12px + 36px + 12px);
+  z-index: 40;
+  width: min(420px, calc(100vw - 28px));
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  background: rgba(52, 47, 39, 0.95);
+  border: 1px solid #7a6238;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  padding: 0.75rem 1rem;
+}
+
+.aichat-panel-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aichat-panel-top h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: #f0c96a;
+  font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+  font-size: 1rem;
+}
+
+.aichat-panel-close {
+  flex: none;
+  background: #342f27;
+  color: #f0c96a;
+  border: 1px solid #7a6238;
+  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.aichat-panel .aichat-list {
+  max-height: 38vh;
 }
 
 .music-btn:hover {

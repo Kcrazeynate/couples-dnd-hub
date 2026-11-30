@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=136">
+<link rel="stylesheet" href="styles.css?v=137">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -374,38 +374,6 @@
       <h3>Archive</h3>
       <p class="hint">Past scenes, newest first. Facts that are no longer current move here, with what changed (XP, gold, items), so anything from the past can still be checked.</p>
       <div id="state-archive"></div>
-    </section>
-
-    <section id="tab-aichat" class="tab-panel">
-      <h2>AI Chat</h2>
-      <p class="hint">Talk to the DM without leaving the Table. Ask what is happening, say what your hero does, or ask a rules question. The DM answers here, usually within a minute or two.</p>
-      <div class="row aichat-voice-row">
-        <label for="aichat-voice-lang">Language</label>
-        <select id="aichat-voice-lang">
-          <option value="">All languages</option>
-        </select>
-        <label for="aichat-voice">Narration voice</label>
-        <select id="aichat-voice">
-          <option value="">Default voice</option>
-        </select>
-      </div>
-      <p class="hint">On iPhone, the best voices are the Enhanced ones. Download them in Settings, Accessibility, Read &amp; Speak, Voices, English, and they will show up here.</p>
-      <div id="aichat-list" class="aichat-list"></div>
-      <form id="aichat-form" class="form" data-mode="interact">
-        <label for="aichat-author">Chatting as</label>
-        <select id="aichat-author">
-          <option value="Nathan">Nathan</option>
-          <option value="Angela">Angela</option>
-        </select>
-        <label for="aichat-body">Message the DM</label>
-        <textarea id="aichat-body" rows="3" placeholder="Say what your hero does, or ask the DM a question"></textarea>
-        <div class="row">
-          <button type="submit">Send</button>
-          <button type="button" id="aichat-dictate">Dictate</button>
-          <button type="button" id="aichat-refresh">Refresh</button>
-        </div>
-        <p class="hint" id="aichat-dictate-status"></p>
-      </form>
     </section>
 
     <section id="tab-companions" class="tab-panel" hidden>
@@ -876,6 +844,20 @@
         </div>
         <p class="hint">Auto follows this device. Light and Dark override it. Saved on this device only.</p>
       </div>
+      <h3>Handedness</h3>
+      <div class="card">
+        <!-- Handedness: a per-device setting, so every player sees it,
+             not DM-only. Right puts the floating buttons (Home, dice,
+             music) and the menu at the bottom right, under a right
+             thumb; Left mirrors them to the bottom left. Saved in
+             localStorage as hub-handedness. -->
+        <div class="theme-row" role="group" aria-label="Handedness">
+          <span class="theme-label">Handedness</span>
+          <button type="button" data-hand-option="right" class="theme-option">Right</button>
+          <button type="button" data-hand-option="left" class="theme-option">Left</button>
+        </div>
+        <p class="hint">Puts the floating buttons and the menu under your thumb. Saved on this device only.</p>
+      </div>
       <h3>Modes</h3>
       <div class="card">
         <p class="hint">View just looks around. Interact lets you post and roll. Dungeon Master runs the game.</p>
@@ -979,7 +961,7 @@
         <div class="row">
           <button type="button" data-tab="aiguide" class="tab-btn">AI Guide</button>
           <button type="button" data-tab="state" class="tab-btn">State</button>
-          <button type="button" data-tab="aichat" class="tab-btn">AI Chat</button>
+          <button type="button" data-open-aichat class="tab-btn">AI Chat</button>
         </div>
       </div>
     </section>
@@ -1054,6 +1036,40 @@
         <option value="rest">Rest / Camp</option>
       </select>
     </div>
+  </div>
+  <div id="aichat-panel" class="aichat-panel hidden" aria-label="AI Chat">
+    <div class="aichat-panel-top">
+      <h2>AI Chat</h2>
+      <button type="button" id="aichat-close" class="aichat-panel-close" aria-label="Close AI Chat">×</button>
+    </div>
+    <p class="hint">Talk to the DM without leaving the Table. Ask what is happening, say what your hero does, or ask a rules question. The DM answers here, usually within a minute or two.</p>
+    <div class="row aichat-voice-row">
+      <label for="aichat-voice-lang">Language</label>
+      <select id="aichat-voice-lang">
+        <option value="">All languages</option>
+      </select>
+      <label for="aichat-voice">Narration voice</label>
+      <select id="aichat-voice">
+        <option value="">Default voice</option>
+      </select>
+    </div>
+    <p class="hint">On iPhone, the best voices are the Enhanced ones. Download them in Settings, Accessibility, Read &amp; Speak, Voices, English, and they will show up here.</p>
+    <div id="aichat-list" class="aichat-list"></div>
+    <form id="aichat-form" class="form" data-mode="interact">
+      <label for="aichat-author">Chatting as</label>
+      <select id="aichat-author">
+        <option value="Nathan">Nathan</option>
+        <option value="Angela">Angela</option>
+      </select>
+      <label for="aichat-body">Message the DM</label>
+      <textarea id="aichat-body" rows="3" placeholder="Say what your hero does, or ask the DM a question"></textarea>
+      <div class="row">
+        <button type="submit">Send</button>
+        <button type="button" id="aichat-dictate">Dictate</button>
+        <button type="button" id="aichat-refresh">Refresh</button>
+      </div>
+      <p class="hint" id="aichat-dictate-status"></p>
+    </form>
   </div>
   <button type="button" id="music-btn" class="music-float-btn" aria-label="Music controls" aria-expanded="false">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l10-2v11" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/><circle cx="16.5" cy="15" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/></svg>
@@ -1358,6 +1374,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=185"></script>
+<script src="app.js?v=186"></script>
 </body>
 </html>

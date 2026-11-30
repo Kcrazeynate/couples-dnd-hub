@@ -90,14 +90,13 @@
       <div id="recovery-step-email">
         <label for="recovery-email">Email</label>
         <input type="email" id="recovery-email" placeholder="you@example.com" autocomplete="email">
-        <button type="button" id="recovery-send-btn">Send code</button>
+        <button type="button" id="recovery-send-btn">Send reset link</button>
         <p id="recovery-error" class="error hidden"></p>
         <p id="recovery-note" class="hint hidden"></p>
+        <p class="hint hidden" id="recovery-resend-wrap"><button type="button" id="recovery-resend-btn" class="link-btn">Send a new link</button></p>
       </div>
-      <div id="recovery-step-code" class="hidden">
-        <p class="hint">Enter the code sent to your email, then choose a new password.</p>
-        <label for="recovery-code">Code</label>
-        <input type="text" id="recovery-code" placeholder="Code from your email" inputmode="numeric" autocomplete="one-time-code">
+      <div id="recovery-step-password" class="hidden">
+        <p class="hint">Choose a new password for your account.</p>
         <label for="recovery-password">New password</label>
         <div class="password-row">
           <input type="password" id="recovery-password" placeholder="New password" autocomplete="new-password">
@@ -109,8 +108,7 @@
         <label for="recovery-password-confirm">Repeat new password</label>
         <input type="password" id="recovery-password-confirm" placeholder="Repeat new password" autocomplete="new-password">
         <button type="button" id="recovery-reset-btn">Set new password</button>
-        <p id="recovery-code-error" class="error hidden"></p>
-        <p class="hint"><button type="button" id="recovery-resend-btn" class="link-btn">Send a new code</button></p>
+        <p id="recovery-password-error" class="error hidden"></p>
       </div>
       <p class="hint"><button type="button" id="recovery-back-btn" class="link-btn">Back to sign in</button></p>
     </div>
@@ -1382,6 +1380,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=189"></script>
+<script src="app.js?v=190"></script>
 </body>
 </html>

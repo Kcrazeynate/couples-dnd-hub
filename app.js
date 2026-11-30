@@ -1383,6 +1383,21 @@
       glance.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';
       return;
     }
+    // The home page has two views. The profile view is the front door
+    // for players in zero or more than one campaign. The campaign view
+    // is the overview for one campaign, and it is the default when the
+    // player is in exactly one campaign, the way home worked before.
+    var view = homeView();
+    var profileView = $("home-profile-view");
+    var campaignView = $("home-campaign-view");
+    var backRow = $("home-back-profile-row");
+    if (profileView) profileView.classList.toggle("hidden", view !== "profile");
+    if (campaignView) campaignView.classList.toggle("hidden", view !== "campaign");
+    if (backRow) backRow.classList.toggle("hidden", view !== "campaign");
+    if (view === "profile") {
+      showProfilePanel(activeProfilePanel);
+      return;
+    }
     if (nameEl) nameEl.textContent = currentCampaign ? currentCampaign.name : "Home";
     // The Share button hands out the invite link, so it is DM only.
     // The Campaign settings button stays visible to everyone.
@@ -1570,6 +1585,267 @@
     list.querySelectorAll("[data-party-player]").forEach(function (card) {
       card.addEventListener("click", function () { switchTab("characters"); });
     });
+  }
+
+  // ---------- Player profile ----------
+  // The signed-in home page is a profile and trophy room. The profile
+  // view holds three sub-tabs: Profile, Character Vault, and Campaigns.
+  // The campaign view is the overview for one campaign. Which view home
+  // opens on is kept in sessionStorage, so a reload after tapping a
+  // campaign card still lands on that campaign. A fresh visit defaults
+  // to the campaign view for a player in exactly one campaign, and to
+  // the profile view otherwise.
+
+  var HOME_VIEW_KEY = "hub-home-view";
+  var activeProfilePanel = "profile";
+  var profileFormLoaded = false;
+  var PROFILE_UNAVAILABLE = "The profile feature needs the database update. Run the Phase 2 migration in the Supabase SQL editor, then reload.";
+
+  function homeView() {
+    var saved = null;
+    try { saved = sessionStorage.getItem(HOME_VIEW_KEY); } catch (e) {}
+    if (saved === "profile" || saved === "campaign") return saved;
+    return myCampaigns.length === 1 ? "campaign" : "profile";
+  }
+
+  function setHomeView(view) {
+    try { sessionStorage.setItem(HOME_VIEW_KEY, view); } catch (e) {}
+  }
+
+  function showProfilePanel(name) {
+    activeProfilePanel = name;
+    document.querySelectorAll(".profile-tab").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.profileTab === name);
+    });
+    document.querySelectorAll(".profile-panel").forEach(function (p) {
+      p.classList.toggle("hidden", p.id !== "profile-panel-" + name);
+    });
+    if (name === "profile") { loadProfileForm(); loadProfileRecord(); }
+    if (name === "vault") loadVaultList();
+    if (name === "campaigns") loadProfileCampaigns();
+  }
+
+  function defaultDisplayName() {
+    if (currentUser && currentUser.user_metadata && currentUser.user_metadata.full_name) return String(currentUser.user_metadata.full_name);
+    if (currentUser && currentUser.email) return String(currentUser.email).split("@")[0];
+    return "";
+  }
+
+  async function loadProfileForm() {
+    if (profileFormLoaded) return;
+    var form = $("profile-form");
+    var note = $("profile-unavailable");
+    if (!form || !currentUser) return;
+    var res;
+    try {
+      res = await db.from("profiles").select("display_name, bio, looking_for").eq("user_id", currentUser.id).single();
+    } catch (e) {
+      res = { error: e };
+    }
+    if (res.error && res.error.code !== "PGRST116") {
+      // No profiles table yet (the Phase 2 migration has not run), or
+      // the read failed. Say so plainly instead of crashing.
+      if (note) { note.textContent = PROFILE_UNAVAILABLE; note.classList.remove("hidden"); }
+      form.classList.add("hidden");
+      profileFormLoaded = true;
+      return;
+    }
+    var row = res.data || null;
+    $("profile-display-name").value = row && row.display_name ? row.display_name : defaultDisplayName();
+    $("profile-bio").value = row && row.bio ? row.bio : "";
+    $("profile-looking-for").value = row && row.looking_for ? row.looking_for : "";
+    var nameEl = $("home-profile-name");
+    if (nameEl) nameEl.textContent = $("profile-display-name").value || "Your profile";
+    profileFormLoaded = true;
+  }
+
+  async function saveProfile(e) {
+    if (e) e.preventDefault();
+    if (!configured) return setupNeeded();
+    if (!currentUser) return;
+    var status = $("profile-save-status");
+    var row = {
+      user_id: currentUser.id,
+      display_name: $("profile-display-name").value.trim() || null,
+      bio: $("profile-bio").value.trim() || null,
+      looking_for: $("profile-looking-for").value.trim() || null,
+      updated_at: new Date().toISOString()
+    };
+    var res = await db.from("profiles").upsert(row, { onConflict: "user_id" });
+    if (res.error) {
+      if (status) status.textContent = "Could not save the profile. " + PROFILE_UNAVAILABLE;
+      return;
+    }
+    var nameEl = $("home-profile-name");
+    if (nameEl) nameEl.textContent = row.display_name || "Your profile";
+    if (status) status.textContent = "Saved.";
+  }
+
+  async function loadProfileRecord() {
+    var box = $("profile-record");
+    if (!box || !currentUser) return;
+    var campaigns = myMemberships.length;
+    var chars = 0;
+    var top = 0;
+    try {
+      var res = await db.from("characters").select("level").eq("user_id", currentUser.id);
+      var rows = (!res.error && res.data) ? res.data : [];
+      chars = rows.length;
+      rows.forEach(function (c) {
+        if (c.level !== null && c.level !== undefined && c.level > top) top = c.level;
+      });
+    } catch (e) {}
+    box.innerHTML = '<div class="card">' +
+      '<p><strong>Campaigns:</strong> ' + campaigns + '</p>' +
+      '<p><strong>Characters:</strong> ' + chars + '</p>' +
+      '<p><strong>Highest level:</strong> ' + (top || "-") + '</p>' +
+      '</div>';
+  }
+
+  async function loadVaultList() {
+    var list = $("vault-list");
+    if (!list || !currentUser) return;
+    list.innerHTML = '<p class="empty">Loading...</p>';
+    var res;
+    try {
+      res = await db.from("characters").select("*").eq("user_id", currentUser.id).is("campaign_id", null).order("name", { ascending: true });
+    } catch (e) {
+      res = { error: e };
+    }
+    if (res.error) {
+      list.innerHTML = '<p class="empty">' + escapeHtml(PROFILE_UNAVAILABLE) + '</p>';
+      return;
+    }
+    var rows = res.data || [];
+    if (!rows.length) {
+      list.innerHTML = '<p class="empty">No characters in your vault yet. Build one above.</p>';
+      return;
+    }
+    var campaignOptions = myCampaigns.map(function (c) {
+      return '<option value="' + escapeHtml(c.id) + '"' + (currentCampaign && c.id === currentCampaign.id ? " selected" : "") + '>' + escapeHtml(c.name) + '</option>';
+    }).join("");
+    list.innerHTML = rows.map(function (c) {
+      var pic = c.image_url
+        ? '<img class="npc-pic" src="' + escapeHtml(c.image_url) + '" alt="">'
+        : '<div class="npc-pic npc-pic-fallback">' + escapeHtml((c.class || "?").charAt(0)) + '</div>';
+      var bring = myCampaigns.length
+        ? '<div data-mode="interact"><label>Bring into a campaign</label><div class="row"><select data-vault-target="' + escapeHtml(c.id) + '">' + campaignOptions + '</select>' +
+          '<button type="button" data-vault-bring="' + escapeHtml(c.id) + '">Bring in</button></div></div>'
+        : '<p class="hint">Join a campaign to bring this character in.</p>';
+      return '<div class="card"><div class="npc-summary">' + pic +
+        '<div class="npc-id"><span class="name">' + escapeHtml(c.name || "Unnamed") + '</span>' +
+        '<span class="meta">' + escapeHtml(c.race || "") + (c.race && c.class ? " " : "") + escapeHtml(c.class || "") + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + '</span>' +
+        '</div></div>' +
+        '<div class="actions" data-mode="interact">' +
+        '<button type="button" data-vault-edit="' + escapeHtml(c.id) + '">Edit</button>' +
+        '<button type="button" data-vault-delete="' + escapeHtml(c.id) + '">Delete</button>' +
+        '</div>' + bring + '</div>';
+    }).join("");
+    list.querySelectorAll("[data-vault-edit]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = null;
+        rows.forEach(function (r) { if (r.id === btn.dataset.vaultEdit) row = r; });
+        if (row) openVaultCharModal(row);
+      });
+    });
+    list.querySelectorAll("[data-vault-delete]").forEach(function (btn) {
+      btn.addEventListener("click", function () { deleteVaultCharacter(btn.dataset.vaultDelete); });
+    });
+    list.querySelectorAll("[data-vault-bring]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var sel = list.querySelector('[data-vault-target="' + btn.dataset.vaultBring + '"]');
+        if (sel) bringVaultCharacter(btn.dataset.vaultBring, sel.value);
+      });
+    });
+  }
+
+  async function deleteVaultCharacter(charId) {
+    if (!currentUser) return;
+    if (!confirm("Delete this character from your vault? This cannot be undone.")) return;
+    var res = await db.from("characters").delete().eq("id", charId).eq("user_id", currentUser.id);
+    if (res.error) {
+      alert("Could not delete the character. Check the connection and try again.");
+      return;
+    }
+    loadVaultList();
+  }
+
+  async function bringVaultCharacter(charId, targetCampaignId) {
+    if (!configured) return setupNeeded();
+    if (!targetCampaignId) return;
+    var res;
+    try {
+      res = await db.rpc("bring_vault_character", { p_character_id: charId, p_target_campaign_id: targetCampaignId });
+    } catch (e) {
+      res = { error: e };
+    }
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (/could not find the function/i.test(msg)) {
+        alert("Could not bring the character in. " + PROFILE_UNAVAILABLE);
+      } else {
+        alert("Could not bring the character in. " + msg);
+      }
+      return;
+    }
+    alert("Character submitted. The DM needs to approve it before it can play.");
+    loadVaultList();
+  }
+
+  async function loadProfileCampaigns() {
+    var list = $("profile-campaigns-list");
+    if (!list) return;
+    if (!myCampaigns.length) {
+      list.innerHTML = '<p class="empty">You are not in a campaign yet. Join one or start your own.</p>';
+      return;
+    }
+    list.innerHTML = '<p class="empty">Loading...</p>';
+    var cards = [];
+    for (var i = 0; i < myCampaigns.length; i++) {
+      var c = myCampaigns[i];
+      var story = "No story yet.";
+      var where = "Whereabouts unknown.";
+      try {
+        if (c.id === COUPLES_CAMPAIGN_ID) {
+          var sRes = await fetch("campaign-state.json?t=" + Date.now());
+          if (sRes.ok) {
+            var s = await sRes.json();
+            if (s.situation) story = truncateText(s.situation, 160);
+            if (s.location) where = s.location;
+          }
+        } else {
+          var lRes = await db.from("log_entries").select("body").eq("campaign_id", c.id).order("created_at", { ascending: false }).limit(1);
+          if (!lRes.error && lRes.data && lRes.data.length && lRes.data[0].body) story = truncateText(lRes.data[0].body, 160);
+          var pRes = await db.from("party_locations").select("marker_id").eq("campaign_id", c.id).order("created_at", { ascending: false }).limit(1);
+          if (!pRes.error && pRes.data && pRes.data.length && pRes.data[0].marker_id) {
+            var mRes = await db.from("map_markers").select("label").eq("id", pRes.data[0].marker_id).single();
+            if (!mRes.error && mRes.data && mRes.data.label) where = mRes.data.label;
+          }
+        }
+      } catch (e) {}
+      cards.push({ id: c.id, name: c.name, story: story, where: where });
+    }
+    list.innerHTML = cards.map(function (card) {
+      return '<div class="card profile-campaign-card" data-campaign-card="' + escapeHtml(card.id) + '">' +
+        '<p class="title">' + escapeHtml(card.name) + '</p>' +
+        '<p>' + escapeHtml(card.story) + '</p>' +
+        '<p class="meta">Where: ' + escapeHtml(card.where) + '</p>' +
+        '</div>';
+    }).join("");
+    list.querySelectorAll("[data-campaign-card]").forEach(function (el) {
+      el.addEventListener("click", function () { openCampaignFromCard(el.dataset.campaignCard); });
+    });
+  }
+
+  function openCampaignFromCard(id) {
+    if (!id) return;
+    setHomeView("campaign");
+    if (id === campaignId()) {
+      loadHomeOverview();
+      return;
+    }
+    setActiveCampaign(id);
+    location.reload();
   }
 
   // ---------- Supabase ----------
@@ -4193,19 +4469,52 @@
   // A new character goes through DM approval; an existing one edited by
   // a player keeps its stat fields locked (see saveChar).
   var charModalIsNew = false;
+  // Vault mode for the character modal: the character lives in the
+  // vault (campaign_id NULL) instead of a campaign. charModalRowId is
+  // the row to update when editing an existing vault character.
+  var charModalVault = false;
+  var charModalRowId = null;
 
-  async function openCharModal(player, existing) {
+  // A vault character gets a generated player key: "vault-" plus 8
+  // random hex chars. The key only has to be unique per owner, since
+  // vault rows are found by user_id, not by player key.
+  function vaultPlayerKey() {
+    var hex = "";
+    var chars = "0123456789abcdef";
+    for (var i = 0; i < 8; i++) hex += chars[Math.floor(Math.random() * 16)];
+    return "vault-" + hex;
+  }
+
+  // Open the character modal for a vault character. Pass the existing
+  // row to edit it, or null to build a new one. The title says what it
+  // is instead of the generated player key.
+  async function openVaultCharModal(existing) {
+    if (!configured) return setupNeeded();
+    var key = existing ? existing.player : vaultPlayerKey();
+    await openCharModal(key, existing || null, true);
+    var title = $("char-modal-title");
+    if (title) title.textContent = existing ? (existing.name || "Edit character") : "New character";
+  }
+
+  async function openCharModal(player, existing, vault) {
     if (!configured) return setupNeeded();
     var c = existing;
-    if (!c) {
+    if (!c && !vault) {
       var res = await db.from("characters").select("*").eq("campaign_id", campaignId()).eq("player", player).single();
       if (!res.error && res.data) c = res.data;
     }
     // Players may open only their own sheet (the DM may open any).
     // A character that does not exist yet is a new build, open to anyone:
-    // saving it starts the DM approval flow.
-    if (c && !isDm() && player !== myPlayerKey()) return;
+    // saving it starts the DM approval flow. A vault character belongs
+    // to its owner, so the check there is on user_id, not the player key.
+    if (c && !isDm()) {
+      if (vault) {
+        if (!currentUser || c.user_id !== currentUser.id) return;
+      } else if (player !== myPlayerKey()) return;
+    }
     charModalIsNew = !c;
+    charModalVault = !!vault;
+    charModalRowId = c ? c.id : null;
     $("char-player").value = player;
     $("char-modal-title").textContent = playerLabel(player);
     $("char-name").value = c ? (c.name || "") : "";
@@ -4347,7 +4656,7 @@
     if (!configured) return setupNeeded();
     var playerKey = $("char-player").value;
     var row = {
-      campaign_id: campaignId(),
+      campaign_id: charModalVault ? null : campaignId(),
       user_id: currentUser.id,
       player: playerKey,
       name: $("char-name").value.trim() || null,
@@ -4394,23 +4703,37 @@
       delete row.gold; delete row.temp_hp; delete row.hit_dice_used;
       delete row.death_save_successes; delete row.death_save_failures; delete row.xp;
     }
-    if (isNew && !isNpcPlayer(playerKey)) {
+    if (isNew && !isNpcPlayer(playerKey) && !charModalVault) {
       // A new player character starts pending DM approval (see the
       // Character approval section). The DM sees it in the Characters
-      // tab and approves or rejects it.
+      // tab and approves or rejects it. A vault character has no DM,
+      // so it stays approved until it is brought into a campaign.
       row.join_mode = "pending";
     }
-    var res = await db.from("characters").upsert(row, { onConflict: "campaign_id,player" });
+    var res;
+    if (charModalVault && charModalRowId) {
+      // Editing a vault character: update by row id, so it does not
+      // duplicate. A NULL campaign_id never conflicts on the
+      // (campaign_id, player) pair, so that pair is only for new rows.
+      row.id = charModalRowId;
+      res = await db.from("characters").upsert(row, { onConflict: "id" });
+    } else {
+      res = await db.from("characters").upsert(row, { onConflict: "campaign_id,player" });
+    }
     if (res.error) {
       alert("Could not save the character. Check the connection and try again.");
       return;
     }
-    if (isNew && !isNpcPlayer(playerKey)) {
+    if (isNew && !isNpcPlayer(playerKey) && !charModalVault) {
       setMyPlayerKey(playerKey);
       alert("Character submitted. The DM needs to approve it before it can play.");
     }
+    var wasVault = charModalVault;
     closeCharModal();
-    loadCharacters();
+    charModalVault = false;
+    charModalRowId = null;
+    if (wasVault) loadVaultList();
+    else loadCharacters();
   }
 
   // ---------- Quests ----------
@@ -7403,6 +7726,17 @@
     if (homeShareBtn) homeShareBtn.addEventListener("click", function () { shareCampaign(homeShareBtn); });
     var homeSettingsBtn = $("home-settings-btn");
     if (homeSettingsBtn) homeSettingsBtn.addEventListener("click", function () { switchTab("campaigns"); });
+    // Player profile: sub-tabs, Back to profile, the profile form,
+    // and the vault New character button.
+    document.querySelectorAll(".profile-tab").forEach(function (btn) {
+      btn.addEventListener("click", function () { showProfilePanel(btn.dataset.profileTab); });
+    });
+    var homeBackBtn = $("home-back-profile-btn");
+    if (homeBackBtn) homeBackBtn.addEventListener("click", function () { setHomeView("profile"); loadHomeOverview(); });
+    var profileForm = $("profile-form");
+    if (profileForm) profileForm.addEventListener("submit", saveProfile);
+    var vaultNewBtn = $("vault-new-btn");
+    if (vaultNewBtn) vaultNewBtn.addEventListener("click", function () { openVaultCharModal(null); });
     var campaignsShareBtn = $("campaigns-share-btn");
     if (campaignsShareBtn) campaignsShareBtn.addEventListener("click", function () { shareCampaign(campaignsShareBtn); });
     var inviteSaveBtn = $("campaign-invite-save");

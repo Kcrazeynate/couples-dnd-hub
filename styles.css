@@ -3088,7 +3088,7 @@ header {
   width: min(420px, calc(100vw - 28px));
   max-height: calc(100dvh - 140px);
   overflow-y: auto;
-  background: rgba(52, 47, 39, 0.95);
+  background: rgba(52, 47, 39, 0.8);
   border: 1px solid #7a6238;
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
@@ -3108,19 +3108,6 @@ header {
   color: #f0c96a;
   font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
   font-size: 1rem;
-}
-
-.aichat-panel-close {
-  flex: none;
-  background: #342f27;
-  color: #f0c96a;
-  border: 1px solid #7a6238;
-  border-radius: 6px;
-  width: 28px;
-  height: 28px;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
 }
 
 .aichat-panel .aichat-list {
@@ -3880,6 +3867,13 @@ body.light .music-panel {
   color: #2b2113;
 }
 
+body.light .aichat-panel {
+  background: rgba(255, 253, 246, 0.8);
+  border-color: #e3d6b8;
+  box-shadow: 0 12px 32px rgba(60, 40, 10, 0.25);
+  color: #2b2113;
+}
+
 body.light .card .title {
   color: #2b2113;
 }
@@ -3889,6 +3883,10 @@ body.light .form label {
 }
 
 body.light .music-panel-title {
+  color: #7a5c1e;
+}
+
+body.light .aichat-panel-top h2 {
   color: #7a5c1e;
 }
 

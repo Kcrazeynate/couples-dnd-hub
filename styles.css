@@ -3788,8 +3788,10 @@ body.light .profile-tab.active {
   color: #211910;
 }
 
-/* Looking-for picker (v128): checklist groups inside the modal. The
-   trigger button shows a short summary of what is checked. */
+/* Looking-for picker (v129): checklist groups inside the modal. The
+   trigger button shows a short summary of what is checked. Groups are
+   collapsed by default; tapping a group header expands it. The header
+   shows a hint of what is picked in that group. */
 #profile-looking-for-btn {
   width: 100%;
   text-align: left;
@@ -3802,17 +3804,83 @@ body.light .profile-tab.active {
   margin-bottom: 1rem;
 }
 
-.looking-for-group .title {
-  margin-bottom: 0.25rem;
+.looking-for-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.25rem 0;
+  background: transparent;
+  color: #e8c87a;
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-align: left;
+  border: none;
+  border-radius: 0;
 }
 
-.looking-for-group .check {
+.looking-for-group-chevron {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-right: 2px solid #b3a284;
+  border-bottom: 2px solid #b3a284;
+  transform: rotate(-45deg);
+  transition: transform 0.18s ease;
+}
+
+.looking-for-group.open .looking-for-group-chevron {
+  transform: rotate(45deg);
+}
+
+.looking-for-group-picked {
+  margin-left: auto;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: #b3a284;
+  text-align: right;
+}
+
+/* Collapsed by default; the rows show only when the group is open. */
+.looking-for-group-rows {
+  display: none;
+}
+
+.looking-for-group.open .looking-for-group-rows {
   display: block;
+}
+
+/* The checkbox and its label sit on the same line. The global input
+   rule sets width 100%, which put the label under the box; the width
+   and flex overrides below put the box back beside its label. */
+.looking-for-group .check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0.25rem 0;
+}
+
+.looking-for-group .check input {
+  flex: none;
+  width: auto;
+  margin: 0;
+  padding: 0;
 }
 
 body.light #profile-looking-for-btn {
   background: #fffdf6;
   color: #2b2113;
   border-color: #cbb98e;
+}
+
+body.light .looking-for-group-toggle {
+  color: #2e2010;
+}
+
+body.light .looking-for-group-chevron {
+  border-color: #6b5a3a;
+}
+
+body.light .looking-for-group-picked {
+  color: #6b5a3a;
 }

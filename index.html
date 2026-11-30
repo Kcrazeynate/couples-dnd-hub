@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=137">
+<link rel="stylesheet" href="styles.css?v=138">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -858,6 +858,12 @@
         </div>
         <p class="hint">Puts the floating buttons and the menu under your thumb. Saved on this device only.</p>
       </div>
+      <h3>Pinned buttons</h3>
+      <div class="card">
+        <p class="hint">Pin a control you use a lot and it becomes a small floating button above the dice button, up to four. Saved on this device only.</p>
+        <div id="pinned-list" class="list"></div>
+        <p class="hint">Custom buttons are a paid feature.</p>
+      </div>
       <h3>Modes</h3>
       <div class="card">
         <p class="hint">View just looks around. Interact lets you post and roll. Dungeon Master runs the game.</p>
@@ -926,6 +932,8 @@
           <button type="button" id="push-toggle">Turn on notifications</button>
         </div>
         <p class="hint" id="push-status"></p>
+        <div id="push-devices" class="list"></div>
+        <p class="hint" id="push-devices-note"></p>
       </div>
       <h3>Music</h3>
       <div class="card">
@@ -1071,6 +1079,7 @@
       <p class="hint" id="aichat-dictate-status"></p>
     </form>
   </div>
+  <div id="pinned-btns" class="pinned-btns" aria-label="Pinned buttons"></div>
   <button type="button" id="music-btn" class="music-float-btn" aria-label="Music controls" aria-expanded="false">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l10-2v11" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/><circle cx="16.5" cy="15" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/></svg>
   </button>
@@ -1374,6 +1383,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=186"></script>
+<script src="app.js?v=187"></script>
 </body>
 </html>

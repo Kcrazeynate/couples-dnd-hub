@@ -12405,14 +12405,23 @@
   // lightbox through a delegated listener that checks the target is
   // an IMG; a label on top would swallow that). Disabled buttons
   // are skipped too, so a tap on a button that does nothing cannot
-  // tick. Everywhere else the overlay is safe: the app's handlers
-  // read the button through closures or closest(), never through
-  // e.target identity.
+  // tick. Submit and reset buttons are skipped as well: a submit
+  // button has no click listener, it relies on the button's own
+  // activation behavior to submit its form, and a label inside the
+  // button has its own activation behavior that consumes the tap,
+  // so the form never submits (the dice Roll button did nothing at
+  // all in v206-v208). Everywhere else the overlay is safe: the
+  // app's handlers read the button through closures or closest(),
+  // never through e.target identity.
   function hapticOverlayAllowed(btn) {
     if (!btn || btn.disabled) return false;
     if (btn.id === "lightbox-close") return false;
     if (btn.closest("#image-lightbox")) return false;
     if (btn.querySelector("img")) return false;
+    // A working button beats a tick. The Android tick still fires
+    // for submit buttons through the delegated capture-phase
+    // listener, which does not need the overlay.
+    if (btn.type === "submit" || btn.type === "reset") return false;
     return true;
   }
 

@@ -4187,7 +4187,13 @@
             ? 'width:22px;height:22px;border-radius:50%;border:3px solid #d8a419;background:rgba(216,164,25,0.35);box-shadow:0 0 0 3px rgba(255,255,255,0.7);'
             : 'width:10px;height:10px;border-radius:50%;background:#d8a419;border:2px solid #fff;') + '"></div>';
         if (selected) {
-          dots += '<div style="position:absolute;left:' + left + '%;top:' + top + '%;transform:translate(-50%,14px);font-size:11px;background:rgba(0,0,0,0.65);color:#fff;padding:1px 5px;border-radius:8px;white-space:nowrap;">' + escapeHtml(mk.label || "") + '</div>';
+          // The label is centered on the marker; near the left or
+          // right edge it would run off the preview (fix-batch
+          // #25). Clamp its center the same way the region buttons
+          // clamp theirs, so the label stays inside the map.
+          var lw = (String(mk.label || "").length * 2.0 + 3).toFixed(1);
+          var ll = Math.min(Math.max(parseFloat(left), lw / 2), 100 - lw / 2).toFixed(1);
+          dots += '<div style="position:absolute;left:' + ll + '%;top:' + top + '%;transform:translate(-50%,14px);font-size:11px;background:rgba(0,0,0,0.65);color:#fff;padding:1px 5px;border-radius:8px;white-space:nowrap;">' + escapeHtml(mk.label || "") + '</div>';
         }
       });
     }
@@ -4243,6 +4249,9 @@
     html += storyChecklistHtml();
     html += '<div class="row"><button type="button" id="story-save-btn">Save story</button>';
     if (s.id) html += '<button type="button" class="small-danger" id="story-delete-btn">Delete story</button>';
+    html += '<span class="story-save-status"><label for="story-status-bottom">Status</label><select id="story-status-bottom">' +
+      '<option value="draft"' + (s.status !== "ready" ? " selected" : "") + '>Draft</option>' +
+      '<option value="ready"' + (s.status === "ready" ? " selected" : "") + '>Ready to run</option></select></span>';
     html += '</div><p class="hint" id="story-save-note"></p>';
     editor.innerHTML = html;
     editor.querySelectorAll("[data-story-help]").forEach(function (btn) {
@@ -4255,6 +4264,20 @@
     if (backBtn) backBtn.addEventListener("click", function () { currentStory = null; loadStories(); });
     var saveBtn = $("story-save-btn");
     if (saveBtn) saveBtn.addEventListener("click", saveStory);
+    // Status is also shown next to the Save button (fix-batch #24),
+    // because the Basics field sits at the top of a very long
+    // editor. The two selects mirror each other, so changing either
+    // updates the story status and the other select at once.
+    var statusBottom = $("story-status-bottom");
+    var statusTop = $("story-f-status");
+    if (statusBottom) statusBottom.addEventListener("change", function () {
+      currentStory.status = statusBottom.value;
+      if (statusTop) statusTop.value = statusBottom.value;
+    });
+    if (statusTop) statusTop.addEventListener("change", function () {
+      currentStory.status = statusTop.value;
+      if (statusBottom) statusBottom.value = statusTop.value;
+    });
     var delBtn = $("story-delete-btn");
     if (delBtn) delBtn.addEventListener("click", deleteStory);
     editor.querySelectorAll("[data-story-add]").forEach(function (btn) {
@@ -4421,6 +4444,23 @@
     if (noteAfter) {
       noteAfter.className = "hint";
       noteAfter.textContent = "Saved.";
+    }
+    // The Save button itself shows it saved (fix-batch #24): the
+    // small note at the bottom is too easy to miss. It flips back
+    // to "Save story" after a few seconds; the re-query means a
+    // re-render or a move away from the editor makes the timeout a
+    // no-op instead of touching a fresh button.
+    var saveBtnAfter = $("story-save-btn");
+    if (saveBtnAfter) {
+      saveBtnAfter.textContent = "Saved";
+      saveBtnAfter.classList.add("story-save-saved");
+      setTimeout(function () {
+        var b = $("story-save-btn");
+        if (b && b.classList.contains("story-save-saved")) {
+          b.textContent = "Save story";
+          b.classList.remove("story-save-saved");
+        }
+      }, 3000);
     }
   }
 

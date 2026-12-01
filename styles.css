@@ -3114,6 +3114,34 @@ header {
   max-height: 38vh;
 }
 
+/* On phones the popup panels must fit the screen instead of sitting
+   56px in from the floating buttons: that offset plus the panel width
+   pushed the AI Chat panel off the left edge (and the hand-left one
+   off the right). On a phone both panels span the width with small
+   margins, and the AI Chat voice row stacks instead of squeezing two
+   labels and two dropdowns onto one line. Fix-batch item 26. */
+@media (max-width: 760px) {
+  .aichat-panel,
+  .music-panel,
+  body.hand-left .aichat-panel,
+  body.hand-left .music-panel {
+    left: max(14px, env(safe-area-inset-left));
+    right: max(14px, env(safe-area-inset-right));
+    width: auto;
+  }
+
+  .aichat-voice-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+  }
+
+  .aichat-voice-row select {
+    flex: none;
+    width: 100%;
+  }
+}
+
 .music-btn:hover {
   background: #342f27;
   border-color: #d9a441;

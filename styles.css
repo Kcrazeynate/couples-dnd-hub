@@ -4925,3 +4925,32 @@ body.light .story-help-close {
 .story-check-ev {
   margin: 2px 0 0 26px;
 }
+
+/* v208 (fix-batch item 41): light-mode text readability. Base rules set light
+   gold/cream/muted text for dark surfaces; in light mode these sit on white
+   or parchment cards with no override. Palette verified vs #fffdf6:
+   gold #7a5c1e (6.11), cream body #2b2113 (15.52), muted #4a3413 (11.52).
+   Items 9 and 10 keep their dark surfaces and take light text instead. */
+body.light .char-head .name { color: #7a5c1e; }
+body.light .dice-result .big { color: #7a5c1e; }
+body.light .home-do-card .title { color: #7a5c1e; }
+body.light .campaign-facts dd { color: #2b2113; }
+body.light .board-star { color: #7a5c1e; }
+body.light .music-tracks { color: #2b2113; }
+body.light .dice3d-style summary { color: #7a5c1e; }
+body.light .dice3d-style label { color: #2b2113; }
+body.light .combatant.current { color: #f2e9d5; }
+body.light .map-measure-result { color: #f2e9d5; }
+body.light .area-key .key-name { color: #2b2113; }
+body.light .zoom-level { color: #7a5c1e; }
+body.light .char-head .level { color: #4a3413; }
+body.light .dice-result .detail { color: #4a3413; }
+body.light .campaign-facts dt { color: #4a3413; }
+body.light .music-track-off span { color: #4a3413; }
+body.light .music-panel-mood { color: #7a5c1e; }
+body.light .area-key .key-title { color: #4a3413; }
+body.light .zoom-label { color: #4a3413; }
+body.light #auth-form .password-row .eye-btn,
+body.light #auth-recovery .password-row .eye-btn { color: #7a5c1e; }
+body.light .sheet-line.prof .dot { color: #7a5c1e; }
+body.light .ds-dot.filled { color: #7a5c1e; }

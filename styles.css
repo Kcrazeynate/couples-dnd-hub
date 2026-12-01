@@ -2495,6 +2495,13 @@ body.hand-left .back-to-top {
   margin: 1rem 0;
 }
 
+/* The story save reminder and leave guard (fix-batch #27) sit
+   above the floating chat and music panels, so they are never
+   hidden behind a panel left open over the editor. */
+.modal.story-modal {
+  z-index: 60;
+}
+
 @media (min-width: 600px) {
   .scores {
     grid-template-columns: repeat(6, 1fr);

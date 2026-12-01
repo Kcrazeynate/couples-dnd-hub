@@ -12291,9 +12291,125 @@
     if (btn) btn.textContent = on ? "Done" : "Edit list";
   }
 
+  // ---------- tap tick (haptic feedback, v206) ----------
+  // One short tick per button tap, so a tap feels answered under the
+  // thumb the way it does in a native app. The tick is garnish only:
+  // the button rule still requires every tap to give visible
+  // feedback, because desktop users, iPhone users on some controls,
+  // and anyone with haptics off will not feel it.
+  //
+  // Android / Chromium: navigator.vibrate(15), guarded so it is a
+  // silent no-op where the API is absent (iOS, desktop, Firefox).
+  // It must run synchronously inside the tap handler, before any
+  // await: once execution goes async the gesture token expires and
+  // the call is silently ignored. One delegated capture listener on
+  // document covers every button, static and rendered later.
+  //
+  // iPhone / Safari: Apple never shipped navigator.vibrate and
+  // WebKit opposes it, so a function call cannot reach the Taptic
+  // Engine. The only path is a real tap on a native switch control:
+  // Safari 17.4 added <input type="checkbox" switch>, and toggling
+  // it plays one system tick. Since iOS 26.5 WebKit requires the
+  // tap to be a trusted user event, so a scripted click no longer
+  // ticks. Each wired button therefore carries a transparent label
+  // over it with a hidden switch input inside; the user's own tap
+  // lands on the label, forwards a trusted click to the switch, and
+  // the switch ticks. The label's click still bubbles to the button,
+  // so the button's own handler fires exactly once; the input's own
+  // click is stopped before it can bubble up and fire it a second
+  // time. One fixed tick per tap, no pattern, no strength control.
+  // The input has no name, so it never ends up in a form submission,
+  // and it is kept out of the tab order. Outside iOS the overlay is
+  // inert: the tap just toggles a hidden checkbox nobody sees.
+  function hapticTick() {
+    try {
+      if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return false;
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return false;
+      return navigator.vibrate(15);
+    } catch (e) {
+      return false; // feedback is never worth an exception
+    }
+  }
+
+  // Buttons the iOS overlay must never cover: the lightbox close
+  // button (its handler checks e.target.id, and with a label on top
+  // the target would be the label, so the tap would not close it),
+  // and any button holding an <img> (a tap on the image opens the
+  // lightbox through a delegated listener that checks the target is
+  // an IMG; a label on top would swallow that). Disabled buttons
+  // are skipped too, so a tap on a button that does nothing cannot
+  // tick. Everywhere else the overlay is safe: the app's handlers
+  // read the button through closures or closest(), never through
+  // e.target identity.
+  function hapticOverlayAllowed(btn) {
+    if (!btn || btn.disabled) return false;
+    if (btn.id === "lightbox-close") return false;
+    if (btn.closest("#image-lightbox")) return false;
+    if (btn.querySelector("img")) return false;
+    return true;
+  }
+
+  function addHapticOverlay(btn) {
+    if (!btn || btn.querySelector("label.haptic-tick")) return;
+    if (!hapticOverlayAllowed(btn)) return;
+    // The label is positioned against the button, so the button needs
+    // a positioning context, but only when it does not already have
+    // one: setting relative on a fixed floating button would unpin it.
+    try {
+      if (window.getComputedStyle(btn).position === "static") btn.classList.add("haptic-tick-host");
+    } catch (e) {
+      btn.classList.add("haptic-tick-host");
+    }
+    var label = document.createElement("label");
+    label.className = "haptic-tick";
+    label.setAttribute("aria-hidden", "true");
+    var input = document.createElement("input");
+    input.setAttribute("type", "checkbox");
+    input.setAttribute("switch", "");
+    input.tabIndex = -1;
+    // The label forwards its click to the input; stop that second
+    // click here so the button's handler fires once, from the tap.
+    input.addEventListener("click", function (e) { e.stopPropagation(); });
+    label.appendChild(input);
+    btn.appendChild(label);
+  }
+
+  function wireHaptics(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.tagName === "BUTTON") addHapticOverlay(root);
+    root.querySelectorAll("button").forEach(addHapticOverlay);
+  }
+
+  function initHaptics() {
+    // Android tick for every button tap, including buttons rendered
+    // later. Capture phase, so it runs synchronously inside the
+    // gesture, before the button's own handler and before any await.
+    document.addEventListener("click", function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest("button")) hapticTick();
+    }, true);
+    // iOS tick: overlay every button already on the page, then keep
+    // wiring buttons as the app renders them (tabs, cards, pinned
+    // buttons, popups). The check inside addHapticOverlay keeps this
+    // idempotent, so the observer firing on the overlay's own
+    // insertion is harmless.
+    wireHaptics(document.body);
+    if (window.MutationObserver) {
+      var hapticObserver = new MutationObserver(function (mutations) {
+        mutations.forEach(function (m) {
+          m.addedNodes.forEach(function (node) {
+            if (node.nodeType === 1) wireHaptics(node);
+          });
+        });
+      });
+      hapticObserver.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
   // ---------- init ----------
 
   function initApp() {
+    initHaptics();
     initDb();
     subscribeLive();
     preloadBackgrounds();

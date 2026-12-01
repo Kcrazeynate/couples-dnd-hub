@@ -2226,7 +2226,18 @@
       var label = labels[state] || state;
       if (note) note.textContent = "Showing " + label + " (test only).";
     }
+    updateBgTestButtons();
     applyBackground();
+  }
+
+  // Button rule (fix-batch #35): the Background test buttons show
+  // which background is being previewed, gold for the active one,
+  // muted for the rest. With no override, "Back to live" is active.
+  function updateBgTestButtons() {
+    var active = bgTestOverride || "live";
+    document.querySelectorAll("[data-bg-test]").forEach(function (btn) {
+      btn.classList.toggle("active", btn.dataset.bgTest === active);
+    });
   }
 
   function loadRenameSection() {
@@ -2446,8 +2457,10 @@
     return move.author === "Rick" ? "the party" : "the DM";
   }
 
-  // The party, with portraits. My character first. Tapping a row
-  // opens the Characters tab.
+  // The party, with portraits. My character first: the full sheet
+  // at the top of the home page (fix-batch #36), open when you land
+  // and still collapsible, with the rest of the party as compact
+  // rows below. Tapping a compact row opens the Characters tab.
   async function loadHomeParty() {
     var list = $("home-party");
     if (!list) return;
@@ -2455,7 +2468,9 @@
       list.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';
       return;
     }
-    var res = await db.from("characters").select("player, name, race, class, level, hp, max_hp, image_url, join_mode, dismissed, user_id").eq("campaign_id", campaignId());
+    // The full row, not the compact columns: charCard needs the
+    // whole sheet (AC, stats, spells, inventory) for my card.
+    var res = await db.from("characters").select("*").eq("campaign_id", campaignId());
     if (res.error) {
       list.innerHTML = '<p class="error">Could not load the party.</p>';
       return;
@@ -2477,7 +2492,13 @@
       if (b.player === mine && a.player !== mine) return 1;
       return String(a.name || "").localeCompare(String(b.name || ""));
     });
-    list.innerHTML = rows.map(function (c) {
+    var myChar = null;
+    rows.forEach(function (c) { if (c.player === mine) myChar = c; });
+    var html = "";
+    if (myChar) {
+      html += charCard({ player: myChar.player, label: labelFromPlayer(myChar.player) }, myChar, homeSheetOpen);
+    }
+    html += rows.filter(function (c) { return c.player !== mine; }).map(function (c) {
       var pic = c.image_url
         ? '<img class="npc-pic" src="' + escapeHtml(c.image_url) + '" alt="">'
         : '<div class="npc-pic npc-pic-fallback">' + escapeHtml((c.class || "?").charAt(0)) + '</div>';
@@ -2489,6 +2510,8 @@
         '<span class="meta">HP ' + hp + '</span>' +
         '</div></div></div>';
     }).join("");
+    list.innerHTML = html;
+    if (myChar) bindCharCards(list);
     list.querySelectorAll("[data-party-player]").forEach(function (card) {
       card.addEventListener("click", function () { switchTab("characters"); });
     });
@@ -8377,9 +8400,12 @@
     list.innerHTML = players.map(function (p) {
       var c = byPlayer[p.player];
       if (!c) return emptyCharCard(p);
-      return charCard(p, c);
+      // Fix-batch #36: a sheet that was open stays open across
+      // re-renders (a Realtime characters change, an HP change),
+      // instead of snapping shut under the reader.
+      return charCard(p, c, !!openCharSheets[p.player]);
     }).join("");
-    bindCharCards();
+    bindCharCards(list);
     renderPendingCharacters(pending);
     renderMoveCharacterButton();
   }
@@ -8617,10 +8643,15 @@
   function bindCompanionCards() {
     document.querySelectorAll('[data-npc-toggle^="roster-"]').forEach(function (btn) {
       btn.addEventListener("click", function () {
-        var details = document.querySelector('[data-npc-details="' + btn.dataset.npcToggle + '"]');
+        var card = btn.closest(".card");
+        var details = card ? card.querySelector('[data-npc-details="' + btn.dataset.npcToggle + '"]') : null;
+        if (!details) details = document.querySelector('[data-npc-details="' + btn.dataset.npcToggle + '"]');
         if (!details) return;
         var hidden = details.classList.toggle("hidden");
+        btn.classList.toggle("active", !hidden);
+        var hapticLabel = btn.querySelector("label.haptic-tick");
         btn.textContent = hidden ? "Full stats" : "Hide full stats";
+        if (hapticLabel) btn.appendChild(hapticLabel);
       });
     });
     document.querySelectorAll("[data-recruit-npc]").forEach(function (btn) {
@@ -8890,7 +8921,16 @@
     return mode === "story" ? "Met in the story" : "Started with the party";
   }
 
-  function charCard(p, c) {
+  // Open-sheet state (fix-batch #36). The Characters tab keeps one
+  // open flag per player, so a re-render (a Realtime characters
+  // change, an HP change) does not snap an open sheet shut or pop a
+  // closed one back open. The home page keeps its own flag for the
+  // current character's sheet, which starts open: the home page
+  // lands on the stat sheet.
+  var openCharSheets = {};
+  var homeSheetOpen = true;
+
+  function charCard(p, c, open) {
     var isNpc = isNpcPlayer(p.player);
     var pb = profBonus(c.level);
     var hpText = (c.hp === null || c.hp === undefined ? "-" : c.hp) +
@@ -8990,13 +9030,13 @@
         '<div class="npc-summary">' + picHtml +
         '<div class="npc-id"><span class="name">' + escapeHtml(c.name || "Unnamed") + '</span>' +
         '<span class="meta">' + escapeHtml(c.race || "") + (c.race && c.class ? " " : "") + escapeHtml(c.class || "") + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + '</span>' +
-        '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + ' · AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span>' +
+        '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + ' · <span class="nowrap">AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span></span>' +
         '</div>' +
         hpBtns +
-        '<button type="button" class="npc-toggle" data-npc-toggle="' + p.player + '">Full sheet</button>' +
+        '<button type="button" class="npc-toggle' + (open ? ' active' : '') + '" data-npc-toggle="' + p.player + '">' + (open ? 'Hide full sheet' : 'Full sheet') + '</button>' +
         '</div>' +
         '<div class="sheet-scores">' + scoresHtml + '</div>' +
-        '<div class="npc-details hidden" data-npc-details="' + p.player + '">' + inner + '</div>' +
+        '<div class="npc-details' + (open ? '' : ' hidden') + '" data-npc-details="' + p.player + '">' + inner + '</div>' +
         '</div>';
     }
     var picHtml = c.image_url
@@ -9007,41 +9047,68 @@
       '<div class="npc-summary">' + picHtml +
       '<div class="npc-id"><span class="name">' + escapeHtml(c.name || "Unnamed") + '</span>' +
       '<span class="meta">' + escapeHtml(c.race || "") + (c.race && c.class ? " " : "") + escapeHtml(c.class || "") + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + '</span>' +
-      '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + ' · AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span>' +
+      '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + ' · <span class="nowrap">AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span></span>' +
       joinHtml + '</div>' +
       hpBtns +
-      '<button type="button" class="npc-toggle" data-npc-toggle="' + p.player + '">Full sheet</button>' +
+      '<button type="button" class="npc-toggle' + (open ? ' active' : '') + '" data-npc-toggle="' + p.player + '">' + (open ? 'Hide full sheet' : 'Full sheet') + '</button>' +
       '</div>' +
-      '<div class="npc-details hidden" data-npc-details="' + p.player + '">' + inner + '</div>' +
+      '<div class="npc-details' + (open ? '' : ' hidden') + '" data-npc-details="' + p.player + '">' + inner + '</div>' +
       '</div>';
   }
 
-  function bindCharCards() {
-    document.querySelectorAll("[data-npc-toggle]:not([data-npc-toggle^='roster-'])").forEach(function (btn) {
+  // Bind the buttons on one freshly rendered set of character cards.
+  // The root matters: the same character can now appear on the home
+  // page and on the Characters tab at once (fix-batch #36), so
+  // binding the whole document would bind the other tab's buttons a
+  // second time, and a second listener would toggle the sheet twice,
+  // netting nothing, so the toggle would look stuck. Each render
+  // binds only its own container.
+  function bindCharCards(root) {
+    root = root || document;
+    root.querySelectorAll("[data-npc-toggle]:not([data-npc-toggle^='roster-'])").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        var details = document.querySelector('[data-npc-details="' + btn.dataset.npcToggle + '"]');
+        // The details are looked up inside this button's own card,
+        // not the whole document: the same player key exists on the
+        // home page and on the Characters tab, and the document-wide
+        // lookup would find the first copy, so a tap on one tab
+        // would flip the other tab's sheet and look stuck.
+        var card = btn.closest(".card");
+        var details = card ? card.querySelector('[data-npc-details="' + btn.dataset.npcToggle + '"]') : null;
+        if (!details) details = root.querySelector('[data-npc-details="' + btn.dataset.npcToggle + '"]');
         if (!details) return;
         var hidden = details.classList.toggle("hidden");
+        btn.classList.toggle("active", !hidden);
+        // Setting textContent would destroy the v206 haptic overlay
+        // label inside the button, so keep it and put it back.
+        var hapticLabel = btn.querySelector("label.haptic-tick");
         btn.textContent = hidden ? "Full sheet" : "Hide full sheet";
+        if (hapticLabel) btn.appendChild(hapticLabel);
+        // Remember the open state, so a re-render (a Realtime
+        // characters change, an HP change) does not snap the sheet
+        // shut or pop it back open. The home sheet has its own flag;
+        // the Characters tab keeps one per player.
+        if (btn.closest("#home-party")) homeSheetOpen = !hidden;
+        else if (hidden) delete openCharSheets[btn.dataset.npcToggle];
+        else openCharSheets[btn.dataset.npcToggle] = true;
       });
     });
-    document.querySelectorAll("[data-build]").forEach(function (btn) {
+    root.querySelectorAll("[data-build]").forEach(function (btn) {
       btn.addEventListener("click", function () { openCharModal(btn.dataset.build, null); });
     });
-    document.querySelectorAll("[data-edit]").forEach(function (btn) {
+    root.querySelectorAll("[data-edit]").forEach(function (btn) {
       btn.addEventListener("click", function () { openCharModal(btn.dataset.edit, null); });
     });
-    document.querySelectorAll("[data-hp-delta]").forEach(function (btn) {
+    root.querySelectorAll("[data-hp-delta]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         changeCharHp(btn.dataset.player, parseInt(btn.dataset.hpDelta, 10));
       });
     });
-    document.querySelectorAll("[data-hit-dice-delta]").forEach(function (btn) {
+    root.querySelectorAll("[data-hit-dice-delta]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         changeHitDice(btn.dataset.player, parseInt(btn.dataset.hitDiceDelta, 10));
       });
     });
-    document.querySelectorAll("[data-death-save]").forEach(function (btn) {
+    root.querySelectorAll("[data-death-save]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         setDeathSave(btn.dataset.player, btn.dataset.deathSave, parseInt(btn.dataset.deathN, 10));
       });
@@ -12416,6 +12483,7 @@
     document.querySelectorAll("[data-bg-test]").forEach(function (btn) {
       btn.addEventListener("click", function () { setBackgroundTest(btn.dataset.bgTest); });
     });
+    updateBgTestButtons();
 
     // ---------- floating hamburger menu ----------
     // The tab grid is gone. One button floats bottom-right; tapping it
@@ -12511,7 +12579,11 @@
     // floating button.
     var homeBtn = $("home-btn");
     if (homeBtn) {
-      homeBtn.addEventListener("click", function () { switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
+      // Fix-batch #37: the home button also resets the home view to
+      // the campaign view first. Without it, tapping home from the
+      // profile view only reloaded the profile view, so the button
+      // looked dead. Same pattern the campaign card tap uses.
+      homeBtn.addEventListener("click", function () { setHomeView("campaign"); switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
     }
 
     // ---------- floating music button ----------

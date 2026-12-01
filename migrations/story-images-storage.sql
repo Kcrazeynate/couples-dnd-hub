@@ -24,16 +24,26 @@
 -- The app stores the object PATH in fields, never a full URL:
 -- <account id>/<kind>/<random uuid>.<ext>. The board projection
 -- builds the public URL from a validated path, so an author
--- cannot point the board at an external URL. The board projection
--- returns the cover and the portrait only for items that are not
--- hidden from the board. Encounters are never shared, so enemy
--- images never leave the author's account.
+-- cannot point the board at an external URL or at another DM's
+-- image: the path must be the story owner's own folder, the
+-- cover or portrait kind, a random UUID filename, and an allowed
+-- extension. The board projection returns the cover and the
+-- portrait only for items that are not hidden from the board,
+-- and hidden is fail-closed: an item shows only when hidden is
+-- explicitly false or missing, so an odd value hides the item
+-- instead of publishing it. Encounters are never shared, so
+-- enemy images never leave the author's account.
 --
 -- There is no public select policy on storage.objects: a public
 -- bucket serves files by URL without one, and a select policy
 -- would let anyone enumerate every object through the Storage
--- list API. Uploads go into a folder named with the DM's own
--- account id, so one DM cannot overwrite another DM's images.
+-- list API. Chunk 1 also drops the old "Story images public read"
+-- policy from the first version of this file, in case that version
+-- ever ran. Uploads go into a folder named with the DM's own
+-- account id, so one DM cannot overwrite another DM's images,
+-- and the policies check the kind folder too: only cover and
+-- portrait kinds in the public bucket, only enemy and map kinds
+-- in the private one.
 
 -- Chunk 1: the buckets and their storage policies.
 begin;
@@ -46,20 +56,30 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('story-images-private', 'story-images-private', false, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 
+-- The old public listing policy from the first version of this
+-- file is dropped here, in case that version ever ran: without
+-- the drop it would keep letting anyone enumerate the public
+-- bucket even though this version never creates it.
+drop policy if exists "Story images public read" on storage.objects;
+
 -- Only a signed-in DM may upload, and only into a folder named
--- with their own account id. The same rule covers both buckets:
--- the app uploads covers and portraits to the public bucket and
--- enemy images and maps to the private bucket.
+-- with their own account id, and only the kinds that belong in
+-- that bucket: covers and portraits in the public bucket, enemy
+-- images and maps in the private one. A client bug cannot put
+-- an enemy image where the board can see it.
 drop policy if exists "Story images own upload" on storage.objects;
 create policy "Story images own upload" on storage.objects
   for insert to authenticated
-  with check (bucket_id in ('story-images', 'story-images-private') and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (
+    (bucket_id = 'story-images' and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('cover', 'portrait'))
+    or (bucket_id = 'story-images-private' and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('enemy', 'map'))
+  );
 
+-- There is no update policy: the app only uploads new objects
+-- (upsert is false), it never updates one, so nothing can move
+-- an object between buckets or rename it in place. The old
+-- policy is dropped here, in case it exists.
 drop policy if exists "Story images own update" on storage.objects;
-create policy "Story images own update" on storage.objects
-  for update to authenticated
-  using (bucket_id in ('story-images', 'story-images-private') and (storage.foldername(name))[1] = auth.uid()::text)
-  with check (bucket_id in ('story-images', 'story-images-private') and (storage.foldername(name))[1] = auth.uid()::text);
 
 drop policy if exists "Story images own delete" on storage.objects;
 create policy "Story images own delete" on storage.objects
@@ -74,7 +94,7 @@ create policy "Story images own delete" on storage.objects
 drop policy if exists "Story private images own read" on storage.objects;
 create policy "Story private images own read" on storage.objects
   for select to authenticated
-  using (bucket_id = 'story-images-private' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'story-images-private' and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('enemy', 'map'));
 
 commit;
 
@@ -85,6 +105,25 @@ commit;
 -- stay out of the projection entirely, as before).
 -- The function is dropped first because its return type changes.
 begin;
+
+-- One strict allowlist for story image paths, used by the cover
+-- and the NPC portrait so the two cannot drift apart. A path is
+-- valid only when it is the story owner's own folder, the cover
+-- or portrait kind, a random UUID filename, and one of the four
+-- allowed image extensions. Anything else returns null, so a bad
+-- value never points a visitor's browser at an external address
+-- or at another DM's image.
+create or replace function public.story_image_public_url(p_owner uuid, p_path text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when p_path ~ ('^' || p_owner::text || '/(cover|portrait)/[0-9a-f-]{36}\.(jpe?g|png|webp|gif)$')
+    then 'https://lstaouwvgalwceswnwvi.supabase.co/storage/v1/object/public/story-images/' || p_path
+  end
+$$;
 
 drop function if exists public.list_shared_stories();
 
@@ -113,17 +152,10 @@ as $$
     case when coalesce(s.visibility ->> 'hook_alt', 'player') = 'player' then s.hook_alt end,
     case when coalesce(s.visibility ->> 'players_know', 'player') = 'player' then s.players_know end,
     case when s.visibility ->> 'structure' = 'player' then s.structure end,
-    -- The stored cover is an object path, never a URL: build the
-    -- public URL only when the path is plain (no scheme, no
-    -- parent traversal, no leading slash, not empty). Anything
-    -- else returns null, so a bad value never points a visitor's
-    -- browser at an external address.
-    case when coalesce(s.fields ->> 'cover_image', '') <> ''
-      and (s.fields ->> 'cover_image') not like '%://%'
-      and (s.fields ->> 'cover_image') not like '%..%'
-      and left(s.fields ->> 'cover_image', 1) <> '/'
-      then 'https://lstaouwvgalwceswnwvi.supabase.co/storage/v1/object/public/story-images/' || (s.fields ->> 'cover_image')
-    end,
+    -- The stored cover is an object path, never a URL. The
+    -- helper builds the public URL only for a path the story
+    -- owner actually owns; anything else returns null.
+    public.story_image_public_url(s.owner_id, s.fields ->> 'cover_image'),
     coalesce(s.checklist, '{}'::jsonb),
     jsonb_build_object(
       'locations', case when jsonb_typeof(s.fields -> 'locations') = 'array' then coalesce((
@@ -134,24 +166,18 @@ as $$
           'map_section', v ->> 'map_section'
         ))
         from jsonb_array_elements(s.fields -> 'locations') as loc(v)
-        where coalesce(v ->> 'hidden', 'false') not in ('true', 't', '1')
+        where coalesce(lower(v ->> 'hidden'), 'false') = 'false'
       ), '[]'::jsonb) else '[]'::jsonb end,
       'npcs', case when jsonb_typeof(s.fields -> 'npcs') = 'array' then coalesce((
         select jsonb_agg(jsonb_build_object(
           'name', v ->> 'name',
           'role', v ->> 'role',
-          -- The portrait is validated the same way as the cover:
-          -- a plain object path becomes a public URL, anything
-          -- else becomes null.
-          'portrait', case when coalesce(v ->> 'portrait', '') <> ''
-            and (v ->> 'portrait') not like '%://%'
-            and (v ->> 'portrait') not like '%..%'
-            and left(v ->> 'portrait', 1) <> '/'
-            then 'https://lstaouwvgalwceswnwvi.supabase.co/storage/v1/object/public/story-images/' || (v ->> 'portrait')
-          end
+          -- The portrait is validated the same way as the cover,
+          -- through the same helper, so the two cannot drift.
+          'portrait', public.story_image_public_url(s.owner_id, v ->> 'portrait')
         ))
         from jsonb_array_elements(s.fields -> 'npcs') as npc(v)
-        where coalesce(v ->> 'hidden', 'false') not in ('true', 't', '1')
+        where coalesce(lower(v ->> 'hidden'), 'false') = 'false'
       ), '[]'::jsonb) else '[]'::jsonb end,
       'quests', case when jsonb_typeof(s.fields -> 'quests') = 'array' then coalesce((
         select jsonb_agg(jsonb_build_object(
@@ -160,7 +186,7 @@ as $$
           'reward', v ->> 'reward'
         ))
         from jsonb_array_elements(s.fields -> 'quests') as q(v)
-        where coalesce(v ->> 'hidden', 'false') not in ('true', 't', '1')
+        where coalesce(lower(v ->> 'hidden'), 'false') = 'false'
       ), '[]'::jsonb) else '[]'::jsonb end
     ),
     (

@@ -4137,7 +4137,7 @@
       var meta = (s.status === "ready" ? "Ready to run" : "Draft") + (s.updated_at ? " · Updated " + escapeHtml(fmtTime(s.updated_at)) : "");
       if (s.campaign_id) meta += " · Started as a campaign";
       if (s.shared) meta += " · Shared on the Mission Board";
-      var cover = (s.fields && s.fields.cover_image) || "";
+      var cover = storyPublicImageUrl((s.fields && s.fields.cover_image) || "");
       return '<div class="card">' +
         (cover ? '<img class="story-list-cover" src="' + escapeHtml(cover) + '" alt="">' : "") +
         '<p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
@@ -4430,7 +4430,14 @@
       // reads it back like any other field; the file input only
       // uploads, it never carries the value itself.
       html += '<input type="hidden" data-f="' + f.key + '" value="' + escapeHtml(value) + '">';
-      if (value) html += '<img class="story-img-preview" src="' + escapeHtml(value) + '" alt="">';
+      // NPC portraits live in the public bucket, so the preview
+      // URL is built right away. Enemy images live in the private
+      // bucket: the preview is drawn without a src, and the signed
+      // URL lands on it after the editor renders.
+      if (value) {
+        if (key === "npcs") html += '<img class="story-img-preview" src="' + escapeHtml(storyPublicImageUrl(value)) + '" alt="">';
+        else html += '<img class="story-img-preview" data-story-private-img="' + escapeHtml(value) + '" alt="">';
+      }
       html += '<span class="row"><label class="story-upload-btn">Upload ' + f.label.toLowerCase() + '<input type="file" accept="image/*" data-story-image-upload data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '" style="display:none;"></label>';
       if (value) html += '<button type="button" data-story-image-remove data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '">Remove image</button>';
       html += '</span><p class="hint" data-story-image-note data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '"></p>';
@@ -4521,7 +4528,11 @@
       '<img src="' + escapeHtml(img) + '" alt="Map preview" style="display:block;width:100%;height:auto;">' + dots + '</div>' + note;
   }
 
-  function renderStoryMapPreview(rowEl) {
+  // The map image is resolved when the preview renders: a
+  // stored upload path needs a signed URL, while a legacy asset
+  // path or full URL is used as-is. The preview is skipped if
+  // the row picked another map while the URL was resolving.
+  async function renderStoryMapPreview(rowEl) {
     var preview = rowEl.querySelector(".story-map-preview");
     if (!preview) return;
     var mapSel = rowEl.querySelector('[data-f="map_id"]');
@@ -4536,7 +4547,11 @@
       return;
     }
     var markers = storyMapMarkersCache[mapId] || [];
-    preview.innerHTML = storyMapPreviewHtml(map, markers, section);
+    var imgUrl = await storyMapImageUrl(map);
+    if (!preview.isConnected) return;
+    var stillSel = rowEl.querySelector('[data-f="map_id"]');
+    if (!stillSel || String(stillSel.value) !== String(mapId)) return;
+    preview.innerHTML = storyMapPreviewHtml({ image_url: imgUrl }, markers, section);
     preview.querySelectorAll("[data-story-region]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var secSel = rowEl.querySelector('[data-f="map_section"]');
@@ -4548,19 +4563,30 @@
     });
   }
 
-  // Image uploads (fix-batch #19 and #29): one Storage bucket
-  // holds the cover photo, NPC portraits, enemy images, and maps.
-  // The file goes up as soon as it is picked, into a folder named
-  // with the DM's own account id, and the public URL is stored on
-  // the story or the map row. Until the storage migration runs the
-  // bucket does not exist, and the upload says so plainly instead
-  // of failing silently.
+  // Image uploads (fix-batch #19 and #29): two Storage buckets
+  // hold the images a DM uploads for a story. The public bucket
+  // holds the cover photo and NPC portraits, the images the
+  // public board shows. The private bucket holds enemy images
+  // and maps, which never leave the author's account and are
+  // viewed through signed URLs. The file goes up as soon as it
+  // is picked, into a folder named with the DM's own account
+  // id, under a random filename, and only the object path is
+  // stored on the story or the map row, never a full URL. Until
+  // the storage migration runs the buckets do not exist, and the
+  // upload says so plainly instead of failing silently.
   var STORY_IMAGE_BUCKET = "story-images";
+  var STORY_IMAGE_PRIVATE_BUCKET = "story-images-private";
   var STORY_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
   var STORY_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-  function storyImageSafeName(name) {
-    var base = String(name || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
-    return base || "image";
+  var STORY_IMAGE_EXT_BY_TYPE = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+  function storyImageRandomName(ext) {
+    var id = "";
+    if (window.crypto && window.crypto.randomUUID) id = window.crypto.randomUUID();
+    else id = Date.now().toString(36) + "-" + Math.floor(Math.random() * 0x100000000).toString(36);
+    return id + "." + ext;
+  }
+  function storyImageBucketForKind(kind) {
+    return (kind === "enemy" || kind === "map") ? STORY_IMAGE_PRIVATE_BUCKET : STORY_IMAGE_BUCKET;
   }
   async function storyUploadImage(file, kind) {
     if (!currentUser) return { error: "Sign in to upload images." };
@@ -4570,8 +4596,9 @@
     if (file.size > STORY_IMAGE_MAX_BYTES) {
       return { error: "That image is over 5 MB. Pick a smaller one." };
     }
-    var path = currentUser.id + "/" + kind + "/" + Date.now() + "-" + storyImageSafeName(file.name);
-    var up = await db.storage.from(STORY_IMAGE_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    var bucket = storyImageBucketForKind(kind);
+    var path = currentUser.id + "/" + kind + "/" + storyImageRandomName(STORY_IMAGE_EXT_BY_TYPE[file.type] || "jpg");
+    var up = await db.storage.from(bucket).upload(path, file, { contentType: file.type, upsert: false });
     if (up.error) {
       var msg = String((up.error && up.error.message) || "");
       if (msg.indexOf("Bucket not found") !== -1 || msg.indexOf("not found") !== -1) {
@@ -4579,10 +4606,51 @@
       }
       return { error: "Could not upload that image. Check the connection and try again." };
     }
+    return { path: path, bucket: bucket };
+  }
+  // The public URL for a stored path in the public bucket. A
+  // full URL stored by an older build passes through unchanged.
+  function storyPublicImageUrl(path) {
+    if (!path) return "";
+    if (path.indexOf("http://") === 0 || path.indexOf("https://") === 0) return path;
     var pub = db.storage.from(STORY_IMAGE_BUCKET).getPublicUrl(path);
-    var url = pub && pub.data && pub.data.publicUrl;
-    if (!url) return { error: "Could not upload that image. Check the connection and try again." };
-    return { url: url };
+    return (pub && pub.data && pub.data.publicUrl) || "";
+  }
+  // A signed URL for a stored path in the private bucket, good
+  // for an hour. Signed URLs are cached per path so a re-render
+  // does not sign the same file again.
+  var storySignedUrlCache = {};
+  function storySignedImageUrl(path) {
+    if (!path) return Promise.resolve("");
+    if (path.indexOf("http://") === 0 || path.indexOf("https://") === 0) return Promise.resolve(path);
+    var hit = storySignedUrlCache[path];
+    if (hit && hit.expires > Date.now() + 60000) return hit.promise;
+    var promise = db.storage.from(STORY_IMAGE_PRIVATE_BUCKET).createSignedUrl(path, 3600).then(function (res) {
+      var url = res && res.data && res.data.signedUrl;
+      return url || "";
+    }).catch(function () { return ""; });
+    storySignedUrlCache[path] = { promise: promise, expires: Date.now() + 3300 * 1000 };
+    return promise;
+  }
+  // Fill in every private image preview in a rendered editor:
+  // the preview is drawn without a src, and the signed URL lands
+  // on it as soon as it is ready.
+  function storyResolvePrivateImages(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-story-private-img]").forEach(function (img) {
+      var path = img.getAttribute("data-story-private-img");
+      if (!path) return;
+      storySignedImageUrl(path).then(function (url) { if (url) img.src = url; });
+    });
+  }
+  // The display URL for a map row. Legacy maps keep their asset
+  // path or full URL as-is; a stored path is a private-bucket
+  // upload and needs a signed URL.
+  function storyMapImageUrl(map) {
+    var url = (map && map.image_url) || "";
+    if (!url) return Promise.resolve("");
+    if (url.indexOf("http://") === 0 || url.indexOf("https://") === 0 || url.indexOf("assets/") === 0 || url.charAt(0) === "/") return Promise.resolve(url);
+    return storySignedImageUrl(url);
   }
   function storyMapNameFromFile(name) {
     var base = String(name || "").replace(/\.[^.]*$/, "").replace(/[-_]+/g, " ").trim();
@@ -4599,7 +4667,7 @@
     var html = '<h3>Cover photo</h3><div class="card">' +
       '<span class="story-field-head-label"><span>Cover photo</span>' + storyHelpBtnHtml("cover_image") + '</span>' +
       '<p class="hint">The picture on the story\'s board card. It is player-facing, so pick something that sells the adventure without giving away a twist.</p>';
-    if (cover) html += '<img class="story-cover-preview" src="' + escapeHtml(cover) + '" alt="Cover photo">';
+    if (cover) html += '<img class="story-cover-preview" src="' + escapeHtml(storyPublicImageUrl(cover)) + '" alt="Cover photo">';
     html += '<span class="row"><label class="story-upload-btn">Upload cover photo<input type="file" accept="image/*" data-story-cover-upload style="display:none;"></label>';
     if (cover) html += '<button type="button" data-story-cover-remove>Remove cover</button>';
     html += '</span><p class="hint" id="story-cover-note"></p></div>';
@@ -4720,7 +4788,7 @@
       }
       collectStoryForm();
       if (!currentStory.fields) currentStory.fields = {};
-      currentStory.fields.cover_image = res.url;
+      currentStory.fields.cover_image = res.path;
       storyMarkDirty();
       renderStoryEditor();
     });
@@ -4747,7 +4815,7 @@
         }
         collectStoryForm();
         if (!currentStory.fields[list] || !currentStory.fields[list][idx]) return;
-        currentStory.fields[list][idx][field] = res.url;
+        currentStory.fields[list][idx][field] = res.path;
         storyMarkDirty();
         renderStoryEditor();
       });
@@ -4784,7 +4852,7 @@
           return;
         }
         var name = storyMapNameFromFile(file.name);
-        var ins = await db.from("maps").insert({ name: name, image_url: res.url, campaign_id: campId }).select("id").single();
+        var ins = await db.from("maps").insert({ name: name, image_url: res.path, campaign_id: campId }).select("id").single();
         if (ins.error || !ins.data) {
           if (note) { note.className = "error"; note.textContent = "Could not save the map. Check the connection and try again."; }
           input.value = "";
@@ -4792,7 +4860,7 @@
         }
         var campName = "";
         myCampaigns.forEach(function (c) { if (c.id === campId) campName = c.name; });
-        storyMaps.push({ id: ins.data.id, name: name, image_url: res.url, campaign_id: campId, campaign_name: campName });
+        storyMaps.push({ id: ins.data.id, name: name, image_url: res.path, campaign_id: campId, campaign_name: campName });
         collectStoryForm();
         if (!currentStory.fields.locations || !currentStory.fields.locations[idx]) return;
         currentStory.fields.locations[idx].map_id = ins.data.id;
@@ -4839,6 +4907,9 @@
     editor.querySelectorAll('.story-list-row[data-list="locations"]').forEach(function (rowEl) {
       renderStoryMapPreview(rowEl);
     });
+    // Private image previews (enemy images) are drawn without a
+    // src and filled in here, once the editor is on the page.
+    storyResolvePrivateImages(editor);
     var draftBtn = $("story-ai-draft-btn");
     if (draftBtn) draftBtn.addEventListener("click", storyAiDraft);
     var parseBtn = $("story-ai-parse-btn");
@@ -11357,7 +11428,8 @@
     var map = mapsList.find(function (m) { return m.id === currentMapId; });
     if (!map) return;
     var wrap = $("map-wrap");
-    wrap.style.backgroundImage = map.image_url ? 'url("' + map.image_url + '")' : "none";
+    var mapImg = await storyMapImageUrl(map);
+    wrap.style.backgroundImage = mapImg ? 'url("' + mapImg + '")' : "none";
     // The DM sees the map art through the fog (see styles.css
     // .map-dm), so the map fills the frame at any zoom, including
     // full screen at 3x, instead of reading as a small lit patch in

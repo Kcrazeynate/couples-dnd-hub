@@ -5505,6 +5505,13 @@
           storyStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("") +
           "</select></label></p>";
       }
+      // Who can join: same choice as Campaign Settings, Invite.
+      // Private is the default. Public means the campaign is listed
+      // on the Mission Board; private means only the party can see it.
+      html += '<p><label>Who can join <select id="story-start-public">' +
+        '<option value="private" selected>Private: only the party can see it, needs the join code</option>' +
+        '<option value="public">Public: listed on the Mission Board, anyone with the link can join</option>' +
+        '</select></label></p>';
       var hasKey = !!getGeminiApiKey();
       if (hasKey) {
         html += "<p>Your connected AI will run this campaign from the story framework. Nothing else to set up.</p>";
@@ -5583,6 +5590,16 @@
       return;
     }
     var newCampaignId = res.data;
+    // The public/private choice from the review. A new campaign is
+    // private by default, so only a public pick needs a write, and
+    // the Owner update policy lets the owner make it.
+    var pubSel = $("story-start-public");
+    var startIsPublic = pubSel ? pubSel.value === "public" : false;
+    var startPublicFailed = false;
+    if (startIsPublic) {
+      var pubRes = await db.from("campaigns").update({ is_public: true }).eq("id", newCampaignId);
+      if (pubRes.error) startPublicFailed = true;
+    }
     var snap = storySnapshotRow(storyStartSnapshot, newCampaignId);
     var ins = await db.from("stories").insert(snap).select("id").single();
     if (ins.error) {
@@ -5592,19 +5609,20 @@
       storyClearDirty();
       setActiveCampaign(newCampaignId);
       await switchCampaignInPlace(newCampaignId);
-      storyShowStartFailed();
+      storyShowStartFailed(startPublicFailed);
       return;
     }
     await db.from("stories").update({ campaign_id: newCampaignId }).eq("id", storyStartSnapshot.id);
     storyClearDirty();
     setActiveCampaign(newCampaignId);
     await switchCampaignInPlace(newCampaignId);
-    storyShowStartDone();
+    storyShowStartDone(startPublicFailed);
   }
 
-  function storyShowStartDone() {
+  function storyShowStartDone(publicFailed) {
     var body = $("story-start-body");
-    if (body) body.innerHTML = "<p>Started as a campaign. The framework is saved to the campaign, and the campaign AI reads it from there. You are now on the new campaign.</p>";
+    if (body) body.innerHTML = "<p>Started as a campaign. The framework is saved to the campaign, and the campaign AI reads it from there. You are now on the new campaign.</p>" +
+      (publicFailed ? "<p>The public setting did not save. Change it in Campaign Settings, under Invite.</p>" : "");
     var title = $("story-start-title");
     if (title) title.textContent = "Campaign started";
     var note = $("story-start-note");
@@ -5619,10 +5637,11 @@
   // The campaign started but the snapshot did not save. The
   // framework is shown here to copy by hand, since starting again
   // would make a second campaign.
-  function storyShowStartFailed() {
+  function storyShowStartFailed(publicFailed) {
     var body = $("story-start-body");
     if (body) {
       body.innerHTML = "<p>The campaign started, but the framework did not save to it. Copy it below and paste it into your AI by hand.</p>" +
+        (publicFailed ? "<p>The public setting did not save either. Change it in Campaign Settings, under Invite.</p>" : "") +
         '<p><textarea id="story-start-framework" readonly rows="12">' + escapeHtml(storyFrameworkText(storyStartSnapshot)) + "</textarea></p>" +
         '<div class="row"><button type="button" id="story-start-copy-btn">Copy framework</button></div>';
       var copyBtn = $("story-start-copy-btn");

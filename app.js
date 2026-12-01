@@ -381,12 +381,15 @@
       if (!c || !modal) return;
       currentId = id;
       boardDetailCampaign = null;
+      boardDetailStory = null;
       var img = $("campaign-detail-img");
       img.src = c.image;
       img.alt = c.title + " artwork";
       img.style.display = "";
       $("campaign-detail-title").textContent = c.title;
       $("campaign-detail-desc").textContent = c.description;
+      var extra = $("campaign-detail-extra");
+      if (extra) { extra.innerHTML = ""; extra.classList.add("hidden"); }
       var tags = $("campaign-detail-tags");
       if (tags) {
         tags.innerHTML = boardCategoryTags(c.categories || []).join("");
@@ -414,6 +417,9 @@
       modal.classList.add("hidden");
       currentId = null;
       boardDetailCampaign = null;
+      boardDetailStory = null;
+      var extra = $("campaign-detail-extra");
+      if (extra) { extra.innerHTML = ""; extra.classList.add("hidden"); }
     }
 
     if (closeBtn) closeBtn.addEventListener("click", closeCampaignDetail);
@@ -429,6 +435,17 @@
     });
     if (startBtn) {
       startBtn.addEventListener("click", function () {
+        // A shared story open in this modal starts a campaign
+        // from it (Stage 5): the story is copied by the database,
+        // so the board never holds the full story. A visitor is
+        // asked for an account first.
+        if (boardDetailStory) {
+          var story = boardDetailStory;
+          closeCampaignDetail();
+          if (!currentUser) { showGate("signup"); return; }
+          sharedStoryOpenStart(story);
+          return;
+        }
         // A board campaign open in this modal joins instead of
         // starting: the Join flow asks a visitor for an account
         // first, and a signed-in player joins through the code
@@ -2964,6 +2981,7 @@
   ];
 
   var boardDetailCampaign = null;
+  var boardDetailStory = null;
   var openStarterDetail = null;
   var boardData = null;
   var boardState = { search: "", filters: [] };
@@ -3078,13 +3096,54 @@
   }
 
   function boardAvg(c) {
+    if (c.kind === "story") {
+      var sagg = boardData && boardData.storyRatings ? boardData.storyRatings[c.id] : null;
+      return sagg || { count: 0, sum: 0, avg: null, mine: null };
+    }
     var agg = boardData && boardData.ratings ? boardData.ratings[c.id] : null;
     return agg || { count: 0, sum: 0, avg: null, mine: null };
   }
 
   function boardPlayerCount(c) {
+    // A shared story carries its player count from the board
+    // function (distinct players across campaigns started from
+    // it), so it is known even to visitors.
+    if (c.kind === "story") return (typeof c.players === "number" ? c.players : 0);
     if (!boardData || !boardData.playersReady) return null;
     return boardData.players[c.id] || 0;
+  }
+
+  // Every board item, public campaigns plus shared stories, so the
+  // rows sort and filter them together.
+  function boardAllItems() {
+    var campaigns = (boardData && boardData.campaigns) || [];
+    var stories = (boardData && boardData.sharedStories) || [];
+    return campaigns.concat(stories);
+  }
+
+  function storyLevelText(s) {
+    if (s.level_min && s.level_max) return s.level_min === s.level_max ? "Level " + s.level_min : "Levels " + s.level_min + " to " + s.level_max;
+    if (s.level_min) return "Level " + s.level_min + "+";
+    if (s.level_max) return "Up to level " + s.level_max;
+    return "";
+  }
+
+  function boardStoryCardHTML(c) {
+    var agg = boardAvg(c);
+    var players = boardPlayerCount(c);
+    var meta = [];
+    if (agg.count) meta.push(boardStarsText(agg.avg) + " " + agg.avg.toFixed(1) + " (" + agg.count + ")");
+    else meta.push("No ratings yet");
+    if (players !== null) meta.push(players + (players === 1 ? " player" : " players"));
+    var levels = storyLevelText(c);
+    return '<article class="campaign-card board-card" tabindex="0" role="button" data-board-story="' + escapeHtml(c.id) + '" aria-label="' + escapeHtml(c.name) + '. Community story. View details.">' +
+      '<div class="campaign-card-body">' +
+      '<h3>' + escapeHtml(c.name) + '</h3>' +
+      '<p class="meta">by ' + escapeHtml(boardCreatorName(c)) + '</p>' +
+      '<p class="board-tags"><span class="board-tag">Community story</span>' + (levels ? '<span class="board-tag">' + escapeHtml(levels) + '</span>' : "") + '</p>' +
+      (c.blurb ? '<p>' + escapeHtml(c.blurb) + '</p>' : "") +
+      '<p class="board-meta">' + escapeHtml(meta.join(" · ")) + '</p>' +
+      '</div></article>';
   }
 
   function boardPopularScore(c) {
@@ -3109,7 +3168,7 @@
   // crashing. Ratings, player counts, and creator names need a
   // signed-in user; visitors get the campaigns without them.
   async function loadBoardData() {
-    var data = { campaigns: [], ratings: {}, players: {}, creators: {}, myLookingFor: [], dbReady: true, ratingsReady: true, playersReady: true };
+    var data = { campaigns: [], sharedStories: [], ratings: {}, storyRatings: {}, players: {}, creators: {}, myLookingFor: [], dbReady: true, ratingsReady: true, storyRatingsReady: true, playersReady: true, sharedStoriesReady: true };
     var res = await db.from("campaigns").select("id, name, owner_id, created_at, is_public, categories, completed_at").order("created_at", { ascending: false });
     if (res.error) {
       var res2 = await db.from("campaigns").select("id, name, owner_id, created_at").order("created_at", { ascending: false });
@@ -3133,6 +3192,32 @@
       if (c.is_public === null) return true;
       return c.is_public === true;
     });
+    // Shared stories (Stage 5): the board listing comes from the
+    // list_shared_stories function, which returns only the
+    // player-facing projection, never DM-only content. If the Stage
+    // 5 migration has not run yet the RPC errors and the board
+    // simply shows no shared stories instead of crashing. Visitors
+    // see them too: the function is public board content.
+    try {
+      var shared = await db.rpc("list_shared_stories");
+      if (shared.error) { data.sharedStoriesReady = false; }
+      else {
+        data.sharedStories = (shared.data || []).map(function (s) {
+          return {
+            id: s.id, kind: "story", name: s.title || "Untitled story", title: s.title || "Untitled story",
+            owner_id: s.owner_id, created_at: s.shared_at || s.created_at, shared_at: s.shared_at || null,
+            is_public: true, categories: [], completed_at: null,
+            blurb: s.blurb || "", level_min: s.level_min, level_max: s.level_max,
+            party_size: s.party_size, start_level: s.start_level,
+            setting: s.setting || "", tone: s.tone || "", length: s.length || "",
+            hook: s.hook || "", hook_alt: s.hook_alt || "", players_know: s.players_know || "",
+            structure: s.structure || "", checklist: s.checklist || {},
+            fields: s.fields || { locations: [], npcs: [], quests: [] },
+            players: (typeof s.players === "number" ? s.players : (parseInt(s.players, 10) || 0))
+          };
+        });
+      }
+    } catch (e) { data.sharedStoriesReady = false; }
     if (!currentUser) return data;
     try {
       var r = await db.from("campaign_ratings").select("campaign_id, user_id, rating");
@@ -3151,6 +3236,23 @@
         });
       }
     } catch (e) { data.ratingsReady = false; }
+    try {
+      var sr = await db.from("story_ratings").select("story_id, user_id, rating");
+      if (sr.error) { data.storyRatingsReady = false; }
+      else {
+        (sr.data || []).forEach(function (row) {
+          var agg = data.storyRatings[row.story_id] || { count: 0, sum: 0, avg: null, mine: null };
+          agg.count += 1;
+          agg.sum += row.rating;
+          if (row.user_id === currentUser.id) agg.mine = row.rating;
+          data.storyRatings[row.story_id] = agg;
+        });
+        Object.keys(data.storyRatings).forEach(function (id) {
+          var agg = data.storyRatings[id];
+          agg.avg = agg.count ? agg.sum / agg.count : null;
+        });
+      }
+    } catch (e) { data.storyRatingsReady = false; }
     try {
       var p = await db.from("campaign_players").select("campaign_id");
       if (p.error) { data.playersReady = false; }
@@ -3245,6 +3347,12 @@
       '</div></article>';
   }
 
+  // A board item is a public campaign or a shared story; the card
+  // depends on which one it is.
+  function boardItemCardHTML(c) {
+    return c.kind === "story" ? boardStoryCardHTML(c) : boardCampaignCardHTML(c);
+  }
+
   function boardRowHTML(title, cardsHTML, emptyText) {
     var inner = cardsHTML.length ? cardsHTML.join("") : '<p class="empty">' + escapeHtml(emptyText) + '</p>';
     return '<div class="board-row">' +
@@ -3254,11 +3362,11 @@
   }
 
   function boardRowsHTML() {
-    var campaigns = (boardData && boardData.campaigns) || [];
+    var campaigns = boardAllItems();
     var html = "";
     html += boardRowHTML("Starters", STARTER_CAMPAIGNS.map(boardStarterCardHTML), "");
-    html += boardRowHTML("Most popular", boardByPopular(campaigns).slice(0, 10).map(boardCampaignCardHTML), "No public campaigns yet.");
-    html += boardRowHTML("New", boardByNew(campaigns).slice(0, 10).map(boardCampaignCardHTML), "No public campaigns yet.");
+    html += boardRowHTML("Most popular", boardByPopular(campaigns).slice(0, 10).map(boardItemCardHTML), "No public campaigns yet.");
+    html += boardRowHTML("New", boardByNew(campaigns).slice(0, 10).map(boardItemCardHTML), "No public campaigns yet.");
     if (currentUser) {
       var mine = (boardData && boardData.myLookingFor) || [];
       if (!mine.length) {
@@ -3270,22 +3378,22 @@
         var starterMatches = STARTER_CAMPAIGNS.filter(function (c) {
           return (c.categories || []).some(function (v) { return mine.indexOf(v) !== -1; });
         });
-        var cards = starterMatches.map(boardStarterCardHTML).concat(matches.map(boardCampaignCardHTML));
+        var cards = starterMatches.map(boardStarterCardHTML).concat(matches.map(boardItemCardHTML));
         html += boardRowHTML("Matches for you", cards, "No campaigns match your picks yet.");
       }
     }
-    html += boardRowHTML("All", boardByNew(campaigns).map(boardCampaignCardHTML), "No public campaigns yet.");
+    html += boardRowHTML("All", boardByNew(campaigns).map(boardItemCardHTML), "No public campaigns yet.");
     return html;
   }
 
   function boardResultsHTML() {
-    var campaigns = (boardData && boardData.campaigns) || [];
+    var campaigns = boardAllItems();
     var matches = campaigns.filter(function (c) { return boardMatchesFilter(c) && boardMatchesSearch(c); });
     var starters = STARTER_CAMPAIGNS.filter(function (c) { return boardMatchesFilter(c) && boardMatchesSearch(c); });
     var total = matches.length + starters.length;
     var head = '<h3>Results</h3><p class="hint">' + total + (total === 1 ? " campaign matches." : " campaigns match.") + '</p>';
     if (!total) return head + '<p class="empty">No campaigns match that search. Try fewer filters or a different name.</p>';
-    return head + '<div class="list">' + starters.map(boardStarterCardHTML).join("") + matches.map(boardCampaignCardHTML).join("") + '</div>';
+    return head + '<div class="list">' + starters.map(boardStarterCardHTML).join("") + matches.map(boardItemCardHTML).join("") + '</div>';
   }
 
   // Render the board into a container (the tab panel or the store
@@ -3327,6 +3435,8 @@
         }
         var card = e.target.closest ? e.target.closest("[data-board-campaign]") : null;
         if (card) { openBoardCampaignDetail(card.dataset.boardCampaign); return; }
+        var story = e.target.closest ? e.target.closest("[data-board-story]") : null;
+        if (story) { openSharedStoryDetail(story.dataset.boardStory); return; }
         var starter = e.target.closest ? e.target.closest("[data-board-starter]") : null;
         if (starter && openStarterDetail) openStarterDetail(starter.dataset.boardStarter);
       });
@@ -3334,6 +3444,8 @@
         if (e.key !== "Enter" && e.key !== " ") return;
         var card = e.target.closest ? e.target.closest("[data-board-campaign]") : null;
         if (card) { e.preventDefault(); openBoardCampaignDetail(card.dataset.boardCampaign); return; }
+        var story = e.target.closest ? e.target.closest("[data-board-story]") : null;
+        if (story) { e.preventDefault(); openSharedStoryDetail(story.dataset.boardStory); return; }
         var starter = e.target.closest ? e.target.closest("[data-board-starter]") : null;
         if (starter && openStarterDetail) { e.preventDefault(); openStarterDetail(starter.dataset.boardStarter); }
       });
@@ -3417,12 +3529,15 @@
     ((boardData && boardData.campaigns) || []).forEach(function (x) { if (x.id === id) c = x; });
     if (!c) return;
     boardDetailCampaign = c;
+    boardDetailStory = null;
     var modal = $("campaign-modal");
     if (!modal) return;
     var img = $("campaign-detail-img");
     if (img) img.style.display = "none";
     $("campaign-detail-title").textContent = c.name;
     $("campaign-detail-desc").textContent = "A campaign looking for players, hosted by " + boardCreatorName(c) + "." + (c.completed_at ? " This campaign is complete." : "");
+    var extra = $("campaign-detail-extra");
+    if (extra) { extra.innerHTML = ""; extra.classList.add("hidden"); }
     var tags = $("campaign-detail-tags");
     if (tags) {
       tags.innerHTML = boardCategoryTags(c.categories).join("");
@@ -3510,6 +3625,139 @@
         var root = boardVisibleRoot();
         if (root) updateBoardRows(root);
         await renderBoardRating(c, box);
+      });
+    });
+  }
+
+  // A shared story open in the campaign detail modal (Stage 5).
+  // The modal is shared with the starters and the public
+  // campaigns: the image hides, the facts show the level range,
+  // source, and length, and the extra block shows the
+  // player-facing hook, what the players know, quests, and places.
+  // Only the player-facing projection is ever in the app for a
+  // shared story: DM-only background, secrets, and the villain
+  // plan never leave the author's account. The action button
+  // starts a campaign from the story, and the rating section rates
+  // the story itself.
+  async function openSharedStoryDetail(id) {
+    var s = null;
+    ((boardData && boardData.sharedStories) || []).forEach(function (x) { if (x.id === id) s = x; });
+    if (!s) return;
+    boardDetailStory = s;
+    boardDetailCampaign = null;
+    var modal = $("campaign-modal");
+    if (!modal) return;
+    var img = $("campaign-detail-img");
+    if (img) img.style.display = "none";
+    $("campaign-detail-title").textContent = s.name;
+    $("campaign-detail-desc").textContent = s.blurb || "No description yet.";
+    var tags = $("campaign-detail-tags");
+    if (tags) {
+      var levels = storyLevelText(s);
+      tags.innerHTML = '<span class="board-tag">Community story</span>' + (levels ? '<span class="board-tag">' + escapeHtml(levels) + '</span>' : "");
+      tags.classList.remove("hidden");
+    }
+    var facts = modal.querySelector(".campaign-facts");
+    if (facts) facts.classList.remove("hidden");
+    $("campaign-detail-levels").textContent = storyLevelText(s) || "Not set";
+    $("campaign-detail-source").textContent = "Community story by " + boardCreatorName(s);
+    $("campaign-detail-sessions").textContent = s.length || "Not set";
+    var extra = $("campaign-detail-extra");
+    if (extra) {
+      var html = "";
+      if (s.hook) html += "<p><strong>The hook:</strong> " + escapeHtml(s.hook) + "</p>";
+      if (s.players_know) html += "<p><strong>What you know:</strong> " + escapeHtml(s.players_know) + "</p>";
+      var quests = (s.fields && s.fields.quests) || [];
+      var shownQuests = quests.filter(function (q) { return q && (q.goal || q.giver); });
+      if (shownQuests.length) {
+        html += "<p><strong>Quests:</strong></p><ul>" + shownQuests.map(function (q) {
+          return "<li>" + escapeHtml(q.goal || "") + (q.giver ? " (" + escapeHtml(q.giver) + ")" : "") + "</li>";
+        }).join("") + "</ul>";
+      }
+      var locs = (s.fields && s.fields.locations) || [];
+      var shownLocs = locs.filter(function (l) { return l && l.name; });
+      if (shownLocs.length) {
+        html += "<p><strong>Places:</strong> " + shownLocs.map(function (l) { return escapeHtml(l.name); }).join(", ") + "</p>";
+      }
+      extra.innerHTML = html;
+      extra.classList.toggle("hidden", !html);
+    }
+    var startBtn = $("campaign-start-btn");
+    if (startBtn) {
+      startBtn.disabled = false;
+      startBtn.textContent = currentUser ? "Start this campaign" : "Sign in to start this campaign";
+    }
+    var note = $("campaign-start-note");
+    if (note) { note.classList.add("hidden"); note.textContent = ""; }
+    var ratingBox = $("campaign-detail-rating");
+    if (ratingBox) {
+      ratingBox.classList.remove("hidden");
+      ratingBox.innerHTML = '<p class="hint">Loading ratings...</p>';
+    }
+    modal.classList.remove("hidden");
+    if (ratingBox) await renderSharedStoryRating(s, ratingBox);
+  }
+
+  // Whether the signed-in user may rate a shared story is decided
+  // by the database, not the app: public.can_rate_story says yes
+  // when the user played in a campaign started from the story, is
+  // not its author, and that campaign is complete, or the user left
+  // it, or all of its quests are Done. It mirrors
+  // can_rate_campaign, and matches the RLS policy on story_ratings.
+  async function sharedStoryRatingEligibility(s) {
+    if (!currentUser) return { eligible: false };
+    try {
+      var res = await db.rpc("can_rate_story", { p_story_id: s.id });
+      if (res.error) return { eligible: false, missing: true };
+      return { eligible: res.data === true };
+    } catch (e) {
+      return { eligible: false, missing: true };
+    }
+  }
+
+  async function renderSharedStoryRating(s, box) {
+    if (!box) return;
+    var agg = (boardData && boardData.storyRatings ? boardData.storyRatings[s.id] : null) || { count: 0, avg: null, mine: null };
+    var head = "<h3>Rating</h3>" +
+      (agg.count ? "<p>" + escapeHtml(boardStarsText(agg.avg)) + " " + agg.avg.toFixed(1) + " (" + agg.count + (agg.count === 1 ? " rating" : " ratings") + ")</p>"
+        : '<p class="hint">No ratings yet.</p>');
+    if (!currentUser) {
+      box.innerHTML = head + '<p class="hint">Sign in to rate this story.</p>';
+      return;
+    }
+    if (!boardData || !boardData.storyRatingsReady) {
+      box.innerHTML = head + '<p class="hint">Ratings need the database update. Run migrations/stage5-board-sharing.sql in the SQL editor first.</p>';
+      return;
+    }
+    var el = await sharedStoryRatingEligibility(s);
+    if (el.missing) {
+      box.innerHTML = head + '<p class="hint">Ratings need the database update. Run migrations/stage5-board-sharing.sql in the SQL editor first.</p>';
+      return;
+    }
+    if (!el.eligible) {
+      box.innerHTML = head + '<p class="hint">Rating opens after you have played in a campaign that ran this story, once it ends or you have left it.</p>';
+      return;
+    }
+    box.innerHTML = head +
+      '<p class="hint">Tap a star to rate it. You can change your rating later.</p>' +
+      '<div class="board-rate-row">' + [1, 2, 3, 4, 5].map(function (n) {
+        return '<button type="button" class="board-star" data-rate="' + n + '" aria-label="Rate ' + n + ' star' + (n > 1 ? 's' : '') + '">' + (agg.mine && n <= agg.mine ? '★' : '☆') + '</button>';
+      }).join("") + '</div>' +
+      '<p class="hint board-rate-note">' + (agg.mine ? 'Your rating: ' + agg.mine + ' of 5 stars.' : '') + '</p>';
+    box.querySelectorAll("[data-rate]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var n = parseInt(btn.dataset.rate, 10);
+        if (!n || n < 1 || n > 5) return;
+        var res = await db.from("story_ratings").upsert({ story_id: s.id, user_id: currentUser.id, rating: n }, { onConflict: "story_id,user_id" });
+        if (res.error) {
+          var noteEl = box.querySelector(".board-rate-note");
+          if (noteEl) noteEl.textContent = "Could not save your rating. Check the connection and try again.";
+          return;
+        }
+        boardData = await loadBoardData();
+        var root = boardVisibleRoot();
+        if (root) updateBoardRows(root);
+        await renderSharedStoryRating(s, box);
       });
     });
   }
@@ -3877,6 +4125,7 @@
     list.innerHTML = visible.map(function (s) {
       var meta = (s.status === "ready" ? "Ready to run" : "Draft") + (s.updated_at ? " · Updated " + escapeHtml(fmtTime(s.updated_at)) : "");
       if (s.campaign_id) meta += " · Started as a campaign";
+      if (s.shared) meta += " · Shared on the Mission Board";
       return '<div class="card"><p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
         '<p class="meta">' + meta + '</p>' +
         '<div class="actions"><button type="button" data-story-open="' + s.id + '">Open</button></div></div>';
@@ -4291,6 +4540,7 @@
       '<option value="ready"' + (s.status === "ready" ? " selected" : "") + '>Ready to run</option></select></span>';
     html += '<button type="button" id="story-start-btn">Start as a campaign</button>';
     html += '</div><p class="hint" id="story-save-note"></p>';
+    html += storyShareHtml();
     editor.innerHTML = html;
     // Dirty tracking (fix-batch #27): any edit to a story field
     // marks the open story unsaved. The listener lives on the
@@ -4352,6 +4602,12 @@
     // the party pick, the AI check, and the copy-on-start handoff.
     var storyStartBtn = $("story-start-btn");
     if (storyStartBtn) storyStartBtn.addEventListener("click", storyOpenStart);
+    // Share to the Mission Board (Stage 5): share a finished story,
+    // or take it down again.
+    var shareBtn = $("story-share-btn");
+    if (shareBtn) shareBtn.addEventListener("click", function () { storyShareToggle(false); });
+    var unshareBtn = $("story-unshare-btn");
+    if (unshareBtn) unshareBtn.addEventListener("click", function () { storyShareToggle(true); });
     editor.querySelectorAll("[data-story-add]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         collectStoryForm();
@@ -4567,6 +4823,59 @@
     storyClearDirty();
     currentStory = null;
     await loadStories();
+  }
+
+  // Share to the Mission Board (Stage 5): the author shares a
+  // finished story, and can unpublish it later. The board shows
+  // only the player-facing projection, never DM-only background,
+  // secrets, or the villain plan. Unpublishing never touches
+  // campaigns already running from the story: they have their own
+  // copies. Sharing needs the Stage 5 database update; until it
+  // runs, the button says so instead of failing silently.
+  function storyShareHtml() {
+    var s = currentStory;
+    var html = '<h3>Share on the Mission Board</h3><div class="card">';
+    html += '<p class="hint">The board shows only the player-facing blurb, levels, setting, hook, what the players know, and the quest and location names. DM-only background, secrets, and the villain plan never leave your account. Campaigns already running from this story keep their own copy if you take it down.</p>';
+    if (!s.id) {
+      html += '<p class="hint">Save the story first, then you can share it.</p>';
+    } else if (s.status !== "ready") {
+      html += '<p class="hint">Mark the story Ready to run before sharing it on the Mission Board.</p>';
+    } else if (s.shared) {
+      html += '<p>This story is shared on the Mission Board.</p><div class="row"><button type="button" id="story-unshare-btn">Remove from the Mission Board</button></div>';
+    } else {
+      html += '<div class="row"><button type="button" id="story-share-btn">Share to the Mission Board</button></div>';
+    }
+    html += '<p class="hint" id="story-share-note"></p></div>';
+    return html;
+  }
+
+  async function storyShareToggle(unshare) {
+    if (!currentStory || !currentStory.id || currentStory.status !== "ready") return;
+    var note = $("story-share-note");
+    var patch = unshare ? { shared: false, shared_at: null } : { shared: true, shared_at: new Date().toISOString() };
+    var res = await db.from("stories").update(patch).eq("id", currentStory.id).select("id").single();
+    if (res.error) {
+      if (note) {
+        var msg = String((res.error && res.error.message) || "");
+        if (res.error.code === "42703" || msg.indexOf("does not exist") !== -1) {
+          note.className = "error";
+          note.textContent = "Sharing needs the database update. Run migrations/stage5-board-sharing.sql in the SQL editor first.";
+        } else {
+          note.className = "error";
+          note.textContent = "Could not share this story. Check the connection and try again.";
+        }
+      }
+      return;
+    }
+    currentStory.shared = !unshare;
+    currentStory.shared_at = unshare ? null : patch.shared_at;
+    await refreshStoryListData();
+    renderStoryEditor();
+    var noteAfter = $("story-share-note");
+    if (noteAfter) {
+      noteAfter.className = "hint";
+      noteAfter.textContent = unshare ? "Removed from the Mission Board. Campaigns already running from it are not affected." : "Shared on the Mission Board.";
+    }
   }
 
   // ---------- Story Creator save safety (fix-batch #27) ----------
@@ -4857,6 +5166,7 @@
     if (title) title.textContent = "Start this story";
     storyStartIsDone = false;
     storyStartSnapshot = null;
+    sharedStoryStart = null;
   }
 
   // Open the Start review: save first so the snapshot and the
@@ -5028,6 +5338,188 @@
         var n = $("story-start-note");
         if (n) { n.className = "hint"; n.textContent = "Copied."; }
       });
+    }
+    var title = $("story-start-title");
+    if (title) title.textContent = "Campaign started";
+    var note = $("story-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    var goBtn = $("story-start-go-btn");
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Done"; }
+    var cancelBtn = $("story-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.add("hidden");
+    storyStartIsDone = true;
+  }
+
+  // ---------- Starting a campaign from a shared story (Stage 5) ----------
+  //
+  // A DM on the Mission Board starts a campaign from a shared story
+  // the same way Stage 4 starts one from their own story, except
+  // the framework copy comes from the database: the board only ever
+  // holds the player-facing projection, so the full story is copied
+  // by copy_shared_story, which checks the story is still shared
+  // and the caller owns the new campaign. The copy is the new DM's
+  // own story (source_story_id points at the original), hidden
+  // from the story list like every snapshot, and the original is
+  // never touched: unpublishing or editing it later does not change
+  // the running campaign.
+
+  var sharedStoryStart = null;
+
+  function sharedStoryMissingChecklist(s) {
+    if (!s) return [];
+    return STORY_CHECKLIST_DEFS.filter(function (d) {
+      return !(s.checklist && s.checklist[d.key] === true);
+    });
+  }
+
+  async function sharedStoryOpenStart(story) {
+    if (!story || !currentUser) return;
+    sharedStoryStart = story;
+    storyStartSnapshot = null;
+    storyStartIsDone = false;
+    var title = $("story-start-title");
+    if (title) title.textContent = "Start this story";
+    var note = $("story-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    await loadMyParties();
+    await loadAiConnection();
+    storyStartDmParties = myParties.filter(function (p) { return p.role === "dm"; });
+    var missing = sharedStoryMissingChecklist(story);
+    storyStartGoText = missing.length ? "Start anyway" : "Start campaign";
+    var body = $("story-start-body");
+    if (body) {
+      var html = "";
+      if (missing.length) {
+        html += "<p><strong>Missing from the adventure check:</strong></p><ul>" +
+          missing.map(function (d) { return "<li>" + escapeHtml(d.label) + "</li>"; }).join("") + "</ul>" +
+          "<p>These are only a warning. Not every story needs every one of these to be interesting and fun, but a fully checked-off list makes a stronger start. You can start anyway.</p>";
+      }
+      if (!storyStartDmParties.length) {
+        html += "<p>You need a party first. Make one in Campaign Settings, then start this story for it.</p>";
+      } else if (storyStartDmParties.length === 1) {
+        html += "<p>Party: " + escapeHtml(storyStartDmParties[0].name || "Party") + "</p>";
+      } else {
+        html += '<p><label>Party <select id="story-start-party">' +
+          storyStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("") +
+          "</select></label></p>";
+      }
+      var hasKey = !!getGeminiApiKey();
+      if (hasKey) {
+        html += "<p>Your connected AI will run this campaign from the story framework. Nothing else to set up.</p>";
+      } else {
+        html += "<p>No AI is connected, or it is switched off. Connect one in Settings, Your AI, and the campaign AI will use it. Or start anyway: the framework will be shown here to copy after the campaign starts.</p>";
+      }
+      body.innerHTML = html;
+    }
+    var goBtn = $("story-start-go-btn");
+    if (goBtn) {
+      goBtn.disabled = !storyStartDmParties.length;
+      goBtn.textContent = storyStartGoText;
+    }
+    var cancelBtn = $("story-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.remove("hidden");
+    var modal = $("story-start-modal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  async function sharedStoryDoStart() {
+    var goBtn = $("story-start-go-btn");
+    var note = $("story-start-note");
+    if (!sharedStoryStart || !currentUser) return;
+    var partyId = null;
+    var sel = $("story-start-party");
+    if (sel) partyId = sel.value;
+    else if (storyStartDmParties.length === 1) partyId = storyStartDmParties[0].id;
+    if (!partyId) {
+      if (note) { note.className = "error"; note.textContent = "Pick a party first."; }
+      return;
+    }
+    if (goBtn) { goBtn.disabled = true; goBtn.textContent = "Starting..."; }
+    var party = partyById(partyId);
+    var oldAction = null;
+    var oldId = party ? party.active_campaign_id : null;
+    if (oldId) {
+      var oldCampaign = null;
+      myCampaigns.forEach(function (c) { if (c.id === oldId) oldCampaign = c; });
+      if (oldCampaign && !oldCampaign.completed_at) {
+        oldAction = await askPartySwitchChoice(oldCampaign.name);
+        if (!oldAction) {
+          if (goBtn) { goBtn.disabled = false; goBtn.textContent = storyStartGoText; }
+          return;
+        }
+      }
+    }
+    var res;
+    try {
+      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: sharedStoryStart.title || "Untitled story", p_old_action: oldAction });
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      if (note) { note.className = "error"; note.textContent = "Could not start the campaign: " + (res.error.message || "try again."); }
+      if (goBtn) { goBtn.disabled = false; goBtn.textContent = storyStartGoText; }
+      return;
+    }
+    var newCampaignId = res.data;
+    var copy;
+    try {
+      copy = await db.rpc("copy_shared_story", { p_shared_story_id: sharedStoryStart.id, p_campaign_id: newCampaignId });
+    } catch (e) { copy = { error: e }; }
+    if (copy.error) {
+      // The campaign already exists, so do not offer to start it
+      // again. Land in the new campaign; the framework did not
+      // copy, so the campaign is running without one for now.
+      storyClearDirty();
+      setActiveCampaign(newCampaignId);
+      await switchCampaignInPlace(newCampaignId);
+      var body = $("story-start-body");
+      if (body) body.innerHTML = "<p>The campaign started, but the story framework did not copy. The campaign is running without a framework for now.</p>";
+      var title = $("story-start-title");
+      if (title) title.textContent = "Campaign started";
+      if (note) { note.className = "hint"; note.textContent = ""; }
+      if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Done"; }
+      var cancelBtn = $("story-start-cancel-btn");
+      if (cancelBtn) cancelBtn.classList.add("hidden");
+      storyStartIsDone = true;
+      return;
+    }
+    var copyId = copy.data;
+    var fetched = await db.from("stories").select("*").eq("id", copyId).single();
+    if (!fetched.error && fetched.data) storyStartSnapshot = fetched.data;
+    storyClearDirty();
+    setActiveCampaign(newCampaignId);
+    await switchCampaignInPlace(newCampaignId);
+    if (getGeminiApiKey()) {
+      storyShowStartDone();
+    } else {
+      sharedStoryShowStartNoKey();
+    }
+  }
+
+  // The campaign started from a shared story, but no AI is
+  // connected: show the framework to copy by hand, the same way
+  // the Stage 4 start does when the snapshot did not save.
+  function sharedStoryShowStartNoKey() {
+    var body = $("story-start-body");
+    if (body) {
+      if (storyStartSnapshot) {
+        body.innerHTML = "<p>Campaign started. No AI is connected, so copy the framework below and paste it into your own AI.</p>" +
+          '<p><textarea id="story-start-framework" readonly rows="12">' + escapeHtml(storyFrameworkText(storyStartSnapshot)) + "</textarea></p>" +
+          '<div class="row"><button type="button" id="story-start-copy-btn">Copy framework</button></div>';
+        var copyBtn = $("story-start-copy-btn");
+        if (copyBtn) copyBtn.addEventListener("click", function () {
+          var ta = $("story-start-framework");
+          if (!ta) return;
+          ta.focus();
+          ta.select();
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value);
+            else document.execCommand("copy");
+          } catch (e) {}
+          var n = $("story-start-note");
+          if (n) { n.className = "hint"; n.textContent = "Copied."; }
+        });
+      } else {
+        body.innerHTML = "<p>Campaign started. No AI is connected, and the framework could not be loaded to copy. The story copy is saved to the campaign, so connect an AI in Settings, Your AI, and it will pick it up.</p>";
+      }
     }
     var title = $("story-start-title");
     if (title) title.textContent = "Campaign started";
@@ -11774,10 +12266,14 @@
     if (leaveStayBtn) leaveStayBtn.addEventListener("click", function () { storyHideLeaveModal(); });
 
     // Story start (Stages 3 and 4): Go starts the campaign from
-    // the snapshot, or closes the modal once it has started.
+    // the snapshot, or closes the modal once it has started. A
+    // shared story start (Stage 5) goes through its own start
+    // instead: the framework copy comes from the database, not
+    // from the DM's own story.
     var startGoBtn = $("story-start-go-btn");
     if (startGoBtn) startGoBtn.addEventListener("click", function () {
       if (storyStartIsDone) { storyHideStartModal(); return; }
+      if (sharedStoryStart) { sharedStoryDoStart(); return; }
       storyDoStart();
     });
     var startCancelBtn = $("story-start-cancel-btn");

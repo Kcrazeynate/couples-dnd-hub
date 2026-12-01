@@ -4435,3 +4435,77 @@ body.light .board-tag {
 body.light .board-meta {
   color: #4a3413;
 }
+
+/* Story Creator field help (hub todo #28): a small "?" button next
+   to a field label, opening one small bubble with a plain
+   explanation. The bubble is one element on the body, positioned
+   near the button that opened it. */
+.story-help-btn {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #7a6238;
+  background: #342f27;
+  color: #f0c96a;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.story-help-btn:hover {
+  border-color: #d9a441;
+  background: #4a3d24;
+}
+
+.story-help-pop {
+  position: fixed;
+  z-index: 60;
+  background: rgba(52, 47, 39, 0.97);
+  border: 1px solid #7a6238;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  padding: 0.6rem 0.8rem;
+  color: #f2e9d5;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.story-help-pop p {
+  margin: 0;
+  padding-right: 20px;
+}
+
+.story-help-close {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: #f0c96a;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+body.light .story-help-btn {
+  background: #fffdf6;
+  border-color: #cbb98e;
+  color: #7a5c1e;
+}
+
+body.light .story-help-btn:hover {
+  border-color: #d9a441;
+}
+
+body.light .story-help-pop {
+  background: rgba(255, 253, 246, 0.97);
+  border-color: #e3d6b8;
+  color: #2b2113;
+  box-shadow: 0 12px 32px rgba(60, 40, 10, 0.25);
+}
+
+body.light .story-help-close {
+  color: #7a5c1e;
+}

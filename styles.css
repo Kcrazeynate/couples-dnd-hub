@@ -4509,3 +4509,58 @@ body.light .story-help-pop {
 body.light .story-help-close {
   color: #7a5c1e;
 }
+
+/* Story Creator map picker, regions overview (fix-batch #21): each
+   region name on the overlay is a transparent tap target. The name
+   itself is drawn on the image, so the button needs no visible
+   styling, only a hit area over the name. */
+.story-region-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 4%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Story Creator adventure check (fix-batch #22): the checkbox and
+   its label sit on the same line, like the looking-for checkboxes.
+   The global input rule sets width 100%, which put the label under
+   the box and squeezed it; the width and flex overrides below put
+   the box back beside its label. The "Shows in" note sits on its
+   own line below the label. */
+.story-check-row {
+  margin-bottom: 10px;
+}
+
+.story-check-top {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.story-check-top label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.story-check-top label input[type="checkbox"] {
+  flex: none;
+  width: auto;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+.story-check-top label span {
+  flex: 1;
+  min-width: 0;
+}
+
+.story-check-ev {
+  margin: 2px 0 0 26px;
+}

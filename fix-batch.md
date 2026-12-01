@@ -327,3 +327,14 @@ CLOSED by v190 (2026-11-30 ~13:45 PT): the recovery flow is now the
 Supabase link flow, so there is no code step at all, and in preview
 the send says plainly "Preview: that would send a reset link.
 Nothing was sent or changed." Live-verified with v190.
+
+## 19. Story Creator location map picker: world map option should read "Quest Table map"
+
+Added 2026-11-30 ~18:44 PT (Nathan, testing the creator on his phone).
+In a location row, the Map dropdown offers "The World (Nathan & Angela)"
+(the map name plus the campaign name, built at app.js storyListFieldHtml,
+the "map" type branch). Nathan's words: "This should say Quest Table map."
+Fix: the world map option should read "Quest Table map". (Nathan, 2026-11-30 ~19:04 PT: right now there is only one map, so it just reads "Quest Table map"; more maps will fill the list later. And uploading their own map is probably what DMs will use the most, so the upload path is the primary one in the picker. That is a bigger piece than this label fix: it needs a storage place for uploaded map images, such as a Supabase Storage bucket, plus an upload button in the picker that creates the map row. Recorded in DM-STORY-CREATOR-DESIGN.md.) Open question:
+relabel only in the creator picker, or rename the world map row itself
+(which would change the Maps tab too). Parked; nothing built until he
+says fix it.

@@ -719,6 +719,37 @@ header .subtitle {
   cursor: default;
 }
 
+/* Tap tick (v206): the iOS overlay for haptic feedback. Each wired
+   button carries a transparent label over it with a hidden native
+   switch input inside; the user's tap lands on the label and the
+   switch ticks. The host gets a positioning context from app.js
+   only when it does not already have one, so the label covers
+   exactly the button. The input is kept 1px and transparent, never
+   display:none, which would break label activation. */
+.haptic-tick-host {
+  position: relative;
+}
+
+.haptic-tick {
+  position: absolute;
+  inset: 0;
+  display: block;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.haptic-tick input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .menu-btn {
   position: fixed;
   right: var(--float-right);

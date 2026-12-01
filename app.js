@@ -3091,6 +3091,10 @@
   }
 
   function boardCreatorName(c) {
+    // Shared stories carry their author's display name from the
+    // board projection, so no account id is ever shown. Campaigns
+    // keep the creators lookup, unchanged.
+    if (c && c.author_name) return c.author_name;
     if (!boardData || !boardData.creators) return "Host";
     return boardData.creators[c.owner_id] || "Host";
   }
@@ -3200,12 +3204,15 @@
     // see them too: the function is public board content.
     try {
       var shared = await db.rpc("list_shared_stories");
-      if (shared.error) { data.sharedStoriesReady = false; }
+      if (shared.error) { data.sharedStoriesReady = false; data.storyRatingsReady = false; }
       else {
         data.sharedStories = (shared.data || []).map(function (s) {
-          return {
+          var rAvg = (s.rating_avg === null || s.rating_avg === undefined) ? null : Number(s.rating_avg);
+          var rCount = (s.rating_count === null || s.rating_count === undefined) ? 0 : (parseInt(s.rating_count, 10) || 0);
+          var rMine = (s.my_rating === null || s.my_rating === undefined) ? null : (parseInt(s.my_rating, 10) || null);
+          var item = {
             id: s.id, kind: "story", name: s.title || "Untitled story", title: s.title || "Untitled story",
-            owner_id: s.owner_id, created_at: s.shared_at || s.created_at, shared_at: s.shared_at || null,
+            author_name: s.author_name || "Host", created_at: s.shared_at || s.created_at, shared_at: s.shared_at || null,
             is_public: true, categories: [], completed_at: null,
             blurb: s.blurb || "", level_min: s.level_min, level_max: s.level_max,
             party_size: s.party_size, start_level: s.start_level,
@@ -3215,7 +3222,12 @@
             fields: s.fields || { locations: [], npcs: [], quests: [] },
             players: (typeof s.players === "number" ? s.players : (parseInt(s.players, 10) || 0))
           };
+          // Rating aggregates come from the projection now, not
+          // from reading the ratings table.
+          data.storyRatings[s.id] = { count: rCount, sum: (rAvg === null ? 0 : rAvg * rCount), avg: rAvg, mine: rMine };
+          return item;
         });
+        data.storyRatingsReady = true;
       }
     } catch (e) { data.sharedStoriesReady = false; }
     if (!currentUser) return data;
@@ -3236,23 +3248,8 @@
         });
       }
     } catch (e) { data.ratingsReady = false; }
-    try {
-      var sr = await db.from("story_ratings").select("story_id, user_id, rating");
-      if (sr.error) { data.storyRatingsReady = false; }
-      else {
-        (sr.data || []).forEach(function (row) {
-          var agg = data.storyRatings[row.story_id] || { count: 0, sum: 0, avg: null, mine: null };
-          agg.count += 1;
-          agg.sum += row.rating;
-          if (row.user_id === currentUser.id) agg.mine = row.rating;
-          data.storyRatings[row.story_id] = agg;
-        });
-        Object.keys(data.storyRatings).forEach(function (id) {
-          var agg = data.storyRatings[id];
-          agg.avg = agg.count ? agg.sum / agg.count : null;
-        });
-      }
-    } catch (e) { data.storyRatingsReady = false; }
+    // Story rating aggregates come from the list_shared_stories
+    // projection now, not from reading the ratings table.
     try {
       var p = await db.from("campaign_players").select("campaign_id");
       if (p.error) { data.playersReady = false; }
@@ -4418,6 +4415,12 @@
       def.fields.forEach(function (f) {
         html += storyListFieldHtml(key, idx, f, row);
       });
+      // Locations, people, and quests can be kept off the board
+      // when the name itself would spoil the plot. Encounters,
+      // secrets, and endings are never shared, so they get none.
+      if (key === "locations" || key === "npcs" || key === "quests") {
+        html += '<label><input type="checkbox" data-f="hidden"' + ((row.hidden === true || row.hidden === "true") ? " checked" : "") + '> Hide from board</label>';
+      }
       html += '<div class="actions"><button type="button" class="small-danger" data-story-remove="' + key + '" data-idx="' + idx + '">Remove this ' + def.singular + '</button></div></div>';
     });
     html += '<div class="row"><button type="button" data-story-add="' + key + '">Add ' + def.singular + '</button></div>';
@@ -4707,7 +4710,7 @@
       editor.querySelectorAll('.story-list-row[data-list="' + key + '"]').forEach(function (rowEl) {
         var row = {};
         rowEl.querySelectorAll("[data-f]").forEach(function (input) {
-          row[input.dataset.f] = input.value;
+          row[input.dataset.f] = input.type === "checkbox" ? input.checked : input.value;
         });
         rows.push(row);
       });
@@ -4835,7 +4838,7 @@
   function storyShareHtml() {
     var s = currentStory;
     var html = '<h3>Share on the Mission Board</h3><div class="card">';
-    html += '<p class="hint">The board shows only the player-facing blurb, levels, setting, hook, what the players know, and the quest and location names. DM-only background, secrets, and the villain plan never leave your account. Campaigns already running from this story keep their own copy if you take it down.</p>';
+    html += '<p class="hint">The board shows only the player-facing blurb, levels, setting, hook, what the players know, and the quest and location names. DM-only background, secrets, and the villain plan never leave your account. Locations, people, and quests marked Hide from board stay off the board. Campaigns already running from this story keep their own copy if you take it down.</p>';
     if (!s.id) {
       html += '<p class="hint">Save the story first, then you can share it.</p>';
     } else if (s.status !== "ready") {
@@ -4852,23 +4855,30 @@
   async function storyShareToggle(unshare) {
     if (!currentStory || !currentStory.id || currentStory.status !== "ready") return;
     var note = $("story-share-note");
-    var patch = unshare ? { shared: false, shared_at: null } : { shared: true, shared_at: new Date().toISOString() };
-    var res = await db.from("stories").update(patch).eq("id", currentStory.id).select("id").single();
+    // Sharing goes through the share_story function, which checks
+    // ownership, the Ready to run status, and the adventure
+    // checklist, and sets the flag and its timestamp itself. A
+    // trigger blocks direct writes to those columns, so the flag
+    // can never be set from here.
+    var res = await db.rpc("share_story", { p_id: currentStory.id, p_shared: !unshare });
     if (res.error) {
       if (note) {
         var msg = String((res.error && res.error.message) || "");
-        if (res.error.code === "42703" || msg.indexOf("does not exist") !== -1) {
+        if (res.error.code === "PGRST202" || res.error.code === "42883" || msg.indexOf("Could not find the function") !== -1 || msg.indexOf("does not exist") !== -1) {
           note.className = "error";
           note.textContent = "Sharing needs the database update. Run migrations/stage5-board-sharing.sql in the SQL editor first.";
+        } else if (msg.indexOf("Ready to run") !== -1 || msg.indexOf("checklist") !== -1) {
+          note.className = "error";
+          note.textContent = "Mark the story Ready to run and review its adventure checklist first.";
         } else {
           note.className = "error";
-          note.textContent = "Could not share this story. Check the connection and try again.";
+          note.textContent = msg || "Could not share this story. Check the connection and try again.";
         }
       }
       return;
     }
     currentStory.shared = !unshare;
-    currentStory.shared_at = unshare ? null : patch.shared_at;
+    currentStory.shared_at = unshare ? null : new Date().toISOString();
     await refreshStoryListData();
     renderStoryEditor();
     var noteAfter = $("story-share-note");

@@ -114,6 +114,17 @@ Later phase, not launch: **paid adventures and tipping a creator** (Nathan confi
 - Known limitation, still recorded not fixed: a copied story's images still point at the original author's folder. The object-copy half needs an Edge Function at campaign start; that is Stage 4 architecture work. Not built here, noted to Nathan: no upload quota or paid gating, no moderation or report path, and no orphaned-file cleanup job.
 - The migration is now safe to run: chunk 1 (lines 49-99), then chunk 2 (lines 107-213), each should report Success.
 
+## Image uploads hardening pass (2026-12-01 ~08:35 PT, migration-only, no app version)
+
+- A third security review of the v202 migration (pasted by Nathan) said the version was ready to run and nothing blocked it, with four checks and minor hardening. All three pre-run checks were clean at the time: the stories table held only The Vanishing Soul with no cover or portrait stored, the only storage upload call in app.js uses upsert: false, and neither bucket existed.
+- Nathan ran the migration at ~08:37 PT, during this hardening pass, with the v202 file. Both buckets now exist live (created 08:37:32 PT) and the v202 projection is live. The hardening landed on GitHub after that run, so it is NOT in the database yet. The fix is to re-run the same file: both chunks are re-runnable (every policy create is preceded by a drop-if-exists, the helper is create-or-replace, the grants are idempotent). New chunk lines: chunk 1 (lines 55-116), then chunk 2 (lines 124-237).
+- The four hardening pieces, all in migrations/story-images-storage.sql:
+  - An owner-only select policy on the public bucket (authenticated, the caller's own folder): the Storage API's remove() also checks that the caller can see the object, so without it a DM could not delete their own cover or portrait. Scoped to the owner's own folder it cannot expose anything to anyone else. Added now rather than testing first, because a broken delete button is worse than a redundant policy.
+  - `array_length(storage.foldername(name), 1) = 2` on both upload-policy branches, so paths cannot nest deeper than `<id>/<kind>/file`.
+  - `jsonb_typeof(v) = 'object'` on the three projection where clauses (locations, NPCs, quests), so a stray string or number in a list does not produce an empty entry with null fields.
+  - Execute on public.story_image_public_url revoked from public and granted only to authenticated; the security definer projection still calls it, since it runs as the owner.
+- Still open, not built: upload quota or paid-DM gating, moderation or a report path, orphaned-file cleanup, and copying objects at campaign start (Edge Function work). The copy limitation stands: a copied story's images point at the original author's folder, and its private enemy images will not load for the new DM; the app hides missing images instead of showing broken ones.
+
 ## For the instructions (user guide, when features are final)
 
 - A DM using Muse can have their own Muse agent open the site, sign in as them, and fill in the story creator fields. No API key needed; it uses their Muse tokens and only works for their own account. The built-in drafting is the quicker in-app path.

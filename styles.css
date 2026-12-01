@@ -3962,6 +3962,39 @@ body.light .form label {
   color: #7a5c1e;
 }
 
+/* The Board and Log keep their warm dark cards and forms in light
+   mode too (the ID rule above), so their text must stay light: the
+   generic light rules above would turn it dark on the dark
+   background. The log intro sits on the light wash instead, so its
+   title goes dark like the other light-mode titles. */
+body.light #tab-board .form,
+body.light #tab-log .form,
+body.light #tab-board .card,
+body.light #tab-log .card {
+  color: #f2e9d5;
+}
+body.light #tab-board .form label,
+body.light #tab-log .form label {
+  color: #e0c98f;
+}
+body.light #tab-board .form .hint,
+body.light #tab-log .form .hint,
+body.light #tab-board .card .hint,
+body.light #tab-log .card .hint,
+body.light #tab-board .card .meta,
+body.light #tab-log .card .meta {
+  color: #b3a284;
+}
+body.light #tab-board .form .title,
+body.light #tab-log .form .title,
+body.light #tab-board .card .title,
+body.light #tab-log .card .title {
+  color: #f2e9d5;
+}
+body.light .log-intro .title {
+  color: #2b2113;
+}
+
 body.light .music-panel-title {
   color: #7a5c1e;
 }

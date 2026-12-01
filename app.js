@@ -3636,11 +3636,26 @@
     loadBackgroundTestSection();
     refreshPushDevices();
     refreshAiKeySection();
+    var saveReminderSel = $("story-save-reminder-select");
+    if (saveReminderSel) saveReminderSel.value = readStorySaveReminderPref();
     var account = $("settings-account");
     if (account) account.textContent = currentUser ? ("Signed in as " + currentUser.email) : "";
   }
 
   function switchTab(name, push) {
+    // Leaving the Story Creator editor with unsaved edits asks
+    // first (fix-batch #27). The choice runs the switch for real:
+    // Save saves and then switches, Leave without saving discards
+    // the edits, Stay cancels and keeps editing. Switching to the
+    // story tab itself, or with nothing unsaved, goes straight
+    // through.
+    if (name !== "story" && currentStory && storyDirty) {
+      var activePanel = document.querySelector(".tab-panel.active");
+      if (activePanel && activePanel.id === "tab-story") {
+        storyRequestLeave(function () { switchTab(name, push); });
+        return;
+      }
+    }
     document.querySelectorAll(".tab-btn").forEach(function (b) {
       b.classList.toggle("active", b.dataset.tab === name);
     });
@@ -3768,6 +3783,17 @@
   var storyMapMarkersCache = {};
   var storyMapsLoaded = false;
 
+  // Story Creator save safety (fix-batch #27): dirty means the
+  // open story has edits since the last save. The reminder timer
+  // only runs while the editor is open and dirty; the leave guard
+  // holds the navigation until the DM picks Save, Leave without
+  // saving, or Stay. storySaveBtnIndex is which Save button was
+  // tapped, so the Saved flip lands on that button.
+  var storyDirty = false;
+  var storyReminderTimer = null;
+  var storySaveBtnIndex = 0;
+  var storyLeavePending = null;
+
   // Stage 2 (AI drafting) state. The AI panel inputs and the
   // uncertain list live here so a re-render of the editor does not
   // wipe them. storyAiNote is the panel status line, shown until
@@ -3892,6 +3918,7 @@
   }
 
   async function openStoryEditor(story) {
+    storyClearDirty();
     currentStory = JSON.parse(JSON.stringify(story));
     if (!currentStory.fields) currentStory.fields = {};
     Object.keys(STORY_LIST_DEFS).forEach(function (k) {
@@ -4222,6 +4249,7 @@
         var secSel = rowEl.querySelector('[data-f="map_section"]');
         if (!secSel) return;
         secSel.value = btn.getAttribute("data-story-region");
+        storyMarkDirty();
         renderStoryMapPreview(rowEl);
       });
     });
@@ -4235,6 +4263,7 @@
     var html = '<div class="row"><button type="button" id="story-back-btn">← Back to my stories</button></div>';
     html += '<h3>' + escapeHtml(s.title || "Untitled story") + '</h3>';
     html += storyAiPanelHtml();
+    html += storySectionSaveHtml();
     STORY_GROUPS.forEach(function (g) {
       html += '<h3>' + g.title + '</h3><div class="card">';
       STORY_SCALAR_FIELDS.forEach(function (f) {
@@ -4242,18 +4271,32 @@
         html += storyScalarFieldHtml(f, s);
       });
       html += '</div>';
+      html += storySectionSaveHtml();
     });
     Object.keys(STORY_LIST_DEFS).forEach(function (key) {
       html += storyListSectionHtml(key);
+      html += storySectionSaveHtml();
     });
     html += storyChecklistHtml();
-    html += '<div class="row"><button type="button" id="story-save-btn">Save story</button>';
+    html += storySectionSaveHtml();
+    html += '<div class="row"><button type="button" id="story-save-btn" class="story-save-btn">Save story</button>';
     if (s.id) html += '<button type="button" class="small-danger" id="story-delete-btn">Delete story</button>';
     html += '<span class="story-save-status"><label for="story-status-bottom">Status</label><select id="story-status-bottom">' +
       '<option value="draft"' + (s.status !== "ready" ? " selected" : "") + '>Draft</option>' +
       '<option value="ready"' + (s.status === "ready" ? " selected" : "") + '>Ready to run</option></select></span>';
     html += '</div><p class="hint" id="story-save-note"></p>';
     editor.innerHTML = html;
+    // Dirty tracking (fix-batch #27): any edit to a story field
+    // marks the open story unsaved. The listener lives on the
+    // editor container, so it survives re-renders; the dataset flag
+    // keeps it attached once. AI panel inputs are session-only
+    // (they are not part of the saved story), so they never mark
+    // the story dirty.
+    if (!editor.dataset.storyDirtyBound) {
+      editor.dataset.storyDirtyBound = "1";
+      editor.addEventListener("input", storyEditorDirtyHandler);
+      editor.addEventListener("change", storyEditorDirtyHandler);
+    }
     editor.querySelectorAll("[data-story-help]").forEach(function (btn) {
       btn.addEventListener("click", function (e) {
         e.stopPropagation();
@@ -4261,9 +4304,26 @@
       });
     });
     var backBtn = $("story-back-btn");
-    if (backBtn) backBtn.addEventListener("click", function () { currentStory = null; loadStories(); });
-    var saveBtn = $("story-save-btn");
-    if (saveBtn) saveBtn.addEventListener("click", saveStory);
+    // Leaving the list with unsaved edits asks first (fix-batch
+    // #27): Save saves and then goes back, Leave without saving
+    // discards the edits, Stay cancels and keeps editing.
+    if (backBtn) backBtn.addEventListener("click", function () {
+      storyRequestLeave(function () {
+        storyClearDirty();
+        currentStory = null;
+        loadStories();
+      });
+    });
+    // Every section has its own Save button (fix-batch #27). They
+    // all save the whole story exactly like the bottom button; the
+    // index remembers which one was tapped so the Saved flip lands
+    // on that button.
+    editor.querySelectorAll(".story-save-btn").forEach(function (btn, idx) {
+      btn.addEventListener("click", function () {
+        storySaveBtnIndex = idx;
+        saveStory();
+      });
+    });
     // Status is also shown next to the Save button (fix-batch #24),
     // because the Basics field sits at the top of a very long
     // editor. The two selects mirror each other, so changing either
@@ -4273,10 +4333,12 @@
     if (statusBottom) statusBottom.addEventListener("change", function () {
       currentStory.status = statusBottom.value;
       if (statusTop) statusTop.value = statusBottom.value;
+      storyMarkDirty();
     });
     if (statusTop) statusTop.addEventListener("change", function () {
       currentStory.status = statusTop.value;
       if (statusBottom) statusBottom.value = statusTop.value;
+      storyMarkDirty();
     });
     var delBtn = $("story-delete-btn");
     if (delBtn) delBtn.addEventListener("click", deleteStory);
@@ -4288,6 +4350,7 @@
         var blank = {};
         STORY_LIST_DEFS[key].fields.forEach(function (f) { blank[f.key] = ""; });
         currentStory.fields[key].push(blank);
+        storyMarkDirty();
         renderStoryEditor();
       });
     });
@@ -4297,6 +4360,7 @@
         var key = btn.dataset.storyRemove;
         var idx = parseInt(btn.dataset.idx, 10);
         if (!isNaN(idx) && currentStory.fields[key]) currentStory.fields[key].splice(idx, 1);
+        storyMarkDirty();
         renderStoryEditor();
       });
     });
@@ -4342,6 +4406,7 @@
     editor.querySelectorAll("[data-story-check]").forEach(function (cb) {
       cb.addEventListener("change", function () {
         if (currentStory) currentStory.checklist[cb.dataset.storyCheck] = cb.checked;
+        storyMarkDirty();
       });
     });
   }
@@ -4404,7 +4469,12 @@
   }
 
   async function saveStory() {
-    if (!currentStory || !currentUser) return;
+    if (!currentStory || !currentUser) return false;
+    // A save attempt answers the reminder, so the popup goes away
+    // and its timer stops. If the save fails the timer restarts
+    // below, because the edits are still unsaved.
+    storyHideSaveReminder();
+    storyClearReminderTimer();
     collectStoryForm();
     var note = $("story-save-note");
     var problems = storyValidateLevels();
@@ -4413,7 +4483,8 @@
         note.className = "error";
         note.textContent = problems.join(" ");
       }
-      return;
+      if (storyDirty) storyStartReminderTimer();
+      return false;
     }
     var row = {};
     STORY_SCALAR_FIELDS.forEach(function (f) { row[f.key] = currentStory[f.key]; });
@@ -4435,11 +4506,13 @@
         note.className = "error";
         note.textContent = "Could not save this story. Check the connection and try again.";
       }
-      return;
+      if (storyDirty) storyStartReminderTimer();
+      return false;
     }
     if (!currentStory.id && res.data) currentStory.id = res.data.id;
     await refreshStoryListData();
     renderStoryEditor();
+    storyClearDirty();
     var noteAfter = $("story-save-note");
     if (noteAfter) {
       noteAfter.className = "hint";
@@ -4449,19 +4522,24 @@
     // small note at the bottom is too easy to miss. It flips back
     // to "Save story" after a few seconds; the re-query means a
     // re-render or a move away from the editor makes the timeout a
-    // no-op instead of touching a fresh button.
-    var saveBtnAfter = $("story-save-btn");
+    // no-op instead of touching a fresh button. With a Save button
+    // after every section (fix-batch #27) the flip lands on the
+    // button that was tapped, remembered by index.
+    var saveBtns = document.querySelectorAll(".story-save-btn");
+    var saveBtnAfter = saveBtns[storySaveBtnIndex] || $("story-save-btn");
     if (saveBtnAfter) {
       saveBtnAfter.textContent = "Saved";
       saveBtnAfter.classList.add("story-save-saved");
       setTimeout(function () {
-        var b = $("story-save-btn");
+        var btns = document.querySelectorAll(".story-save-btn");
+        var b = btns[storySaveBtnIndex] || $("story-save-btn");
         if (b && b.classList.contains("story-save-saved")) {
           b.textContent = "Save story";
           b.classList.remove("story-save-saved");
         }
       }, 3000);
     }
+    return true;
   }
 
   async function deleteStory() {
@@ -4476,8 +4554,119 @@
       }
       return;
     }
+    storyClearDirty();
     currentStory = null;
     await loadStories();
+  }
+
+  // ---------- Story Creator save safety (fix-batch #27) ----------
+  //
+  // A Save button after every section, a reminder that pops up
+  // after a while of unsaved editing, and a prompt before leaving
+  // the editor with unsaved changes. The reminder interval is a
+  // per-device setting in Settings (Off, 2, 5, 10, 15 minutes,
+  // default 5), stored in localStorage as
+  // hub-story-save-reminder like handedness and theme.
+
+  // One Save button after each editor section. They all save the
+  // whole story exactly like the bottom button does.
+  function storySectionSaveHtml() {
+    return '<div class="row"><button type="button" class="story-save-btn">Save story</button></div>';
+  }
+
+  function readStorySaveReminderPref() {
+    var saved = null;
+    try { saved = window.localStorage.getItem("hub-story-save-reminder"); } catch (e) {}
+    if (saved === "off" || saved === "2" || saved === "5" || saved === "10" || saved === "15") return saved;
+    return "5";
+  }
+
+  function setStorySaveReminderPref(v) {
+    if (v !== "off" && v !== "2" && v !== "5" && v !== "10" && v !== "15") return;
+    try { window.localStorage.setItem("hub-story-save-reminder", v); } catch (e) {}
+    var sel = $("story-save-reminder-select");
+    if (sel) sel.value = v;
+    storyClearReminderTimer();
+    if (storyDirty) storyStartReminderTimer();
+  }
+
+  // The delegated listener on the editor container calls this for
+  // any edit to a story field. AI panel inputs are session-only,
+  // so they are skipped by id and never mark the story dirty.
+  // List-row fields carry no id, only data-f, so only an id that
+  // starts with story-ai- is skipped; everything else counts.
+  function storyEditorDirtyHandler(e) {
+    var t = e && e.target;
+    if (!t) return;
+    if (t.id && t.id.indexOf("story-ai-") === 0) return;
+    storyMarkDirty();
+  }
+
+  function storyMarkDirty() {
+    if (!currentStory) return;
+    if (!storyDirty) {
+      storyDirty = true;
+      storyStartReminderTimer();
+    }
+  }
+
+  function storyClearDirty() {
+    storyDirty = false;
+    storyClearReminderTimer();
+    storyHideSaveReminder();
+  }
+
+  function storyClearReminderTimer() {
+    if (storyReminderTimer) {
+      clearTimeout(storyReminderTimer);
+      storyReminderTimer = null;
+    }
+  }
+
+  // The timer only runs while the editor is open with unsaved
+  // edits. It fires once per dirty stretch; dismissing the popup
+  // restarts it for another full interval.
+  function storyStartReminderTimer() {
+    if (!currentStory || !storyDirty || storyReminderTimer) return;
+    var pref = readStorySaveReminderPref();
+    if (pref === "off") return;
+    var ms = parseInt(pref, 10) * 60000;
+    if (!ms) return;
+    storyReminderTimer = setTimeout(storyShowSaveReminder, ms);
+  }
+
+  function storyShowSaveReminder() {
+    storyReminderTimer = null;
+    if (!currentStory || !storyDirty) return;
+    var modal = $("story-save-reminder-modal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  function storyHideSaveReminder() {
+    var modal = $("story-save-reminder-modal");
+    if (modal) modal.classList.add("hidden");
+  }
+
+  // Leaving the editor with unsaved edits asks first. Save saves
+  // and then leaves; Leave without saving discards the edits;
+  // Stay cancels and keeps editing. With nothing unsaved, leaving
+  // goes straight through.
+  function storyRequestLeave(onLeave) {
+    if (!currentStory || !storyDirty) {
+      onLeave();
+      return;
+    }
+    storyLeavePending = onLeave;
+    storyClearReminderTimer();
+    storyHideSaveReminder();
+    var modal = $("story-leave-modal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  function storyHideLeaveModal() {
+    var modal = $("story-leave-modal");
+    if (modal) modal.classList.add("hidden");
+    storyLeavePending = null;
   }
 
   // ---------- Site-wide AI connection (Stage 2) ----------
@@ -4845,6 +5034,9 @@
       });
     }
     storyAiUncertain = Array.isArray(data.uncertain) ? data.uncertain.map(function (u) { return String(u); }) : [];
+    // The AI filled fields the DM has not saved yet (fix-batch
+    // #27), so the story is dirty from here on.
+    if (filled > 0) storyMarkDirty();
     return filled;
   }
 
@@ -4859,6 +5051,8 @@
         if (data.evidence[d.key]) storyChecklistEvidence[d.key] = String(data.evidence[d.key]);
       });
     }
+    // The AI ticked boxes the DM has not saved yet (fix-batch #27).
+    storyMarkDirty();
   }
 
   function storyAiFieldsForChecklist() {
@@ -11160,6 +11354,61 @@
     window.addEventListener("resize", function () {
       if (musicPanel && !musicPanel.classList.contains("hidden")) musicTitleMarquee();
     });
+
+    // Refreshing or closing the page with unsaved story edits
+    // warns first (fix-batch #27). The in-app leave prompt covers
+    // tab switches and the back button; this covers the browser.
+    window.addEventListener("beforeunload", function (e) {
+      if (currentStory && storyDirty) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+
+    // ---------- story save reminder and leave guard ----------
+    // The two modals live in index.html next to the character
+    // modal. Save in the reminder saves and closes it; Not now
+    // closes it and the timer restarts for another full interval.
+    // In the leave prompt, Save saves and then leaves, Leave
+    // without saving discards the edits, Stay cancels.
+    var reminderSaveBtn = $("story-reminder-save-btn");
+    if (reminderSaveBtn) reminderSaveBtn.addEventListener("click", function () {
+      var btns = document.querySelectorAll(".story-save-btn");
+      storySaveBtnIndex = btns.length ? btns.length - 1 : 0;
+      storyHideSaveReminder();
+      saveStory();
+    });
+    var reminderDismissBtn = $("story-reminder-dismiss-btn");
+    if (reminderDismissBtn) reminderDismissBtn.addEventListener("click", function () {
+      storyHideSaveReminder();
+      if (storyDirty) storyStartReminderTimer();
+    });
+    var leaveSaveBtn = $("story-leave-save-btn");
+    if (leaveSaveBtn) leaveSaveBtn.addEventListener("click", async function () {
+      var pending = storyLeavePending;
+      var btns = document.querySelectorAll(".story-save-btn");
+      storySaveBtnIndex = btns.length ? btns.length - 1 : 0;
+      storyHideLeaveModal();
+      var ok = await saveStory();
+      if (ok && pending) pending();
+    });
+    var leaveDiscardBtn = $("story-leave-discard-btn");
+    if (leaveDiscardBtn) leaveDiscardBtn.addEventListener("click", function () {
+      var pending = storyLeavePending;
+      storyHideLeaveModal();
+      storyClearDirty();
+      if (pending) pending();
+    });
+    var leaveStayBtn = $("story-leave-stay-btn");
+    if (leaveStayBtn) leaveStayBtn.addEventListener("click", function () { storyHideLeaveModal(); });
+
+    // Save reminder interval (fix-batch #27): per-device, like
+    // handedness and theme. Off, 2, 5, 10, or 15 minutes.
+    var saveReminderSel = $("story-save-reminder-select");
+    if (saveReminderSel) {
+      saveReminderSel.value = readStorySaveReminderPref();
+      saveReminderSel.addEventListener("change", function () { setStorySaveReminderPref(saveReminderSel.value); });
+    }
 
     // ---------- theme: Auto / Light / Dark ----------
     // The functions live near applyBackground (top level); this is

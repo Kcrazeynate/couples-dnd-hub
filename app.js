@@ -3141,7 +3141,7 @@
     if (players !== null) meta.push(players + (players === 1 ? " player" : " players"));
     var levels = storyLevelText(c);
     return '<article class="campaign-card board-card" tabindex="0" role="button" data-board-story="' + escapeHtml(c.id) + '" aria-label="' + escapeHtml(c.name) + '. Community story. View details.">' +
-      (c.cover_image ? '<img src="' + escapeHtml(c.cover_image) + '" alt="' + escapeHtml(c.name) + ' artwork">' : "") +
+      (c.cover_image ? '<img src="' + escapeHtml(c.cover_image) + '" alt="' + escapeHtml(c.name) + ' artwork" onerror="this.style.display=\'none\'">' : "") +
       '<div class="campaign-card-body">' +
       '<h3>' + escapeHtml(c.name) + '</h3>' +
       '<p class="meta">by ' + escapeHtml(boardCreatorName(c)) + '</p>' +
@@ -3648,6 +3648,10 @@
     if (!modal) return;
     var img = $("campaign-detail-img");
     if (img) {
+      // A cover that no longer loads (deleted, or a copied story
+      // pointing at the original author's private file) hides
+      // instead of showing a broken image.
+      img.onerror = function () { img.style.display = "none"; };
       if (s.cover_image) { img.src = s.cover_image; img.style.display = ""; }
       else img.style.display = "none";
     }
@@ -3685,7 +3689,7 @@
       var shownNpcs = npcs.filter(function (n) { return n && n.name; });
       if (shownNpcs.length) {
         html += '<p><strong>People:</strong></p><ul class="board-people">' + shownNpcs.map(function (n) {
-          return '<li>' + (n.portrait ? '<img class="board-person-pic" src="' + escapeHtml(n.portrait) + '" alt="">' : "") + escapeHtml(n.name) + (n.role ? " (" + escapeHtml(n.role) + ")" : "") + '</li>';
+          return '<li>' + (n.portrait ? '<img class="board-person-pic" src="' + escapeHtml(n.portrait) + '" alt="" onerror="this.style.display=\'none\'">' : "") + escapeHtml(n.name) + (n.role ? " (" + escapeHtml(n.role) + ")" : "") + '</li>';
         }).join("") + '</ul>';
       }
       extra.innerHTML = html;
@@ -4139,7 +4143,7 @@
       if (s.shared) meta += " · Shared on the Mission Board";
       var cover = storyPublicImageUrl((s.fields && s.fields.cover_image) || "");
       return '<div class="card">' +
-        (cover ? '<img class="story-list-cover" src="' + escapeHtml(cover) + '" alt="">' : "") +
+        (cover ? '<img class="story-list-cover" src="' + escapeHtml(cover) + '" alt="" onerror="this.style.display=\'none\'">' : "") +
         '<p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
         '<p class="meta">' + meta + '</p>' +
         '<div class="actions"><button type="button" data-story-open="' + s.id + '">Open</button></div></div>';
@@ -4435,8 +4439,8 @@
       // bucket: the preview is drawn without a src, and the signed
       // URL lands on it after the editor renders.
       if (value) {
-        if (key === "npcs") html += '<img class="story-img-preview" src="' + escapeHtml(storyPublicImageUrl(value)) + '" alt="">';
-        else html += '<img class="story-img-preview" data-story-private-img="' + escapeHtml(value) + '" alt="">';
+        if (key === "npcs") html += '<img class="story-img-preview" src="' + escapeHtml(storyPublicImageUrl(value)) + '" alt="" onerror="this.style.display=\'none\'">';
+        else html += '<img class="story-img-preview" data-story-private-img="' + escapeHtml(value) + '" alt="" onerror="this.style.display=\'none\'">';
       }
       html += '<span class="row"><label class="story-upload-btn">Upload ' + f.label.toLowerCase() + '<input type="file" accept="image/*" data-story-image-upload data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '" style="display:none;"></label>';
       if (value) html += '<button type="button" data-story-image-remove data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '">Remove image</button>';
@@ -4525,7 +4529,7 @@
       });
     }
     return '<div style="position:relative;width:100%;margin-top:8px;">' +
-      '<img src="' + escapeHtml(img) + '" alt="Map preview" style="display:block;width:100%;height:auto;">' + dots + '</div>' + note;
+      '<img src="' + escapeHtml(img) + '" alt="Map preview" style="display:block;width:100%;height:auto;" onerror="this.style.display=\'none\'">' + dots + '</div>' + note;
   }
 
   // The map image is resolved when the preview renders: a
@@ -4582,7 +4586,13 @@
   function storyImageRandomName(ext) {
     var id = "";
     if (window.crypto && window.crypto.randomUUID) id = window.crypto.randomUUID();
-    else id = Date.now().toString(36) + "-" + Math.floor(Math.random() * 0x100000000).toString(36);
+    else {
+      // Fallback for browsers without randomUUID: still a UUID
+      // shape (8-4-4-4-12 hex), so the board's strict path check
+      // accepts it exactly like a real randomUUID.
+      var hex = function (n) { var s = ""; for (var i = 0; i < n; i++) s += "0123456789abcdef".charAt(Math.floor(Math.random() * 16)); return s; };
+      id = hex(8) + "-" + hex(4) + "-" + hex(4) + "-" + hex(4) + "-" + hex(12);
+    }
     return id + "." + ext;
   }
   function storyImageBucketForKind(kind) {
@@ -4667,7 +4677,7 @@
     var html = '<h3>Cover photo</h3><div class="card">' +
       '<span class="story-field-head-label"><span>Cover photo</span>' + storyHelpBtnHtml("cover_image") + '</span>' +
       '<p class="hint">The picture on the story\'s board card. It is player-facing, so pick something that sells the adventure without giving away a twist.</p>';
-    if (cover) html += '<img class="story-cover-preview" src="' + escapeHtml(storyPublicImageUrl(cover)) + '" alt="Cover photo">';
+    if (cover) html += '<img class="story-cover-preview" src="' + escapeHtml(storyPublicImageUrl(cover)) + '" alt="Cover photo" onerror="this.style.display=\'none\'">';
     html += '<span class="row"><label class="story-upload-btn">Upload cover photo<input type="file" accept="image/*" data-story-cover-upload style="display:none;"></label>';
     if (cover) html += '<button type="button" data-story-cover-remove>Remove cover</button>';
     html += '</span><p class="hint" id="story-cover-note"></p></div>';

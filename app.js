@@ -4146,13 +4146,23 @@
         (cover ? '<img class="story-list-cover" src="' + escapeHtml(cover) + '" alt="" onerror="this.style.display=\'none\'">' : "") +
         '<p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
         '<p class="meta">' + meta + '</p>' +
-        '<div class="actions"><button type="button" data-story-open="' + s.id + '">Open</button></div></div>';
+        '<div class="actions"><button type="button" data-story-open="' + s.id + '">Open</button><button type="button" data-story-start="' + s.id + '">Start as a campaign</button></div></div>';
     }).join("");
     list.querySelectorAll("[data-story-open]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var found = null;
         storyList.forEach(function (s) { if (s.id === btn.dataset.storyOpen) found = s; });
         if (found) openStoryEditor(found);
+      });
+    });
+    // Fix-batch #31: start from the card, without opening the
+    // editor. The story is already saved, so the button goes
+    // straight to the same start review the editor button opens.
+    list.querySelectorAll("[data-story-start]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var found = null;
+        storyList.forEach(function (s) { if (s.id === btn.dataset.storyStart) found = s; });
+        if (found) storyOpenStart(found);
       });
     });
   }
@@ -4780,7 +4790,7 @@
     // Start as a campaign (Stages 3 and 4): the checklist warning,
     // the party pick, the AI check, and the copy-on-start handoff.
     var storyStartBtn = $("story-start-btn");
-    if (storyStartBtn) storyStartBtn.addEventListener("click", storyOpenStart);
+    if (storyStartBtn) storyStartBtn.addEventListener("click", function () { storyOpenStart(); });
     // Share to the Mission Board (Stage 5): share a finished story,
     // or take it down again.
     var shareBtn = $("story-share-btn");
@@ -5456,11 +5466,18 @@
   // framework text match what the DM sees, then show the checklist
   // warning, the party pick, and the AI status. Nothing starts
   // until the DM confirms.
-  async function storyOpenStart() {
-    if (!currentStory || !currentUser) return;
-    var ok = await saveStory();
-    if (!ok) return;
-    storyStartSnapshot = JSON.parse(JSON.stringify(currentStory));
+  // Fix-batch #31: the story list card also starts a campaign,
+  // without opening the editor. A story passed in is already
+  // saved, so it goes straight to the review; with no story the
+  // editor path saves currentStory first, as before.
+  async function storyOpenStart(story) {
+    var src = story || currentStory;
+    if (!src || !currentUser) return;
+    if (!story) {
+      var ok = await saveStory();
+      if (!ok) return;
+    }
+    storyStartSnapshot = JSON.parse(JSON.stringify(src));
     storyStartIsDone = false;
     var title = $("story-start-title");
     if (title) title.textContent = "Start this story";
@@ -5469,7 +5486,7 @@
     await loadMyParties();
     await loadAiConnection();
     storyStartDmParties = myParties.filter(function (p) { return p.role === "dm"; });
-    var missing = storyMissingChecklist();
+    var missing = story ? sharedStoryMissingChecklist(story) : storyMissingChecklist();
     storyStartGoText = missing.length ? "Start anyway" : "Start campaign";
     var body = $("story-start-body");
     if (body) {

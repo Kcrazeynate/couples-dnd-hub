@@ -3865,11 +3865,16 @@
   function renderStoryList() {
     var list = $("story-list");
     if (!list) return;
-    if (!storyList.length) {
+    // A started campaign keeps its own copy of the story (the
+    // snapshot, Stages 3 and 4). Snapshots are the framework the
+    // campaign AI reads; they are not stories to edit, so the list
+    // shows only stories with no source story.
+    var visible = storyList.filter(function (s) { return !s.source_story_id; });
+    if (!visible.length) {
       list.innerHTML = '<p class="empty">No stories yet. Start a new one below.</p>';
       return;
     }
-    list.innerHTML = storyList.map(function (s) {
+    list.innerHTML = visible.map(function (s) {
       var meta = (s.status === "ready" ? "Ready to run" : "Draft") + (s.updated_at ? " · Updated " + escapeHtml(fmtTime(s.updated_at)) : "");
       if (s.campaign_id) meta += " · Started as a campaign";
       return '<div class="card"><p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
@@ -4284,6 +4289,7 @@
     html += '<span class="story-save-status"><label for="story-status-bottom">Status</label><select id="story-status-bottom">' +
       '<option value="draft"' + (s.status !== "ready" ? " selected" : "") + '>Draft</option>' +
       '<option value="ready"' + (s.status === "ready" ? " selected" : "") + '>Ready to run</option></select></span>';
+    html += '<button type="button" id="story-start-btn">Start as a campaign</button>';
     html += '</div><p class="hint" id="story-save-note"></p>';
     editor.innerHTML = html;
     // Dirty tracking (fix-batch #27): any edit to a story field
@@ -4342,6 +4348,10 @@
     });
     var delBtn = $("story-delete-btn");
     if (delBtn) delBtn.addEventListener("click", deleteStory);
+    // Start as a campaign (Stages 3 and 4): the checklist warning,
+    // the party pick, the AI check, and the copy-on-start handoff.
+    var storyStartBtn = $("story-start-btn");
+    if (storyStartBtn) storyStartBtn.addEventListener("click", storyOpenStart);
     editor.querySelectorAll("[data-story-add]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         collectStoryForm();
@@ -4667,6 +4677,367 @@
     var modal = $("story-leave-modal");
     if (modal) modal.classList.add("hidden");
     storyLeavePending = null;
+  }
+
+  // ---------- Story Creator start (Stages 3 and 4) ----------
+  //
+  // Stage 3: at Start, the six-element adventure check warns about
+  // what is missing and nudges toward a fully checked-off list, but
+  // it never blocks. Nathan's reason: not every story needs every
+  // one of these elements to be interesting and fun.
+  //
+  // Stage 4: starting a story creates a campaign the DM runs, from
+  // a copy of the story, so later edits to the story do not change
+  // the running campaign. The copy (the snapshot) is the framework
+  // the campaign AI reads, stored in the stories table with
+  // source_story_id pointing at the original and campaign_id at the
+  // new campaign. It is owner-only and hidden from the story list,
+  // so players never read it. When the host has no AI connected, or
+  // it is switched off, Start says so plainly, points at Settings,
+  // Your AI, and offers the framework as clean text to paste into
+  // the DM's own AI. The text never carries the API key.
+
+  var storyStartSnapshot = null;
+  var storyStartDmParties = [];
+  var storyStartGoText = "Start campaign";
+  var storyStartIsDone = false;
+
+  function storyMissingChecklist() {
+    if (!currentStory) return [];
+    return STORY_CHECKLIST_DEFS.filter(function (d) {
+      return !(currentStory.checklist && currentStory.checklist[d.key] === true);
+    });
+  }
+
+  function storyIsPlayerField(key, s) {
+    var vis = (s.visibility && s.visibility[key]) || "";
+    if (vis === "player") return true;
+    if (vis === "dm" || vis === "revealed") return false;
+    return !!STORY_PLAYER_FIELDS[key];
+  }
+
+  function storyFrameworkText(s) {
+    var lines = [];
+    lines.push("Quest Table story framework: " + (s.title || "Untitled story"));
+    lines.push("This is the framework for the campaign AI. Sections marked DM-only must never be told to the players directly.");
+    function val(key) {
+      var v = s[key];
+      if (v === null || v === undefined || v === "") return "";
+      return String(v);
+    }
+    function kv(label, value) {
+      if (!value) return;
+      lines.push(label + ": " + value);
+    }
+    var levels = "";
+    if (s.level_min || s.level_max) levels = "Levels " + (s.level_min || "?") + " to " + (s.level_max || "?");
+    if (s.start_level) levels += (levels ? ", " : "") + "starting at level " + s.start_level;
+    if (s.party_size) levels += (levels ? ", " : "") + "party of " + s.party_size;
+    function section(title, build) {
+      var before = lines.length;
+      lines.push("");
+      lines.push(title);
+      build();
+      if (lines.length === before + 2) lines.length = before;
+    }
+    section("The story", function () {
+      kv("Premise", val("premise"));
+      kv("Setting", val("setting"));
+      kv("Tone", val("tone"));
+      kv("Length", val("length"));
+      kv("Levels", levels);
+      kv("Structure", val("structure"));
+    });
+    section("What the players know", function () {
+      STORY_SCALAR_FIELDS.forEach(function (f) {
+        if (f.group !== "basics" && f.group !== "story") return;
+        if (f.key === "premise" || f.key === "setting" || f.key === "tone" || f.key === "length" || f.key === "structure") return;
+        if (!storyIsPlayerField(f.key, s)) return;
+        kv(f.label, val(f.key));
+      });
+      var readAlouds = (s.fields && s.fields.locations) || [];
+      readAlouds.forEach(function (loc) {
+        if (loc && loc.readaloud) {
+          lines.push("Read aloud at " + (loc.name || "a location") + (loc.trigger ? " (" + loc.trigger + ")" : "") + ": " + loc.readaloud);
+        }
+      });
+    });
+    section("DM only", function () {
+      STORY_SCALAR_FIELDS.forEach(function (f) {
+        if (f.group !== "story" && f.group !== "payoff") return;
+        if (storyIsPlayerField(f.key, s)) return;
+        if (f.key === "title" || f.key === "status") return;
+        kv(f.label, val(f.key));
+      });
+    });
+    function listSection(key, title, itemLines) {
+      var items = (s.fields && s.fields[key]) || [];
+      var shown = items.filter(function (it) {
+        if (!it) return false;
+        return Object.keys(it).some(function (k) { return it[k] !== "" && it[k] !== null && it[k] !== undefined; });
+      });
+      if (!shown.length) return;
+      lines.push("");
+      lines.push(title);
+      shown.forEach(function (it, i) {
+        // The title is the item's identifying field, so the detail
+        // lines below do not repeat it.
+        var t = it.name || it.kind || it.type || "";
+        if (!t && key === "secrets") t = it.text || "";
+        if (!t && key === "quests") t = it.goal || "";
+        if (!t && key === "encounters") t = it.objective || "";
+        if (t) lines.push((i + 1) + ". " + t);
+        itemLines(it);
+      });
+    }
+    listSection("locations", "Locations", function (it) {
+      kv("  Description", it.description || "");
+      if (it.map_section) lines.push("  Map section: " + it.map_section);
+      var mapName = "";
+      if (it.map_id) {
+        (storyMaps || []).forEach(function (m) { if (m.id === it.map_id) mapName = m.name; });
+      }
+      if (mapName) lines.push("  Map: " + mapName);
+    });
+    listSection("npcs", "NPCs", function (it) {
+      kv("  Role", it.role || "");
+      kv("  Appearance and personality", it.description || "");
+      kv("  What they want", it.wants || "");
+      kv("  What they know", it.knows || "");
+    });
+    listSection("encounters", "Encounters", function (it) {
+      // The type is the title when there is no name, so it is not
+      // printed again here. The objective is the title only when
+      // there is no type, so it is printed when the type took it.
+      if (it.type) kv("  Objective", it.objective || "");
+      kv("  Creatures", it.creatures || "");
+      kv("  CR", it.cr || "");
+      kv("  Terrain and tactics", it.terrain || "");
+    });
+    listSection("secrets", "Secrets and clues", function (it) {
+      kv("  What conclusion it supports", it.conclusion || "");
+      kv("  How it can be found", it.found || "");
+    });
+    listSection("quests", "Quests", function (it) {
+      kv("  Giver", it.giver || "");
+      kv("  Completion condition", it.completion || "");
+      kv("  Reward", it.reward || "");
+    });
+    listSection("endings", "Endings", function (it) {
+      kv("  Ending", it.text || "");
+    });
+    lines.push("");
+    lines.push("Adventure check");
+    STORY_CHECKLIST_DEFS.forEach(function (d) {
+      var met = s.checklist && s.checklist[d.key] === true;
+      lines.push((met ? "Met: " : "Not yet: ") + d.label);
+    });
+    return lines.join("\n");
+  }
+
+  function storySnapshotRow(orig, campaignId) {
+    var row = { owner_id: currentUser.id, source_story_id: orig.id, campaign_id: campaignId };
+    STORY_SCALAR_FIELDS.forEach(function (f) { row[f.key] = orig[f.key]; });
+    row.fields = JSON.parse(JSON.stringify(orig.fields || {}));
+    row.visibility = JSON.parse(JSON.stringify(orig.visibility || {}));
+    row.checklist = JSON.parse(JSON.stringify(orig.checklist || {}));
+    return row;
+  }
+
+  function storyHideStartModal() {
+    var modal = $("story-start-modal");
+    if (modal) modal.classList.add("hidden");
+    var note = $("story-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    var goBtn = $("story-start-go-btn");
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Start campaign"; }
+    var cancelBtn = $("story-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.remove("hidden");
+    var title = $("story-start-title");
+    if (title) title.textContent = "Start this story";
+    storyStartIsDone = false;
+    storyStartSnapshot = null;
+  }
+
+  // Open the Start review: save first so the snapshot and the
+  // framework text match what the DM sees, then show the checklist
+  // warning, the party pick, and the AI status. Nothing starts
+  // until the DM confirms.
+  async function storyOpenStart() {
+    if (!currentStory || !currentUser) return;
+    var ok = await saveStory();
+    if (!ok) return;
+    storyStartSnapshot = JSON.parse(JSON.stringify(currentStory));
+    storyStartIsDone = false;
+    var title = $("story-start-title");
+    if (title) title.textContent = "Start this story";
+    var note = $("story-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    await loadMyParties();
+    await loadAiConnection();
+    storyStartDmParties = myParties.filter(function (p) { return p.role === "dm"; });
+    var missing = storyMissingChecklist();
+    storyStartGoText = missing.length ? "Start anyway" : "Start campaign";
+    var body = $("story-start-body");
+    if (body) {
+      var html = "";
+      if (missing.length) {
+        html += "<p><strong>Missing from the adventure check:</strong></p><ul>" +
+          missing.map(function (d) { return "<li>" + escapeHtml(d.label) + "</li>"; }).join("") + "</ul>" +
+          "<p>These are only a warning. Not every story needs every one of these to be interesting and fun, but a fully checked-off list makes a stronger start. You can start anyway, or go back and fill in what is missing.</p>";
+      }
+      if (!storyStartDmParties.length) {
+        html += "<p>You need a party first. Make one in Campaign Settings, then start this story for it.</p>";
+      } else if (storyStartDmParties.length === 1) {
+        html += "<p>Party: " + escapeHtml(storyStartDmParties[0].name || "Party") + "</p>";
+      } else {
+        html += '<p><label>Party <select id="story-start-party">' +
+          storyStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("") +
+          "</select></label></p>";
+      }
+      var hasKey = !!getGeminiApiKey();
+      if (hasKey) {
+        html += "<p>Your connected AI will run this campaign from the story framework. Nothing else to set up.</p>";
+      } else {
+        html += "<p>No AI is connected, or it is switched off. Connect one in Settings, Your AI, and the campaign AI will use it. Or copy the framework below and paste it into your own AI.</p>" +
+          '<p><textarea id="story-start-framework" readonly rows="12">' + escapeHtml(storyFrameworkText(storyStartSnapshot)) + "</textarea></p>" +
+          '<div class="row"><button type="button" id="story-start-copy-btn">Copy framework</button></div>';
+      }
+      body.innerHTML = html;
+      var copyBtn = $("story-start-copy-btn");
+      if (copyBtn) copyBtn.addEventListener("click", function () {
+        var ta = $("story-start-framework");
+        if (!ta) return;
+        ta.focus();
+        ta.select();
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value);
+          else document.execCommand("copy");
+        } catch (e) {}
+        var n = $("story-start-note");
+        if (n) { n.className = "hint"; n.textContent = "Copied."; }
+      });
+    }
+    var goBtn = $("story-start-go-btn");
+    if (goBtn) {
+      goBtn.disabled = !storyStartDmParties.length;
+      goBtn.textContent = storyStartGoText;
+    }
+    var cancelBtn = $("story-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.remove("hidden");
+    var modal = $("story-start-modal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  // Start the campaign from the snapshot taken when the review
+  // opened. The party may have a campaign still going, so the DM
+  // picks end or save for it first, the same as starting a
+  // campaign from Campaign Settings. The snapshot and the link on
+  // the original story are written before the app switches to the
+  // new campaign, so a reload on the switch cannot leave a
+  // campaign with no framework.
+  async function storyDoStart() {
+    var goBtn = $("story-start-go-btn");
+    var note = $("story-start-note");
+    if (!storyStartSnapshot || !currentUser) return;
+    var partyId = null;
+    var sel = $("story-start-party");
+    if (sel) partyId = sel.value;
+    else if (storyStartDmParties.length === 1) partyId = storyStartDmParties[0].id;
+    if (!partyId) {
+      if (note) { note.className = "error"; note.textContent = "Pick a party first."; }
+      return;
+    }
+    if (goBtn) { goBtn.disabled = true; goBtn.textContent = "Starting..."; }
+    var party = partyById(partyId);
+    var oldAction = null;
+    var oldId = party ? party.active_campaign_id : null;
+    if (oldId) {
+      var oldCampaign = null;
+      myCampaigns.forEach(function (c) { if (c.id === oldId) oldCampaign = c; });
+      if (oldCampaign && !oldCampaign.completed_at) {
+        oldAction = await askPartySwitchChoice(oldCampaign.name);
+        if (!oldAction) {
+          if (goBtn) { goBtn.disabled = false; goBtn.textContent = storyStartGoText; }
+          return;
+        }
+      }
+    }
+    var res;
+    try {
+      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: storyStartSnapshot.title || "Untitled story", p_old_action: oldAction });
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      if (note) { note.className = "error"; note.textContent = "Could not start the campaign: " + (res.error.message || "try again."); }
+      if (goBtn) { goBtn.disabled = false; goBtn.textContent = storyStartGoText; }
+      return;
+    }
+    var newCampaignId = res.data;
+    var snap = storySnapshotRow(storyStartSnapshot, newCampaignId);
+    var ins = await db.from("stories").insert(snap).select("id").single();
+    if (ins.error) {
+      // The campaign already exists, so do not offer to start it
+      // again: that would make a second campaign. Land in the new
+      // campaign and leave the framework here to paste by hand.
+      storyClearDirty();
+      setActiveCampaign(newCampaignId);
+      await switchCampaignInPlace(newCampaignId);
+      storyShowStartFailed();
+      return;
+    }
+    await db.from("stories").update({ campaign_id: newCampaignId }).eq("id", storyStartSnapshot.id);
+    storyClearDirty();
+    setActiveCampaign(newCampaignId);
+    await switchCampaignInPlace(newCampaignId);
+    storyShowStartDone();
+  }
+
+  function storyShowStartDone() {
+    var body = $("story-start-body");
+    if (body) body.innerHTML = "<p>Started as a campaign. The framework is saved to the campaign, and the campaign AI reads it from there. You are now on the new campaign.</p>";
+    var title = $("story-start-title");
+    if (title) title.textContent = "Campaign started";
+    var note = $("story-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    var goBtn = $("story-start-go-btn");
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Done"; }
+    var cancelBtn = $("story-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.add("hidden");
+    storyStartIsDone = true;
+  }
+
+  // The campaign started but the snapshot did not save. The
+  // framework is shown here to copy by hand, since starting again
+  // would make a second campaign.
+  function storyShowStartFailed() {
+    var body = $("story-start-body");
+    if (body) {
+      body.innerHTML = "<p>The campaign started, but the framework did not save to it. Copy it below and paste it into your AI by hand.</p>" +
+        '<p><textarea id="story-start-framework" readonly rows="12">' + escapeHtml(storyFrameworkText(storyStartSnapshot)) + "</textarea></p>" +
+        '<div class="row"><button type="button" id="story-start-copy-btn">Copy framework</button></div>';
+      var copyBtn = $("story-start-copy-btn");
+      if (copyBtn) copyBtn.addEventListener("click", function () {
+        var ta = $("story-start-framework");
+        if (!ta) return;
+        ta.focus();
+        ta.select();
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value);
+          else document.execCommand("copy");
+        } catch (e) {}
+        var n = $("story-start-note");
+        if (n) { n.className = "hint"; n.textContent = "Copied."; }
+      });
+    }
+    var title = $("story-start-title");
+    if (title) title.textContent = "Campaign started";
+    var note = $("story-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    var goBtn = $("story-start-go-btn");
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Done"; }
+    var cancelBtn = $("story-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.add("hidden");
+    storyStartIsDone = true;
   }
 
   // ---------- Site-wide AI connection (Stage 2) ----------
@@ -11401,6 +11772,16 @@
     });
     var leaveStayBtn = $("story-leave-stay-btn");
     if (leaveStayBtn) leaveStayBtn.addEventListener("click", function () { storyHideLeaveModal(); });
+
+    // Story start (Stages 3 and 4): Go starts the campaign from
+    // the snapshot, or closes the modal once it has started.
+    var startGoBtn = $("story-start-go-btn");
+    if (startGoBtn) startGoBtn.addEventListener("click", function () {
+      if (storyStartIsDone) { storyHideStartModal(); return; }
+      storyDoStart();
+    });
+    var startCancelBtn = $("story-start-cancel-btn");
+    if (startCancelBtn) startCancelBtn.addEventListener("click", function () { storyHideStartModal(); });
 
     // Save reminder interval (fix-batch #27): per-device, like
     // handedness and theme. Off, 2, 5, 10, or 15 minutes.

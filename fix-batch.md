@@ -373,4 +373,16 @@ shows raw field keys ("Shows in: failure_condition") instead of
 human-readable names. Fix: checkbox next to its label, label text
 left-aligned filling the width, the "Shows in" note on its own line
 below the label in muted text, with human-readable field names.
-Folded into v193 by Nathan's call 2026-11-30 ~21:09 PT. DONE in v193, live-verified 2026-11-30 ~21:18 PT: root cause was the global input width 100% rule, which made the checkbox take the full width and squeeze the label; the checkbox now gets the same flex none / width auto override the looking-for checkboxes already use. The label fills the width, and the "Shows in" note sits on its own line below the label, with the field key mapped to its human-readable label ("Failure condition" instead of "failure_condition"). Live app.js 561,809 bytes and live styles.css 95,704 bytes, both matching local.
+Folded into v193 by Nathan's call 2026-11-30 ~21:09 PT.
+
+## 23. Story Creator "?" buttons get covered on phone screens
+
+Added 2026-11-30 ~21:44 PT (screenshot, Story Creator Basics, v193
+live on his phone). The field header row (label + "?" + visibility
+dropdown + visibility "?") is too wide for a phone screen: the
+visibility dropdown overlaps and covers the field's "?" button
+(Structure, Status, and Hook all show it), and the visibility "?" at
+the far right is half cut off at the screen edge. Fix: make the header
+row mobile-friendly so no "?" is ever covered, for example by letting
+the row wrap (label and "?" on one line, visibility dropdown below or
+shrunk) instead of squeezing everything onto one line. Fix approved 2026-11-30 ~21:45 PT (Nathan: "Fix now as v194"); building as v194. DONE in v193, live-verified 2026-11-30 ~21:18 PT: root cause was the global input width 100% rule, which made the checkbox take the full width and squeeze the label; the checkbox now gets the same flex none / width auto override the looking-for checkboxes already use. The label fills the width, and the "Shows in" note sits on its own line below the label, with the field key mapped to its human-readable label ("Failure condition" instead of "failure_condition"). Live app.js 561,809 bytes and live styles.css 95,704 bytes, both matching local.

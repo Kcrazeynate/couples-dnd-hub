@@ -3951,7 +3951,7 @@
     "locations.readaloud": "The words you read out loud when the party arrives. Two to four sentences that set the scene.",
     "locations.trigger": "When to read the read-aloud text. For example, when the party enters the room or opens the door.",
     "locations.map_id": "Link this location to a map you have already made, so you can see where it is instead of guessing from a list.",
-    "locations.map_section": "Which part of the linked map this location is. Pick a named marker, or the regions overview on the world map.",
+    "locations.map_section": "Which part of the linked map this location is. Pick a named marker or a region on the world map.",
     "npcs.name": "The name of this character.",
     "npcs.role": "What this character does in the adventure. A shopkeeper, a quest giver, a suspect, a rival, and so on.",
     "npcs.description": "What they look like and how they act. Enough to play them at the table.",
@@ -4060,12 +4060,38 @@
     return html;
   }
 
+  // The 14 named regions of the world map (fix-batch #21). x and y
+  // are percent positions of each region name on the regions
+  // overlay image, measured from the overlay itself. A region is
+  // picked as a location's section with the value "region:<slug>".
+  var STORY_WORLD_REGIONS = [
+    { id: "region:frost-isle", label: "Frost Isle", x: 26.7, y: 5.5 },
+    { id: "region:the-frostpeaks", label: "The Frostpeaks", x: 48.5, y: 9.4 },
+    { id: "region:cinder-isle", label: "Cinder Isle", x: 93.6, y: 16.7 },
+    { id: "region:the-westwood", label: "The Westwood", x: 18.3, y: 33.0 },
+    { id: "region:stillwater-lake", label: "Stillwater Lake", x: 52.0, y: 31.6 },
+    { id: "region:the-amethyst-grove", label: "The Amethyst Grove", x: 39.4, y: 42.6 },
+    { id: "region:the-dragons-spine", label: "The Dragon's Spine", x: 61.9, y: 47.0 },
+    { id: "region:the-east-isle", label: "The East Isle", x: 88.0, y: 45.1 },
+    { id: "region:the-west-isles", label: "The West Isles", x: 7.1, y: 47.1 },
+    { id: "region:the-ember-wastes", label: "The Ember Wastes", x: 81.0, y: 51.9 },
+    { id: "region:the-shattered-bay", label: "The Shattered Bay", x: 28.1, y: 56.9 },
+    { id: "region:mirror-lake", label: "Mirror Lake", x: 53.5, y: 67.0 },
+    { id: "region:the-verdant-wilds", label: "The Verdant Wilds", x: 45.0, y: 83.2 },
+    { id: "region:the-south-isle", label: "The South Isle", x: 53.4, y: 93.3 }
+  ];
+
   function storySectionOptionsHtml(mapId, selected) {
     var html = '<option value="">No section picked</option>';
     var map = null;
     storyMaps.forEach(function (m) { if (String(m.id) === String(mapId)) map = m; });
     if (map && storyIsWorldMap(map)) {
       html += '<option value="__regions__"' + (selected === "__regions__" ? " selected" : "") + '>Regions (whole map)</option>';
+      html += '<optgroup label="Regions">';
+      STORY_WORLD_REGIONS.forEach(function (rg) {
+        html += '<option value="' + rg.id + '"' + (selected === rg.id ? " selected" : "") + '>' + escapeHtml(rg.label) + '</option>';
+      });
+      html += '</optgroup>';
     }
     var markers = (mapId && storyMapMarkersCache[mapId]) || [];
     markers.forEach(function (mk) {
@@ -4122,13 +4148,35 @@
   // picked section is ringed. Marker positions use the same 48x32
   // grid formula as the main map view. The world map's Regions
   // option swaps in the regions overlay, which already has the 14
-  // named regions drawn on it.
+  // named regions drawn on it; each name is a tap target that picks
+  // that region as the section, and a picked region is ringed the
+  // same way a picked marker is. Only the picked marker gets a
+  // visible label: clustered markers stack their labels on top of
+  // each other so none of them can be read, and every dot still
+  // carries its name as a title.
   function storyMapPreviewHtml(map, markers, section) {
     if (!map || !map.image_url) return "";
     var img = map.image_url;
     var dots = "";
+    var note = "";
     if (section === "__regions__") {
       img = "assets/world-map-regions-overlay.jpg";
+      dots = STORY_WORLD_REGIONS.map(function (rg) {
+        var w = (rg.label.length * 1.3 + 2).toFixed(1);
+        var left = Math.min(Math.max(rg.x, w / 2), 100 - w / 2).toFixed(1);
+        return '<button type="button" class="story-region-btn" data-story-region="' + rg.id + '" title="' + escapeHtml(rg.label) + '" aria-label="Pick region ' + escapeHtml(rg.label) + '" style="left:' + left + '%;top:' + rg.y.toFixed(1) + '%;width:' + w + '%;"></button>';
+      }).join("");
+      note = '<p class="hint">Regions overview: tap a region name to pick it for this location.</p>';
+    } else if (section && section.indexOf("region:") === 0) {
+      img = "assets/world-map-regions-overlay.jpg";
+      var picked = null;
+      STORY_WORLD_REGIONS.forEach(function (rg) { if (rg.id === section) picked = rg; });
+      if (picked) {
+        dots = '<div title="' + escapeHtml(picked.label) + '" style="position:absolute;left:' + picked.x.toFixed(1) + '%;top:' + picked.y.toFixed(1) + '%;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;border:3px solid #d8a419;background:rgba(216,164,25,0.25);box-shadow:0 0 0 3px rgba(255,255,255,0.7);"></div>';
+        note = '<p class="hint">Region: ' + escapeHtml(picked.label) + '.</p>';
+      } else {
+        note = '<p class="hint">Regions overview: the 14 named regions of the world map.</p>';
+      }
     } else {
       (markers || []).forEach(function (mk) {
         var left = (fineCoord(mk.x) / MAP_COLS * 100).toFixed(2);
@@ -4137,13 +4185,14 @@
         dots += '<div title="' + escapeHtml(mk.label || "") + '" style="position:absolute;left:' + left + '%;top:' + top + '%;transform:translate(-50%,-50%);' +
           (selected
             ? 'width:22px;height:22px;border-radius:50%;border:3px solid #d8a419;background:rgba(216,164,25,0.35);box-shadow:0 0 0 3px rgba(255,255,255,0.7);'
-            : 'width:10px;height:10px;border-radius:50%;background:#d8a419;border:2px solid #fff;') + '"></div>' +
-          '<div style="position:absolute;left:' + left + '%;top:' + top + '%;transform:translate(-50%,14px);font-size:11px;background:rgba(0,0,0,0.65);color:#fff;padding:1px 5px;border-radius:8px;white-space:nowrap;">' + escapeHtml(mk.label || "") + '</div>';
+            : 'width:10px;height:10px;border-radius:50%;background:#d8a419;border:2px solid #fff;') + '"></div>';
+        if (selected) {
+          dots += '<div style="position:absolute;left:' + left + '%;top:' + top + '%;transform:translate(-50%,14px);font-size:11px;background:rgba(0,0,0,0.65);color:#fff;padding:1px 5px;border-radius:8px;white-space:nowrap;">' + escapeHtml(mk.label || "") + '</div>';
+        }
       });
     }
     return '<div style="position:relative;width:100%;margin-top:8px;">' +
-      '<img src="' + escapeHtml(img) + '" alt="Map preview" style="display:block;width:100%;height:auto;">' + dots + '</div>' +
-      (section === "__regions__" ? '<p class="hint">Regions overview: the 14 named regions of the world map.</p>' : "");
+      '<img src="' + escapeHtml(img) + '" alt="Map preview" style="display:block;width:100%;height:auto;">' + dots + '</div>' + note;
   }
 
   function renderStoryMapPreview(rowEl) {
@@ -4162,6 +4211,14 @@
     }
     var markers = storyMapMarkersCache[mapId] || [];
     preview.innerHTML = storyMapPreviewHtml(map, markers, section);
+    preview.querySelectorAll("[data-story-region]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var secSel = rowEl.querySelector('[data-f="map_section"]');
+        if (!secSel) return;
+        secSel.value = btn.getAttribute("data-story-region");
+        renderStoryMapPreview(rowEl);
+      });
+    });
   }
 
   function renderStoryEditor() {
@@ -4935,13 +4992,31 @@
     return html;
   }
 
+  // Human-readable name for a story field key, for the "Shows in"
+  // note on the adventure check. The AI names the field that shows
+  // an element by its key, so the key is looked up against the
+  // scalar fields, the list titles, and the list sub-fields. An
+  // unknown key falls back to itself with underscores as spaces,
+  // so it still reads plainly.
+  function storyFieldLabel(key) {
+    var found = null;
+    STORY_SCALAR_FIELDS.forEach(function (f) { if (f.key === key) found = f.label; });
+    if (found) return found;
+    Object.keys(STORY_LIST_DEFS).forEach(function (listKey) {
+      if (listKey === key) found = STORY_LIST_DEFS[listKey].title;
+      STORY_LIST_DEFS[listKey].fields.forEach(function (f) { if (f.key === key) found = f.label; });
+    });
+    if (found) return found;
+    return String(key).replace(/_/g, " ");
+  }
+
   function storyChecklistHtml() {
     var html = '<h3>Adventure check</h3><div class="card">';
     html += '<p class="hint">The six things a good adventure has. The AI can fill these in from the fields, and you correct the ticks. Missing items only warn at Start, they never block it.</p>';
     STORY_CHECKLIST_DEFS.forEach(function (d) {
       var checked = currentStory.checklist && currentStory.checklist[d.key] === true;
       var ev = storyChecklistEvidence[d.key];
-      html += '<div style="display:flex;gap:8px;align-items:flex-start;"><label style="display:flex;gap:8px;align-items:flex-start;flex:1;min-width:0;"><input type="checkbox" id="story-check-' + d.key + '" data-story-check="' + d.key + '"' + (checked ? " checked" : "") + '><span>' + d.label + (ev ? ' <span class="hint">Shows in: ' + escapeHtml(ev) + '</span>' : "") + '</span></label>' + storyHelpBtnHtml("check." + d.key) + '</div>';
+      html += '<div class="story-check-row"><div class="story-check-top"><label><input type="checkbox" id="story-check-' + d.key + '" data-story-check="' + d.key + '"' + (checked ? " checked" : "") + '><span>' + d.label + '</span></label>' + storyHelpBtnHtml("check." + d.key) + '</div>' + (ev ? '<p class="hint story-check-ev">Shows in: ' + escapeHtml(storyFieldLabel(ev)) + '</p>' : "") + '</div>';
     });
     html += '<div class="row"><button type="button" id="story-ai-check-btn">Check with AI</button></div>';
     html += '</div>';

@@ -4708,7 +4708,10 @@
       html += storySectionSaveHtml();
     });
     html += storyChecklistHtml();
-    html += storySectionSaveHtml();
+    // Fix-batch #30: no per-section Save after the Adventure check.
+    // It is the last section, and the bottom Save row right below
+    // it already serves that spot, so a second button looked like
+    // a duplicate.
     html += '<div class="row"><button type="button" id="story-save-btn" class="story-save-btn">Save story</button>';
     if (s.id) html += '<button type="button" class="small-danger" id="story-delete-btn">Delete story</button>';
     html += '<span class="story-save-status"><label for="story-status-bottom">Status</label><select id="story-status-bottom">' +

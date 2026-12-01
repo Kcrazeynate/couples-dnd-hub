@@ -978,6 +978,27 @@
           <button type="button" data-open-aichat class="tab-btn">AI Chat</button>
         </div>
       </div>
+      <h3>Your AI</h3>
+      <div class="card">
+        <!-- Your AI: one connection for the whole site. A paying
+             member connects their AI once here, with a Gemini API
+             key, and the same connection powers the story creator
+             drafting and the campaign AI. The key is stored once,
+             account-level, in the ai_connections table (see
+             migrations/host-ai-connection.sql); it is never written
+             anywhere else, never logged, and never sent anywhere
+             except generativelanguage.googleapis.com. -->
+        <p class="hint">One connection for the whole site. Save your Gemini API key here once, and the same connection powers the story creator and the campaign AI. The key is saved on your account and covers the whole campaign, so players joining you need no key of their own.</p>
+        <label for="ai-key-input">Gemini API key</label>
+        <input type="password" id="ai-key-input" autocomplete="off" placeholder="Paste your Gemini API key">
+        <div class="row">
+          <button type="button" id="ai-key-save">Save key</button>
+          <button type="button" id="ai-key-clear">Clear key</button>
+        </div>
+        <label><input type="checkbox" id="ai-key-enabled"> AI on</label>
+        <p class="hint">When the AI is off, the story creator and the campaign AI will not use this key, so nobody can use up your allotment.</p>
+        <p class="hint" id="ai-key-status"></p>
+      </div>
     </section>
   </main>
 
@@ -1389,6 +1410,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=191"></script>
+<script src="app.js?v=192"></script>
 </body>
 </html>

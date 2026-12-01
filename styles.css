@@ -4510,6 +4510,52 @@ body.light .story-help-close {
   color: #7a5c1e;
 }
 
+/* Story Creator field header (fix-batch #23): label + "?" on the
+   left, visibility dropdown + "?" on the right. The global select
+   width 100% rule makes the dropdown claim the whole row, and on a
+   phone the label span shrinks below its content, so the opaque
+   dropdown paints over the field's "?" and the visibility "?" is
+   pushed off the right edge. The visibility row is a flex item that
+   takes the remaining space, so above the app's narrow breakpoint
+   the row looks exactly as it did. Below it the visibility row
+   drops to its own line, full width, with the dropdown stretching
+   to fill it, so no "?" is ever covered or cut off. */
+.story-field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.story-field-head-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.story-field-head-label label {
+  margin: 0;
+}
+.story-field-head-vis {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+@media (max-width: 760px) {
+  .story-field-head {
+    flex-wrap: wrap;
+  }
+  .story-field-head-vis {
+    flex: 1 1 100%;
+  }
+  .story-field-head-vis select {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+}
+
 /* Story Creator map picker, regions overview (fix-batch #21): each
    region name on the overlay is a transparent tap target. The name
    itself is drawn on the image, so the button needs no visible

@@ -4041,9 +4041,9 @@
     var val = s[f.key];
     if (val === null || val === undefined) val = "";
     var vis = (s.visibility && s.visibility[f.key]) || null;
-    var html = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-      '<span style="display:flex;align-items:center;gap:6px;min-width:0;"><label for="story-f-' + f.key + '" style="margin:0;">' + f.label + '</label>' + storyHelpBtnHtml(f.key) + '</span>' +
-      storyVisibilitySelectHtml(f.key, vis) + storyHelpBtnHtml("visibility") + '</div>';
+    var html = '<div class="story-field-head">' +
+      '<span class="story-field-head-label"><label for="story-f-' + f.key + '">' + f.label + '</label>' + storyHelpBtnHtml(f.key) + '</span>' +
+      '<span class="story-field-head-vis">' + storyVisibilitySelectHtml(f.key, vis) + storyHelpBtnHtml("visibility") + '</span></div>';
     if (f.type === "textarea") {
       html += '<textarea id="story-f-' + f.key + '" rows="3">' + escapeHtml(val) + '</textarea>';
     } else if (f.type === "select") {

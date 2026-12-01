@@ -36,14 +36,20 @@
 --
 -- There is no public select policy on storage.objects: a public
 -- bucket serves files by URL without one, and a select policy
--- would let anyone enumerate every object through the Storage
--- list API. Chunk 1 also drops the old "Story images public read"
--- policy from the first version of this file, in case that version
--- ever ran. Uploads go into a folder named with the DM's own
--- account id, so one DM cannot overwrite another DM's images,
--- and the policies check the kind folder too: only cover and
--- portrait kinds in the public bucket, only enemy and map kinds
--- in the private one.
+-- open to everyone would let anyone enumerate every object
+-- through the Storage list API. Chunk 1 does add one owner-only
+-- select policy on the public bucket (authenticated, the
+-- caller's own folder): the Storage API's remove() also checks
+-- that the caller can see the object, so without it a DM could
+-- not delete their own cover or portrait. Scoped to the owner's
+-- own folder it cannot expose anything to anyone else. Chunk 1
+-- also drops the old "Story images public read" policy from the
+-- first version of this file, in case that version ever ran.
+-- Uploads go into a folder named with the DM's own account id,
+-- so one DM cannot overwrite another DM's images, and the
+-- policies check the kind folder too: only cover and portrait
+-- kinds in the public bucket, only enemy and map kinds in the
+-- private one.
 
 -- Chunk 1: the buckets and their storage policies.
 begin;
@@ -71,8 +77,8 @@ drop policy if exists "Story images own upload" on storage.objects;
 create policy "Story images own upload" on storage.objects
   for insert to authenticated
   with check (
-    (bucket_id = 'story-images' and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('cover', 'portrait'))
-    or (bucket_id = 'story-images-private' and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('enemy', 'map'))
+    (bucket_id = 'story-images' and array_length(storage.foldername(name), 1) = 2 and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('cover', 'portrait'))
+    or (bucket_id = 'story-images-private' and array_length(storage.foldername(name), 1) = 2 and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('enemy', 'map'))
   );
 
 -- There is no update policy: the app only uploads new objects
@@ -87,14 +93,25 @@ create policy "Story images own delete" on storage.objects
   using (bucket_id in ('story-images', 'story-images-private') and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- Private images are read only by their owner, through signed
--- URLs the app generates at render time. There is deliberately
--- no select policy on the public bucket: public URLs work
--- without one, and a select policy would let anyone list every
--- object in the bucket.
+-- URLs the app generates at render time. The public bucket has
+-- one owner-only select policy just below (authenticated, the
+-- caller's own folder) so a DM can delete their own cover or
+-- portrait; it is not open to everyone, so it cannot be used to
+-- list the bucket.
 drop policy if exists "Story private images own read" on storage.objects;
 create policy "Story private images own read" on storage.objects
   for select to authenticated
   using (bucket_id = 'story-images-private' and (storage.foldername(name))[1] = auth.uid()::text and (storage.foldername(name))[2] in ('enemy', 'map'));
+
+-- A DM can read (and therefore delete) only their own public
+-- images. The Storage API's remove() checks visibility, so
+-- without this a DM could not delete their own cover or
+-- portrait. Scoped to the caller's own folder, it cannot be
+-- used to list or read anyone else's images.
+drop policy if exists "Story public images own read" on storage.objects;
+create policy "Story public images own read" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'story-images' and (storage.foldername(name))[1] = auth.uid()::text);
 
 commit;
 
@@ -124,6 +141,13 @@ as $$
     then 'https://lstaouwvgalwceswnwvi.supabase.co/storage/v1/object/public/story-images/' || p_path
   end
 $$;
+
+-- The helper is only called by the security definer projection
+-- (which runs as the owner) and by signed-in app code, so it
+-- does not need to be callable by anyone: revoke it from public
+-- and grant it only to signed-in users.
+revoke execute on function public.story_image_public_url(uuid, text) from public;
+grant execute on function public.story_image_public_url(uuid, text) to authenticated;
 
 drop function if exists public.list_shared_stories();
 
@@ -166,7 +190,7 @@ as $$
           'map_section', v ->> 'map_section'
         ))
         from jsonb_array_elements(s.fields -> 'locations') as loc(v)
-        where coalesce(lower(v ->> 'hidden'), 'false') = 'false'
+        where jsonb_typeof(v) = 'object' and coalesce(lower(v ->> 'hidden'), 'false') = 'false'
       ), '[]'::jsonb) else '[]'::jsonb end,
       'npcs', case when jsonb_typeof(s.fields -> 'npcs') = 'array' then coalesce((
         select jsonb_agg(jsonb_build_object(
@@ -177,7 +201,7 @@ as $$
           'portrait', public.story_image_public_url(s.owner_id, v ->> 'portrait')
         ))
         from jsonb_array_elements(s.fields -> 'npcs') as npc(v)
-        where coalesce(lower(v ->> 'hidden'), 'false') = 'false'
+        where jsonb_typeof(v) = 'object' and coalesce(lower(v ->> 'hidden'), 'false') = 'false'
       ), '[]'::jsonb) else '[]'::jsonb end,
       'quests', case when jsonb_typeof(s.fields -> 'quests') = 'array' then coalesce((
         select jsonb_agg(jsonb_build_object(
@@ -186,7 +210,7 @@ as $$
           'reward', v ->> 'reward'
         ))
         from jsonb_array_elements(s.fields -> 'quests') as q(v)
-        where coalesce(lower(v ->> 'hidden'), 'false') = 'false'
+        where jsonb_typeof(v) = 'object' and coalesce(lower(v ->> 'hidden'), 'false') = 'false'
       ), '[]'::jsonb) else '[]'::jsonb end
     ),
     (

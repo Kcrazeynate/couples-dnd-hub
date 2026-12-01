@@ -348,7 +348,7 @@ stack on top of each other so none of them can be read: "The ruins
 north of Riverton", "E... Toll house", and "...trail" all overlap in
 one spot. Fix: keep clustered marker labels from colliding, for
 example by offsetting labels, showing only the picked marker's label,
-or showing labels on tap instead of all at once. Folded into v193 by Nathan's call 2026-11-30 ~21:06 PT.
+or showing labels on tap instead of all at once. Folded into v193 by Nathan's call 2026-11-30 ~21:06 PT. DONE in v193, live-verified 2026-11-30 ~21:18 PT: only the picked marker gets a visible label (approach: show only the picked marker's label); every dot still carries its name as a title, and the section dropdown lists all markers by name. Live app.js 561,809 bytes, matching local.
 
 ## 21. Story Creator map picker: region names should be tappable to pick a section
 
@@ -359,7 +359,7 @@ Nathan: "You should be able to select these to see what section it
 refers to and then if you want to use that area for your story." Fix:
 make each region name on the map tappable; tapping one shows what
 section it refers to (highlight it / show its name), and the DM can
-then choose it as the location's section for the story. Folded into v193 by Nathan's call 2026-11-30 ~21:07 PT.
+then choose it as the location's section for the story. Folded into v193 by Nathan's call 2026-11-30 ~21:07 PT. DONE in v193, live-verified 2026-11-30 ~21:18 PT: each of the 14 region names on the regions overview is a transparent tap target (positions measured from the overlay image, tap targets checked for overlap); tapping one rings it on the overlay, names it under the map ("Region: Frost Isle."), and sets the location's section to that region (value "region:<slug>", also offered in the section dropdown under a Regions group, so it saves with the story). Live app.js 561,809 bytes, matching local.
 
 ## 22. Story Creator adventure check: checklist layout is broken
 
@@ -373,4 +373,4 @@ shows raw field keys ("Shows in: failure_condition") instead of
 human-readable names. Fix: checkbox next to its label, label text
 left-aligned filling the width, the "Shows in" note on its own line
 below the label in muted text, with human-readable field names.
-Folded into v193 by Nathan's call 2026-11-30 ~21:09 PT.
+Folded into v193 by Nathan's call 2026-11-30 ~21:09 PT. DONE in v193, live-verified 2026-11-30 ~21:18 PT: root cause was the global input width 100% rule, which made the checkbox take the full width and squeeze the label; the checkbox now gets the same flex none / width auto override the looking-for checkboxes already use. The label fills the width, and the "Shows in" note sits on its own line below the label, with the field key mapped to its human-readable label ("Failure condition" instead of "failure_condition"). Live app.js 561,809 bytes and live styles.css 95,704 bytes, both matching local.

@@ -385,7 +385,7 @@ visibility dropdown overlaps and covers the field's "?" button
 the far right is half cut off at the screen edge. Fix: make the header
 row mobile-friendly so no "?" is ever covered, for example by letting
 the row wrap (label and "?" on one line, visibility dropdown below or
-shrunk) instead of squeezing everything onto one line. Fix approved 2026-11-30 ~21:45 PT (Nathan: "Fix now as v194"); building as v194.
+shrunk) instead of squeezing everything onto one line. Fix approved 2026-11-30 ~21:45 PT (Nathan: "Fix now as v194"). DONE in v194, live-verified 2026-11-30 ~21:59 PT: root cause was the global select width 100% rule making the visibility dropdown claim the whole header row, squeezing the label span below its content so the opaque dropdown painted over the field's "?" and pushed the visibility "?" off the edge. Fix: the header is now label + "?" on the left and visibility dropdown + "?" grouped on the right (a flex item taking the remaining space, so desktop is unchanged); below the app's 760px breakpoint the visibility group drops to its own full-width line with the dropdown stretching to fill it. Live index app.js?v=194 and styles.css?v=141; live app.js 563,978 bytes, byte-identical to local. Live styles.css 98,197 bytes holds all v194 rules (diff vs local is only the item-26 block, added locally after this deploy; item 26 is a separate deploy).
 
 ## 24. Saving gives no clear confirmation, and Status is hard to find
 
@@ -399,7 +399,7 @@ confirmation or the button itself changing. (2) The Status field
 (Draft / Ready to run) sits in Basics at the top of a very long
 editor, so it is hard to find when you are down at the Save button.
 It needs to be easy to find, like at the top or the bottom, for
-example shown next to the Save button as well. Folded into v194 by Nathan's call 2026-11-30 ~21:48 PT.
+example shown next to the Save button as well. Folded into v194 by Nathan's call 2026-11-30 ~21:48 PT. DONE in v194, live-verified 2026-11-30 ~21:59 PT: (1) the Save button itself now turns green and reads "Saved" for 3 seconds after a successful save (the app's existing done green), then flips back; the note and the error path are unchanged. (2) Status is also shown next to the Save button at the bottom of the editor (label + Draft/Ready to run select); the two selects mirror each other both ways, and the Basics field is untouched. Live index app.js?v=194; live app.js 563,978 bytes, byte-identical to local.
 
 ## 25. Story Creator editor layout needs a broader mobile pass
 
@@ -409,4 +409,8 @@ Status fixes (item 24, in v194), the editor's layout in general needs
 to be better for mobile: fields, dropdowns, and list rows should fit a
 phone screen comfortably, with tap targets big enough and nothing
 squeezed or overflowing. Which parts feel worst is still to be
-confirmed with Nathan. Folded into v194 by Nathan's call 2026-11-30 ~21:51 PT.
+confirmed with Nathan. Folded into v194 by Nathan's call 2026-11-30 ~21:51 PT. DONE in v194, live-verified 2026-11-30 ~21:59 PT. Checked the editor at phone width from the code (no phone test run): Basics value inputs are width 100% with border-box; list-row headers have no competing select and their inputs are full width; the map preview image is width 100% with markers and regions positioned by percent; the adventure check and AI panel were already phone-safe (checkbox flex none in v193, help popup clamps to the viewport). Three fixes: (1) the "?" buttons keep their 20px visible circle but get an invisible 40px hit area (::after inset -10px); (2) region tap targets get min-height 28px (were 4% of image height, about 8px on a phone); known tradeoff, the taller targets slightly overlap the hit areas of the closest region pair (East Isle / Ember Wastes) at phone width, taps on the center of each name still pick the right region; (3) the picked-marker label's left is clamped inside the preview (same style as the region-button clamp), so a marker near the edge cannot push its label off the map. Live index app.js?v=194 and styles.css?v=141; live app.js 563,978 bytes, byte-identical to local; live styles.css contains all v194 rules (diff vs local is only the item-26 block, added locally after this deploy).
+
+## 26. AI Chat popup panel overflows on phone screens
+
+Added 2026-11-30 ~21:56 PT (screenshot, AI Chat popup open on his phone, v194 live). The AI Chat popup panel is wider than the phone screen: text is cut off at the left edge (the "Chat" heading, the intro text, message bubbles, "Chatting as" and the Play button all run off the left), and content runs off the right edge too (the Narration voice label and the language dropdown are half off screen). The panel needs to fit the phone width, with its text, dropdowns, and message bubbles all inside the screen. Folded into v194 by Nathan's call 2026-11-30 ~21:57 PT.

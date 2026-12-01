@@ -825,6 +825,14 @@
       </div>
     </section>
 
+    <section id="tab-story" class="tab-panel">
+      <h2>Story Creator</h2>
+      <p class="hint">Write an adventure as fields. Fill in what you know and leave the rest blank. Player-facing fields are what the players will see; DM-only fields stay behind the screen.</p>
+      <div id="story-list" class="list"></div>
+      <div class="row"><button type="button" id="story-new-btn">New story</button></div>
+      <div id="story-editor"></div>
+    </section>
+
     <section id="tab-settings" class="tab-panel">
       <h2>Settings</h2>
       <p class="hint">How the Table looks and behaves on this phone. Most of these are per-device, so they do not affect anyone else.</p>
@@ -991,6 +999,7 @@
       <button type="button" data-tab="mission" class="tab-btn">Mission Board</button>
       <button type="button" data-tab="battle" class="tab-btn">Battle Tracker</button>
       <button type="button" data-tab="maps" class="tab-btn">Maps</button>
+      <button type="button" data-tab="story" class="tab-btn">Story Creator</button>
     </div>
     <div class="nav-menu-sub" data-submenu="logs">
       <button type="button" class="nav-menu-sub-toggle" aria-expanded="false">
@@ -1380,6 +1389,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=190"></script>
+<script src="app.js?v=191"></script>
 </body>
 </html>

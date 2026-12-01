@@ -62,6 +62,12 @@ Later phase, not launch: **paid adventures and tipping a creator** (Nathan confi
 - **No key, no block:** a DM with no key gets the manual paste fallback from Decision 3 — clean text to paste into their own AI.
 - The three prompt specs live in DM-STORY-AI-PROMPTS.md: draft fields from prompts, parse a pasted adventure, fill the six-element checklist. The verification flow (DM checks each field, AI flags every guess) is part of Stage 2.
 
+## Stage 3 and Stage 4 shipped as v197 (2026-12-01 ~06:30 PT)
+
+- Stage 3: the Start review in the Story Creator warns about any of the six adventure check items that are missing, names them, and nudges toward a fully checked-off list, but the DM starts anyway. Never a hard gate.
+- Stage 4: "Start as a campaign" in the story editor creates a campaign for the DM's party through the existing create_party_campaign RPC (end-or-save for the party's current campaign first, same as Campaign Settings). Before the app switches to the new campaign, it writes a snapshot copy of the story (source_story_id pointing at the original, campaign_id at the new campaign), so later edits to the story do not change the running campaign, and marks the original "Started as a campaign". Snapshots are owner-only and hidden from the story list; the campaign AI reads the framework from the snapshot by campaign_id. With the host AI connected, Start says the connected AI will run the campaign from the framework. With no key, or the AI switched off, Start points at Settings, Your AI, and offers the framework as clean text to copy and paste into the DM's own AI. The text never carries the API key.
+- The Edge Function plus Vault move for player-facing AI (from the Stage 2 design review) is still to build; it is the follow-up for the campaign AI calling the host key on players' behalf, not part of this release.
+
 ## For the instructions (user guide, when features are final)
 
 - A DM using Muse can have their own Muse agent open the site, sign in as them, and fill in the story creator fields. No API key needed; it uses their Muse tokens and only works for their own account. The built-in drafting is the quicker in-app path.

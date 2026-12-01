@@ -373,7 +373,7 @@ shows raw field keys ("Shows in: failure_condition") instead of
 human-readable names. Fix: checkbox next to its label, label text
 left-aligned filling the width, the "Shows in" note on its own line
 below the label in muted text, with human-readable field names.
-Folded into v193 by Nathan's call 2026-11-30 ~21:09 PT.
+Folded into v193 by Nathan's call 2026-11-30 ~21:09 PT. DONE in v193, live-verified 2026-11-30 ~21:18 PT: root cause was the global input width 100% rule, which made the checkbox take the full width and squeeze the label; the checkbox now gets the same flex none / width auto override the looking-for checkboxes already use. The label fills the width, and the "Shows in" note sits on its own line below the label, with the field key mapped to its human-readable label ("Failure condition" instead of "failure_condition"). Live app.js 561,809 bytes and live styles.css 95,704 bytes, both matching local.
 
 ## 23. Story Creator "?" buttons get covered on phone screens
 
@@ -385,4 +385,28 @@ visibility dropdown overlaps and covers the field's "?" button
 the far right is half cut off at the screen edge. Fix: make the header
 row mobile-friendly so no "?" is ever covered, for example by letting
 the row wrap (label and "?" on one line, visibility dropdown below or
-shrunk) instead of squeezing everything onto one line. Fix approved 2026-11-30 ~21:45 PT (Nathan: "Fix now as v194"); building as v194. DONE in v193, live-verified 2026-11-30 ~21:18 PT: root cause was the global input width 100% rule, which made the checkbox take the full width and squeeze the label; the checkbox now gets the same flex none / width auto override the looking-for checkboxes already use. The label fills the width, and the "Shows in" note sits on its own line below the label, with the field key mapped to its human-readable label ("Failure condition" instead of "failure_condition"). Live app.js 561,809 bytes and live styles.css 95,704 bytes, both matching local.
+shrunk) instead of squeezing everything onto one line. Fix approved 2026-11-30 ~21:45 PT (Nathan: "Fix now as v194"); building as v194.
+
+## 24. Saving gives no clear confirmation, and Status is hard to find
+
+Added 2026-11-30 ~21:48 PT (Nathan, testing the creator on his
+phone). Two related problems. (1) Tapping Save story gives no clear
+sign it saved: the code does write "Saved." into the small
+story-save-note hint at the very bottom of the editor, after
+re-rendering the whole editor, so it is easy to miss. Saving needs to
+let you know it saved, clearly, for example a visible Saved
+confirmation or the button itself changing. (2) The Status field
+(Draft / Ready to run) sits in Basics at the top of a very long
+editor, so it is hard to find when you are down at the Save button.
+It needs to be easy to find, like at the top or the bottom, for
+example shown next to the Save button as well. Folded into v194 by Nathan's call 2026-11-30 ~21:48 PT.
+
+## 25. Story Creator editor layout needs a broader mobile pass
+
+Added 2026-11-30 ~21:50 PT (Nathan, testing the creator on his
+phone). Beyond the "?" header row (item 23, in v194) and the save and
+Status fixes (item 24, in v194), the editor's layout in general needs
+to be better for mobile: fields, dropdowns, and list rows should fit a
+phone screen comfortably, with tap targets big enough and nothing
+squeezed or overflowing. Which parts feel worst is still to be
+confirmed with Nathan. Folded into v194 by Nathan's call 2026-11-30 ~21:51 PT.

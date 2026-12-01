@@ -3625,6 +3625,7 @@
     maps: loadMaps,
     music: renderMusicTab,
     campaigns: loadCampaigns,
+    story: loadStories,
     settings: loadSettings
   };
 
@@ -3663,6 +3664,551 @@
     }
     var loader = TAB_LOADERS[name];
     if (loader) loader();
+  }
+
+  // ---------- Story Creator ----------
+
+  // The Story Creator writes adventures as fields (see
+  // DM-STORY-CREATOR-DESIGN.md). Scalar must-have fields live as
+  // columns on the stories table; repeatable lists live in the
+  // `fields` jsonb column; per-field visibility lives in
+  // `visibility`; the six-element check lives in `checklist`.
+  // The stories table is owner-only (authenticated users only), so a
+  // signed-out reader sees the sign-in note and a missing table
+  // shows the setup note instead of crashing. Level and party-size
+  // inputs are validated in the editor: the table rejects levels
+  // outside 1-20, a lowest level above the highest, and a party
+  // size below 1, so the save never sends those.
+  var STORY_SCALAR_FIELDS = [
+    { key: "title", label: "Title", type: "text", group: "basics" },
+    { key: "premise", label: "One-sentence premise", type: "textarea", group: "basics", hint: "Something happening + someone wants something + a complication." },
+    { key: "blurb", label: "Player-facing description", type: "textarea", group: "basics", hint: "What players read before playing. No spoilers." },
+    { key: "level_min", label: "Lowest level", type: "number", group: "basics", min: 1, max: 20 },
+    { key: "level_max", label: "Highest level", type: "number", group: "basics", min: 1, max: 20 },
+    { key: "party_size", label: "Party size", type: "number", group: "basics", min: 1 },
+    { key: "start_level", label: "Starting level", type: "number", group: "basics", min: 1, max: 20 },
+    { key: "setting", label: "Setting / world", type: "text", group: "basics" },
+    { key: "tone", label: "Tone and genre", type: "text", group: "basics", hint: "For example heroic, gritty, horror, comedic, mystery." },
+    { key: "length", label: "Estimated length", type: "text", group: "basics", hint: "For example one-shot, 3 sessions, 6+ sessions." },
+    { key: "structure", label: "Structure", type: "select", group: "basics", options: [["", "No structure picked yet"], ["five-room", "Five-room dungeon"], ["three-act", "Three-act"], ["node-based", "Node-based"], ["lazy-dm", "Lazy DM"], ["dmg-2024", "2024 DMG"]] },
+    { key: "status", label: "Status", type: "select", group: "basics", options: [["draft", "Draft"], ["ready", "Ready to run"]] },
+    { key: "hook", label: "Hook", type: "textarea", group: "story" },
+    { key: "hook_alt", label: "Alternative hook", type: "textarea", group: "story", hint: "In case the party refuses the first hook." },
+    { key: "players_know", label: "What the players know at the start", type: "textarea", group: "story" },
+    { key: "dm_background", label: "DM-only background (what really happened)", type: "textarea", group: "story" },
+    { key: "villain_name", label: "Antagonist name", type: "text", group: "story" },
+    { key: "villain_goal", label: "Antagonist goal", type: "textarea", group: "story" },
+    { key: "villain_plan", label: "Antagonist plan", type: "textarea", group: "story" },
+    { key: "villain_motive", label: "Antagonist motivation", type: "textarea", group: "story" },
+    { key: "stakes", label: "Stakes", type: "textarea", group: "story" },
+    { key: "failure_condition", label: "Failure condition", type: "textarea", group: "story", hint: "What happens if the party walks away or fails." },
+    { key: "climax", label: "Climax", type: "textarea", group: "story", hint: "Where, who, and what decision or fight resolves the central conflict." },
+    { key: "rewards", label: "Rewards", type: "textarea", group: "payoff", hint: "Treasure, gold, magic items with rarity." },
+    { key: "progression", label: "Progression", type: "textarea", group: "payoff", hint: "XP or milestone levelling points." }
+  ];
+
+  var STORY_GROUPS = [
+    { key: "basics", title: "Basics" },
+    { key: "story", title: "The story" },
+    { key: "payoff", title: "Payoff" }
+  ];
+
+  // Fields that default to player-facing. Everything else defaults
+  // to DM-only.
+  var STORY_PLAYER_FIELDS = { blurb: true, hook: true, hook_alt: true, players_know: true };
+
+  // Repeatable lists, stored as arrays of objects in the `fields`
+  // jsonb column. List items carry no visibility flag of their own:
+  // the sub-field decides it (a location's read-aloud text is
+  // player-facing by design, its description is DM-only).
+  var STORY_LIST_DEFS = {
+    locations: { title: "Locations / scenes", singular: "location", fields: [
+      { key: "name", label: "Name", type: "text" },
+      { key: "description", label: "Description", type: "textarea", hint: "What can be discovered or done here." },
+      { key: "readaloud", label: "Read-aloud text", type: "textarea", hint: "2-4 sentences, read when the party arrives." },
+      { key: "trigger", label: "Read-aloud trigger", type: "text", hint: "When to read it, for example when the party enters." },
+      { key: "map_id", label: "Map", type: "map" },
+      { key: "map_section", label: "Section on the map", type: "section" }
+    ]},
+    npcs: { title: "NPCs", singular: "NPC", fields: [
+      { key: "name", label: "Name", type: "text" },
+      { key: "role", label: "Role", type: "text" },
+      { key: "description", label: "Appearance and personality", type: "textarea" },
+      { key: "wants", label: "What they want", type: "textarea" },
+      { key: "knows", label: "What they know", type: "textarea" }
+    ]},
+    encounters: { title: "Encounters", singular: "encounter", fields: [
+      { key: "type", label: "Type", type: "select", options: [["", "—"], ["combat", "Combat"], ["social", "Social"], ["exploration", "Exploration"], ["puzzle", "Puzzle"]] },
+      { key: "objective", label: "Objective", type: "textarea" },
+      { key: "creatures", label: "Creatures", type: "text", hint: "For example 3 goblins, 1 bugbear." },
+      { key: "cr", label: "CR", type: "text" },
+      { key: "terrain", label: "Terrain and tactics", type: "textarea" }
+    ]},
+    secrets: { title: "Secrets and clues", singular: "secret or clue", fields: [
+      { key: "text", label: "Secret or clue", type: "textarea" },
+      { key: "conclusion", label: "What conclusion it supports", type: "text" },
+      { key: "found", label: "How it can be found", type: "text" }
+    ]},
+    quests: { title: "Quests / objectives", singular: "quest", fields: [
+      { key: "giver", label: "Giver", type: "text" },
+      { key: "goal", label: "Goal", type: "textarea" },
+      { key: "completion", label: "Completion condition", type: "textarea", hint: "In testable terms, for example the party recovers the idol and returns it." },
+      { key: "reward", label: "Reward", type: "text" }
+    ]},
+    endings: { title: "Endings", singular: "ending", fields: [
+      { key: "kind", label: "Kind", type: "select", options: [["", "—"], ["victory", "Victory"], ["negotiation", "Negotiation"], ["retreat", "Retreat"], ["tragic", "Tragic"], ["compromise", "Compromise"]] },
+      { key: "text", label: "Ending", type: "textarea" }
+    ]}
+  };
+
+  var storyList = [];
+  var currentStory = null;
+  var storyMaps = [];
+  var storyMapMarkersCache = {};
+  var storyMapsLoaded = false;
+
+  function blankStory() {
+    return {
+      id: null, title: "", premise: "", blurb: "",
+      level_min: null, level_max: null, party_size: null, start_level: null,
+      setting: "", tone: "", length: "", hook: "", hook_alt: "",
+      players_know: "", dm_background: "", villain_name: "", villain_goal: "",
+      villain_plan: "", villain_motive: "", stakes: "", failure_condition: "",
+      climax: "", rewards: "", progression: "", structure: "", status: "draft",
+      fields: { locations: [], npcs: [], encounters: [], secrets: [], quests: [], endings: [] },
+      visibility: {}, checklist: {}
+    };
+  }
+
+  async function refreshStoryListData() {
+    if (!currentUser) return;
+    var res = await db.from("stories").select("*").eq("owner_id", currentUser.id).order("updated_at", { ascending: false });
+    if (!res.error && res.data) storyList = res.data;
+  }
+
+  async function loadStories() {
+    var list = $("story-list");
+    var editor = $("story-editor");
+    if (!list) return;
+    if (editor) editor.innerHTML = "";
+    if (list) list.classList.remove("hidden");
+    var newBtn = $("story-new-btn");
+    if (newBtn) {
+      newBtn.classList.remove("hidden");
+      newBtn.onclick = function () { openStoryEditor(blankStory()); };
+    }
+    if (!configured) {
+      list.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';
+      return;
+    }
+    if (!currentUser) {
+      list.innerHTML = '<p class="empty">Sign in to write stories.</p>';
+      return;
+    }
+    var res = await db.from("stories").select("*").eq("owner_id", currentUser.id).order("updated_at", { ascending: false });
+    if (res.error) {
+      // The migration has not run yet: the table does not exist.
+      // Say so plainly instead of crashing.
+      var msg = String((res.error && res.error.message) || "");
+      if (res.error.code === "42P01" || msg.indexOf("does not exist") !== -1 || msg.indexOf("relation") !== -1) {
+        list.innerHTML = '<p class="empty">Stories are not set up yet. The story-creator migration has not been run in the database.</p>';
+      } else {
+        list.innerHTML = '<p class="error">Could not load stories.</p>';
+      }
+      return;
+    }
+    storyList = res.data || [];
+    renderStoryList();
+  }
+
+  function renderStoryList() {
+    var list = $("story-list");
+    if (!list) return;
+    if (!storyList.length) {
+      list.innerHTML = '<p class="empty">No stories yet. Start a new one below.</p>';
+      return;
+    }
+    list.innerHTML = storyList.map(function (s) {
+      var meta = (s.status === "ready" ? "Ready to run" : "Draft") + (s.updated_at ? " · Updated " + escapeHtml(fmtTime(s.updated_at)) : "");
+      if (s.campaign_id) meta += " · Started as a campaign";
+      return '<div class="card"><p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
+        '<p class="meta">' + meta + '</p>' +
+        '<div class="actions"><button type="button" data-story-open="' + s.id + '">Open</button></div></div>';
+    }).join("");
+    list.querySelectorAll("[data-story-open]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var found = null;
+        storyList.forEach(function (s) { if (s.id === btn.dataset.storyOpen) found = s; });
+        if (found) openStoryEditor(found);
+      });
+    });
+  }
+
+  // Maps for the location picker come from every campaign the DM is
+  // a member of, not just the current one: a story is not tied to a
+  // campaign until it starts, and the world map lives in the couples
+  // campaign even when another campaign is current.
+  async function loadStoryMaps() {
+    if (storyMapsLoaded) return;
+    storyMapsLoaded = true;
+    var ids = myCampaigns.map(function (c) { return c.id; });
+    if (!ids.length && currentCampaign) ids = [currentCampaign.id];
+    if (!ids.length) { storyMaps = []; return; }
+    var res = await db.from("maps").select("id,name,image_url,campaign_id").in("campaign_id", ids).order("name");
+    if (res.error) { storyMaps = []; return; }
+    var names = {};
+    myCampaigns.forEach(function (c) { names[c.id] = c.name; });
+    storyMaps = (res.data || []).map(function (m) {
+      return { id: m.id, name: m.name, image_url: m.image_url, campaign_id: m.campaign_id, campaign_name: names[m.campaign_id] || "" };
+    });
+  }
+
+  async function loadStoryMapMarkers(mapId) {
+    if (!mapId) return [];
+    if (storyMapMarkersCache[mapId]) return storyMapMarkersCache[mapId];
+    var res = await db.from("map_markers").select("id,label,x,y,kind").eq("map_id", mapId).order("label");
+    var rows = (!res.error && res.data) ? res.data : [];
+    storyMapMarkersCache[mapId] = rows;
+    return rows;
+  }
+
+  function storyIsWorldMap(map) {
+    return !!map && !!map.image_url && /(^|\/)world-map\.jpg$/.test(map.image_url);
+  }
+
+  async function openStoryEditor(story) {
+    currentStory = JSON.parse(JSON.stringify(story));
+    if (!currentStory.fields) currentStory.fields = {};
+    Object.keys(STORY_LIST_DEFS).forEach(function (k) {
+      if (!Array.isArray(currentStory.fields[k])) currentStory.fields[k] = [];
+    });
+    if (!currentStory.visibility) currentStory.visibility = {};
+    if (!currentStory.checklist) currentStory.checklist = {};
+    var list = $("story-list");
+    var newBtn = $("story-new-btn");
+    if (list) list.classList.add("hidden");
+    if (newBtn) newBtn.classList.add("hidden");
+    await loadStoryMaps();
+    // Warm the marker cache for every map already linked from a
+    // location, so the editor renders with previews in place.
+    var locs = currentStory.fields.locations || [];
+    for (var i = 0; i < locs.length; i++) {
+      if (locs[i].map_id) await loadStoryMapMarkers(locs[i].map_id);
+    }
+    renderStoryEditor();
+  }
+
+  function storyVisibilitySelectHtml(fieldKey, current) {
+    var vis = current || (STORY_PLAYER_FIELDS[fieldKey] ? "player" : "dm");
+    return '<select id="story-vis-' + fieldKey + '" aria-label="Who can see this field">' +
+      '<option value="player"' + (vis === "player" ? " selected" : "") + '>Player-facing</option>' +
+      '<option value="dm"' + (vis !== "player" ? " selected" : "") + '>DM-only</option></select>';
+  }
+
+  function storyScalarFieldHtml(f, s) {
+    var val = s[f.key];
+    if (val === null || val === undefined) val = "";
+    var vis = (s.visibility && s.visibility[f.key]) || null;
+    var html = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+      '<label for="story-f-' + f.key + '" style="margin:0;">' + f.label + '</label>' +
+      storyVisibilitySelectHtml(f.key, vis) + '</div>';
+    if (f.type === "textarea") {
+      html += '<textarea id="story-f-' + f.key + '" rows="3">' + escapeHtml(val) + '</textarea>';
+    } else if (f.type === "select") {
+      html += '<select id="story-f-' + f.key + '">' + f.options.map(function (o) {
+        return '<option value="' + escapeHtml(o[0]) + '"' + (String(val) === String(o[0]) ? " selected" : "") + '>' + escapeHtml(o[1]) + '</option>';
+      }).join("") + '</select>';
+    } else if (f.type === "number") {
+      var attrs = 'min="' + (f.min !== undefined ? f.min : 1) + '"' + (f.max !== undefined ? ' max="' + f.max + '"' : "");
+      html += '<input type="number" id="story-f-' + f.key + '" value="' + escapeHtml(val) + '" ' + attrs + '>';
+    } else {
+      html += '<input type="text" id="story-f-' + f.key + '" value="' + escapeHtml(val) + '" autocomplete="off">';
+    }
+    if (f.hint) html += '<p class="hint">' + f.hint + '</p>';
+    return html;
+  }
+
+  function storySectionOptionsHtml(mapId, selected) {
+    var html = '<option value="">No section picked</option>';
+    var map = null;
+    storyMaps.forEach(function (m) { if (String(m.id) === String(mapId)) map = m; });
+    if (map && storyIsWorldMap(map)) {
+      html += '<option value="__regions__"' + (selected === "__regions__" ? " selected" : "") + '>Regions (whole map)</option>';
+    }
+    var markers = (mapId && storyMapMarkersCache[mapId]) || [];
+    markers.forEach(function (mk) {
+      html += '<option value="' + mk.id + '"' + (String(selected) === String(mk.id) ? " selected" : "") + '>' + escapeHtml(mk.label || "Unnamed marker") + '</option>';
+    });
+    return html;
+  }
+
+  function storyListFieldHtml(key, idx, f, row) {
+    var value = row[f.key];
+    if (value === null || value === undefined) value = "";
+    var html = '<label>' + f.label + '</label>';
+    if (f.type === "textarea") {
+      html += '<textarea data-f="' + f.key + '" rows="2">' + escapeHtml(value) + '</textarea>';
+    } else if (f.type === "select") {
+      html += '<select data-f="' + f.key + '">' + f.options.map(function (o) {
+        return '<option value="' + escapeHtml(o[0]) + '"' + (String(value) === String(o[0]) ? " selected" : "") + '>' + escapeHtml(o[1]) + '</option>';
+      }).join("") + '</select>';
+    } else if (f.type === "map") {
+      html += '<select data-f="map_id" data-story-map>' +
+        '<option value="">No map linked</option>' +
+        storyMaps.map(function (m) {
+          return '<option value="' + m.id + '"' + (String(value) === String(m.id) ? " selected" : "") + '>' + escapeHtml(m.name + (m.campaign_name ? " (" + m.campaign_name + ")" : "")) + '</option>';
+        }).join("") + '</select>';
+      if (!storyMaps.length) html += '<p class="hint">No maps in your campaigns yet.</p>';
+    } else if (f.type === "section") {
+      html += '<select data-f="map_section" data-story-section>' + storySectionOptionsHtml(row.map_id, value) + '</select>';
+      html += '<div class="story-map-preview"></div>';
+    } else {
+      html += '<input type="text" data-f="' + f.key + '" value="' + escapeHtml(value) + '" autocomplete="off">';
+    }
+    if (f.hint) html += '<p class="hint">' + f.hint + '</p>';
+    return html;
+  }
+
+  function storyListSectionHtml(key) {
+    var def = STORY_LIST_DEFS[key];
+    var rows = (currentStory.fields && currentStory.fields[key]) || [];
+    var html = '<h3>' + def.title + '</h3>';
+    if (!rows.length) html += '<p class="empty">No ' + def.title.toLowerCase() + ' yet.</p>';
+    rows.forEach(function (row, idx) {
+      html += '<div class="card story-list-row" data-list="' + key + '" data-idx="' + idx + '">';
+      def.fields.forEach(function (f) {
+        html += storyListFieldHtml(key, idx, f, row);
+      });
+      html += '<div class="actions"><button type="button" class="small-danger" data-story-remove="' + key + '" data-idx="' + idx + '">Remove this ' + def.singular + '</button></div></div>';
+    });
+    html += '<div class="row"><button type="button" data-story-add="' + key + '">Add ' + def.singular + '</button></div>';
+    return html;
+  }
+
+  // The map preview is a reference, not a bare dropdown: the map
+  // image is shown with its sections (markers) drawn on it, and the
+  // picked section is ringed. Marker positions use the same 48x32
+  // grid formula as the main map view. The world map's Regions
+  // option swaps in the regions overlay, which already has the 14
+  // named regions drawn on it.
+  function storyMapPreviewHtml(map, markers, section) {
+    if (!map || !map.image_url) return "";
+    var img = map.image_url;
+    var dots = "";
+    if (section === "__regions__") {
+      img = "assets/world-map-regions-overlay.jpg";
+    } else {
+      (markers || []).forEach(function (mk) {
+        var left = (fineCoord(mk.x) / MAP_COLS * 100).toFixed(2);
+        var top = (fineCoord(mk.y) / MAP_ROWS * 100).toFixed(2);
+        var selected = section && String(mk.id) === String(section);
+        dots += '<div title="' + escapeHtml(mk.label || "") + '" style="position:absolute;left:' + left + '%;top:' + top + '%;transform:translate(-50%,-50%);' +
+          (selected
+            ? 'width:22px;height:22px;border-radius:50%;border:3px solid #d8a419;background:rgba(216,164,25,0.35);box-shadow:0 0 0 3px rgba(255,255,255,0.7);'
+            : 'width:10px;height:10px;border-radius:50%;background:#d8a419;border:2px solid #fff;') + '"></div>' +
+          '<div style="position:absolute;left:' + left + '%;top:' + top + '%;transform:translate(-50%,14px);font-size:11px;background:rgba(0,0,0,0.65);color:#fff;padding:1px 5px;border-radius:8px;white-space:nowrap;">' + escapeHtml(mk.label || "") + '</div>';
+      });
+    }
+    return '<div style="position:relative;width:100%;margin-top:8px;">' +
+      '<img src="' + escapeHtml(img) + '" alt="Map preview" style="display:block;width:100%;height:auto;">' + dots + '</div>' +
+      (section === "__regions__" ? '<p class="hint">Regions overview: the 14 named regions of the world map.</p>' : "");
+  }
+
+  function renderStoryMapPreview(rowEl) {
+    var preview = rowEl.querySelector(".story-map-preview");
+    if (!preview) return;
+    var mapSel = rowEl.querySelector('[data-f="map_id"]');
+    var secSel = rowEl.querySelector('[data-f="map_section"]');
+    var mapId = mapSel ? mapSel.value : "";
+    var section = secSel ? secSel.value : "";
+    var map = null;
+    storyMaps.forEach(function (m) { if (String(m.id) === String(mapId)) map = m; });
+    if (!map) { preview.innerHTML = ""; return; }
+    if (!map.image_url) {
+      preview.innerHTML = '<p class="hint">This map has no image to preview.</p>';
+      return;
+    }
+    var markers = storyMapMarkersCache[mapId] || [];
+    preview.innerHTML = storyMapPreviewHtml(map, markers, section);
+  }
+
+  function renderStoryEditor() {
+    var editor = $("story-editor");
+    if (!editor || !currentStory) return;
+    var s = currentStory;
+    var html = '<div class="row"><button type="button" id="story-back-btn">← Back to my stories</button></div>';
+    html += '<h3>' + escapeHtml(s.title || "Untitled story") + '</h3>';
+    STORY_GROUPS.forEach(function (g) {
+      html += '<h3>' + g.title + '</h3><div class="card">';
+      STORY_SCALAR_FIELDS.forEach(function (f) {
+        if (f.group !== g.key) return;
+        html += storyScalarFieldHtml(f, s);
+      });
+      html += '</div>';
+    });
+    Object.keys(STORY_LIST_DEFS).forEach(function (key) {
+      html += storyListSectionHtml(key);
+    });
+    html += '<div class="row"><button type="button" id="story-save-btn">Save story</button>';
+    if (s.id) html += '<button type="button" class="small-danger" id="story-delete-btn">Delete story</button>';
+    html += '</div><p class="hint" id="story-save-note"></p>';
+    editor.innerHTML = html;
+    var backBtn = $("story-back-btn");
+    if (backBtn) backBtn.addEventListener("click", function () { currentStory = null; loadStories(); });
+    var saveBtn = $("story-save-btn");
+    if (saveBtn) saveBtn.addEventListener("click", saveStory);
+    var delBtn = $("story-delete-btn");
+    if (delBtn) delBtn.addEventListener("click", deleteStory);
+    editor.querySelectorAll("[data-story-add]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        collectStoryForm();
+        var key = btn.dataset.storyAdd;
+        if (!Array.isArray(currentStory.fields[key])) currentStory.fields[key] = [];
+        var blank = {};
+        STORY_LIST_DEFS[key].fields.forEach(function (f) { blank[f.key] = ""; });
+        currentStory.fields[key].push(blank);
+        renderStoryEditor();
+      });
+    });
+    editor.querySelectorAll("[data-story-remove]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        collectStoryForm();
+        var key = btn.dataset.storyRemove;
+        var idx = parseInt(btn.dataset.idx, 10);
+        if (!isNaN(idx) && currentStory.fields[key]) currentStory.fields[key].splice(idx, 1);
+        renderStoryEditor();
+      });
+    });
+    editor.querySelectorAll("[data-story-map]").forEach(function (sel) {
+      sel.addEventListener("change", async function () {
+        collectStoryForm();
+        var mapId = sel.value;
+        if (mapId) await loadStoryMapMarkers(mapId);
+        renderStoryEditor();
+      });
+    });
+    editor.querySelectorAll("[data-story-section]").forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var rowEl = sel.closest(".story-list-row");
+        if (rowEl) renderStoryMapPreview(rowEl);
+      });
+    });
+    editor.querySelectorAll('.story-list-row[data-list="locations"]').forEach(function (rowEl) {
+      renderStoryMapPreview(rowEl);
+    });
+  }
+
+  // Reads the whole editor back into currentStory without saving.
+  // Used before any re-render (add/remove row, map change) so typed
+  // values are not lost. List rows are only collected while the
+  // editor is rendered; otherwise the in-memory lists stay untouched.
+  function collectStoryForm() {
+    if (!currentStory) return;
+    STORY_SCALAR_FIELDS.forEach(function (f) {
+      var el = $("story-f-" + f.key);
+      if (el) {
+        if (f.type === "number") {
+          var n = parseInt(el.value, 10);
+          currentStory[f.key] = isNaN(n) ? null : n;
+        } else {
+          currentStory[f.key] = el.value;
+        }
+      }
+      var vis = $("story-vis-" + f.key);
+      if (vis) currentStory.visibility[f.key] = vis.value;
+    });
+    var editor = $("story-editor");
+    if (!editor || !editor.querySelector("[data-story-add]")) return;
+    Object.keys(STORY_LIST_DEFS).forEach(function (key) {
+      var rows = [];
+      editor.querySelectorAll('.story-list-row[data-list="' + key + '"]').forEach(function (rowEl) {
+        var row = {};
+        rowEl.querySelectorAll("[data-f]").forEach(function (input) {
+          row[input.dataset.f] = input.value;
+        });
+        rows.push(row);
+      });
+      currentStory.fields[key] = rows;
+    });
+  }
+
+  // The table rejects levels outside 1-20, a lowest level above the
+  // highest, and a party size below 1. Check here and say so, rather
+  // than letting the save fail with a database error.
+  function storyValidateLevels() {
+    var s = currentStory;
+    var problems = [];
+    [["level_min", "Lowest level"], ["level_max", "Highest level"], ["start_level", "Starting level"]].forEach(function (pair) {
+      var v = s[pair[0]];
+      if (v !== null && v !== undefined && (v < 1 || v > 20)) problems.push(pair[1] + " must be between 1 and 20.");
+    });
+    if (s.level_min !== null && s.level_min !== undefined && s.level_max !== null && s.level_max !== undefined && s.level_min > s.level_max) {
+      problems.push("Lowest level must not be higher than highest level.");
+    }
+    if (s.party_size !== null && s.party_size !== undefined && s.party_size < 1) {
+      problems.push("Party size must be at least 1.");
+    }
+    return problems;
+  }
+
+  async function saveStory() {
+    if (!currentStory || !currentUser) return;
+    collectStoryForm();
+    var note = $("story-save-note");
+    var problems = storyValidateLevels();
+    if (problems.length) {
+      if (note) {
+        note.className = "error";
+        note.textContent = problems.join(" ");
+      }
+      return;
+    }
+    var row = {};
+    STORY_SCALAR_FIELDS.forEach(function (f) { row[f.key] = currentStory[f.key]; });
+    row.fields = currentStory.fields;
+    row.visibility = currentStory.visibility;
+    row.checklist = currentStory.checklist || {};
+    // updated_at is maintained by a trigger; setting it here is
+    // harmless and keeps the row honest if the trigger ever goes.
+    row.updated_at = new Date().toISOString();
+    var res;
+    if (currentStory.id) {
+      res = await db.from("stories").update(row).eq("id", currentStory.id).select("id").single();
+    } else {
+      row.owner_id = currentUser.id;
+      res = await db.from("stories").insert(row).select("id").single();
+    }
+    if (res.error) {
+      if (note) {
+        note.className = "error";
+        note.textContent = "Could not save this story. Check the connection and try again.";
+      }
+      return;
+    }
+    if (!currentStory.id && res.data) currentStory.id = res.data.id;
+    await refreshStoryListData();
+    renderStoryEditor();
+    var noteAfter = $("story-save-note");
+    if (noteAfter) {
+      noteAfter.className = "hint";
+      noteAfter.textContent = "Saved.";
+    }
+  }
+
+  async function deleteStory() {
+    if (!currentStory || !currentStory.id) return;
+    if (!confirm("Delete this story? This cannot be undone.")) return;
+    var res = await db.from("stories").delete().eq("id", currentStory.id);
+    if (res.error) {
+      var note = $("story-save-note");
+      if (note) {
+        note.className = "error";
+        note.textContent = "Could not delete this story. Check the connection and try again.";
+      }
+      return;
+    }
+    currentStory = null;
+    await loadStories();
   }
 
   // ---------- Board ----------

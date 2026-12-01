@@ -706,8 +706,14 @@ header .subtitle {
   transition: left 0.15s ease;
 }
 
-.push-switch[aria-pressed="true"] .push-switch-knob {
+.push-switch[aria-pressed="true"] {
   background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+.push-switch[aria-pressed="true"] .push-switch-knob {
+  background: #b98a2e;
 }
 
 .push-switch[aria-pressed="true"] .push-switch-knob::after {
@@ -1186,6 +1192,15 @@ button:hover {
   background: #e8b957;
 }
 
+/* Button rule (fix-batch #35): every action button looks pressed
+   while tapped, so the tap itself gives feedback before the result
+   shows. Subtle on purpose: a 1px sink plus a slight dim, never a
+   layout shift. */
+button:active {
+  transform: translateY(1px);
+  filter: brightness(0.92);
+}
+
 button.danger {
   background: #a33327;
   color: #fff;
@@ -1287,6 +1302,16 @@ button.danger:hover {
 
 .push-card p:last-child {
   margin-bottom: 0;
+}
+
+/* Button rule (fix-batch #35): the Notifications card kept its dark
+   background in light mode, so its dark text was unreadable. In light
+   mode it matches the other cards: white parchment, dark text. */
+body.light .push-card {
+  background: #fffdf6;
+  border-color: #e3d6b8;
+  box-shadow: 0 2px 12px rgba(60, 40, 10, 0.08);
+  color: #2b2113;
 }
 
 .empty {
@@ -2965,6 +2990,19 @@ header {
 .npc-id .name { font-size: 1.1rem; font-weight: 700; }
 .npc-toggle { flex: none; background: none; border: 1px solid #4a4033; color: #d9a441; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
 .npc-toggle:hover { background: #342f27; }
+
+/* Button rule (fix-batch #35): the Full sheet toggle is a switch,
+   so it shows its state by color. Open is gold; closed is the muted
+   outline above. In light mode the outline and text go dark, because
+   gold on white is too faint to read. */
+.npc-toggle.active { background: #d9a441; border-color: #d9a441; color: #211910; }
+body.light .npc-toggle { color: #7a5c1e; border-color: #cbb98e; }
+body.light .npc-toggle:hover { background: rgba(217, 164, 65, 0.12); }
+body.light .npc-toggle.active { background: #d9a441; border-color: #d9a441; color: #211910; }
+
+/* Keeps a short value together: "AC 16" never splits across lines
+   (fix-batch #36). */
+.nowrap { white-space: nowrap; }
 .npc-details { margin-top: 12px; border-top: 1px solid #4a4033; padding-top: 12px; }
 .npc-details.hidden { display: none; }
 
@@ -3309,6 +3347,15 @@ header {
 
 .music-track-toggle:hover {
   border-color: #d9a441;
+}
+
+/* Button rule (fix-batch #35): a music track switch shows its state
+   by color like every other switch. Off is the muted pill above;
+   on is gold, so the state reads without reading the label. */
+.music-track-toggle[aria-pressed="true"] {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
 }
 
 /* Keep page content clear of the floating buttons at the bottom. */
@@ -4255,6 +4302,88 @@ body.light .theme-option {
   background: #fffdf6;
   color: #2b2113;
   border-color: #cbb98e;
+}
+
+/* Button rule (fix-batch #35): the selected theme/hand option was
+   painted white again in light mode, because body.light
+   .theme-option beats .theme-option.active on specificity. The
+   active rule below wins again, so the selected option is gold in
+   both themes and the choice reads at a glance. */
+body.light .theme-option.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+/* Settings mode buttons (fix-batch #35): the View / Interact /
+   Dungeon Master buttons on the Settings page use class mode-option,
+   but every .mode-option.active rule is scoped to .nav-menu, so they
+   never showed which mode is active and fell through to the generic
+   gold button style. Scoped to the Settings page, they get the same
+   muted-when-not-selected, gold-when-selected treatment as the theme
+   options, in both themes. The menu's own mode buttons keep their
+   nav-menu rules above. */
+#tab-settings .mode-option {
+  flex: 1 1 0;
+  margin-top: 0;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9rem;
+  background: #342f27;
+  color: #f2e9d5;
+  border: 1px solid #57503f;
+  border-radius: 8px;
+}
+
+#tab-settings .mode-option.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+body.light #tab-settings .mode-option {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}
+
+body.light #tab-settings .mode-option.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+/* Background test buttons (fix-batch #35): the seven buttons in the
+   Background test section were plain buttons with no class and
+   nothing marking which background is active, so all seven looked
+   identical gold. Same muted/gold treatment as the other choice
+   buttons; they size to their labels and wrap, so the long labels
+   ("On a mission", "Back to live") never squeeze. */
+.bg-test-option {
+  flex: 0 1 auto;
+  margin-top: 0;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9rem;
+  background: #342f27;
+  color: #f2e9d5;
+  border: 1px solid #57503f;
+}
+
+.bg-test-option.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
+}
+
+body.light .bg-test-option {
+  background: #fffdf6;
+  color: #2b2113;
+  border-color: #cbb98e;
+}
+
+body.light .bg-test-option.active {
+  background: #d9a441;
+  border-color: #d9a441;
+  color: #211910;
 }
 
 /* Player profile (v127): sub-tabs on the profile view, and campaign

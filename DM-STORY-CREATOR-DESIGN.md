@@ -91,7 +91,7 @@ Later phase, not launch: **paid adventures and tipping a creator** (Nathan confi
 - Map upload: the picker has an "Upload a map" button as the primary path. The file goes up, a map row is created in the current campaign (named from the filename) and picked for the location at once, and the Maps tab shows it like any other map.
 - AI image generation is a later option, not built: it would generate from the description already written, using the host's connected AI, and image generation is a separate cost from text drafting.
 
-## Image uploads security fix shipped as v201 (2026-12-01 ~08:05 PT)
+## Image uploads security fix shipped as v201 (2026-12-01 ~08:13 PT)
 
 - A security review of the v200 image-uploads migration (pasted by Nathan) found three must-fix problems before the migration was run. Fixed in migrations/story-images-storage.sql and the app.
 - The hidden test no longer casts to boolean: `(v ->> 'hidden')::boolean` raised an error on any garbage hidden value ("yes", "hidden", "") and would have taken the whole board down, since list_shared_stories is open to anonymous users. The test is now cast-free: an item stays in the projection unless `coalesce(v ->> 'hidden', 'false')` is 'true', 't', or '1'. A garbage value simply does not hide the item.
@@ -101,6 +101,18 @@ Later phase, not launch: **paid adventures and tipping a creator** (Nathan confi
 - Known limitation, recorded not fixed: a copied story's images still point at the original author's folder, because copy_shared_story copies fields and SQL cannot copy storage objects. If the author deletes them, the running campaign loses its images. The real fix is copying the objects into the new owner's folder at campaign start, which needs an Edge Function; that is Stage 4 architecture work (the same Edge Function planned for player-facing AI calls), not this build.
 - Not built here, noted to Nathan: no upload quota or paid gating, no moderation or report path, and no orphaned-file cleanup job for replaced or deleted images.
 - The migration is now safe to run: chunk 1 (lines 39-79), then chunk 2 (lines 87-187), each should report Success.
+
+## Image uploads second security fix shipped as v202 (2026-12-01 ~08:24 PT)
+
+- A second security review of the v201 migration (pasted by Nathan) found two more things to fix before the migration runs. Fixed in migrations/story-images-storage.sql and the app.
+- The old "Story images public read" policy is now dropped in chunk 1: the v201 file removed the create but never added the drop, so if the first version of the file ever ran, the old policy would have kept letting anyone enumerate the public bucket.
+- Hidden is now fail-closed in all three places (locations, NPCs, quests): an item shows only when `coalesce(lower(v ->> 'hidden'), 'false') = 'false'`. The v201 test failed open: "True", "TRUE", "yes", or any odd hand-edited value would have published a hidden item.
+- The path check is now a strict allowlist in one immutable helper, public.story_image_public_url(p_owner, p_path), used by both the cover and the NPC portrait so the two cannot drift apart. A path is valid only when it is the story owner's own folder, the cover or portrait kind, a random UUID filename, and an allowed extension; anything else returns null. The v201 denylist missed encoded traversal, backslashes, query strings, and control characters, and never checked the path belonged to the story owner.
+- The storage policies now check the kind folder: only cover and portrait kinds in the public bucket, only enemy and map kinds in the private one (verified against the app's kind strings: "cover", "portrait", "enemy", "map"). The update policy is gone entirely, not just constrained: the app only uploads new objects (upsert is false) and never updates one, so nothing can move an object between buckets.
+- The app now tolerates missing images: every image that displays a story image (board card and detail cover, board People portraits, story list cover, editor cover preview, NPC portrait and enemy image previews, map preview) hides itself on a load error instead of showing a broken image. That is the cheap half of the copy problem: a copied story's enemy image in the private bucket will not load for the new DM, and a deleted cover will not load either, and both now fail quietly.
+- The random-name fallback for browsers without crypto.randomUUID now generates a UUID-shaped hex string (8-4-4-4-12), so the board's strict path check accepts it exactly like a real randomUUID.
+- Known limitation, still recorded not fixed: a copied story's images still point at the original author's folder. The object-copy half needs an Edge Function at campaign start; that is Stage 4 architecture work. Not built here, noted to Nathan: no upload quota or paid gating, no moderation or report path, and no orphaned-file cleanup job.
+- The migration is now safe to run: chunk 1 (lines 49-99), then chunk 2 (lines 107-213), each should report Success.
 
 ## For the instructions (user guide, when features are final)
 

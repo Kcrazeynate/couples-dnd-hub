@@ -62,6 +62,10 @@ Later phase, not launch: **paid adventures and tipping a creator** (Nathan confi
 - **No key, no block:** a DM with no key gets the manual paste fallback from Decision 3 — clean text to paste into their own AI.
 - The three prompt specs live in DM-STORY-AI-PROMPTS.md: draft fields from prompts, parse a pasted adventure, fill the six-element checklist. The verification flow (DM checks each field, AI flags every guess) is part of Stage 2.
 
+## For the instructions (user guide, when features are final)
+
+- A DM using Muse can have their own Muse agent open the site, sign in as them, and fill in the story creator fields. No API key needed; it uses their Muse tokens and only works for their own account. The built-in drafting is the quicker in-app path.
+
 ## Supporting design (from the research, not yet decided)
 
 - **Structure picker.** The creator offers a structure — five-room dungeon, three-act, node-based, Lazy DM, 2024 DMG — scaffolding the same fields differently.

@@ -3804,6 +3804,7 @@
     var list = $("story-list");
     var editor = $("story-editor");
     if (!list) return;
+    closeStoryHelp();
     if (editor) editor.innerHTML = "";
     if (list) list.classList.remove("hidden");
     var newBtn = $("story-new-btn");
@@ -3913,6 +3914,122 @@
     renderStoryEditor();
   }
 
+  // Field help (hub todo #28): one short plain-language explanation
+  // per Story Creator field, shown in a small bubble from the "?"
+  // button next to the field label. Scalar fields are keyed by
+  // field key, list sub-fields by "list.field", checklist items by
+  // "check.key", and the visibility dropdown by "visibility".
+  var STORY_FIELD_HELP = {
+    title: "The name of the adventure. Players see it on the Mission Board if you share the story, so pick something that sounds like an adventure they would want to play.",
+    premise: "The whole adventure in one sentence. Something is happening, someone wants something, and a complication stands in the way.",
+    blurb: "The short description players read before they play. It sells the adventure, so keep it inviting and leave out every spoiler.",
+    level_min: "The lowest character level this adventure is built for. Fights and rewards are balanced for a party at this level and up.",
+    level_max: "The highest character level this adventure is built for. A party above this level will find the fights too easy.",
+    party_size: "How many player characters the adventure expects. Most parties are 3 to 5 players.",
+    start_level: "The level the party should be when the adventure begins. The opening encounters are built for this level.",
+    setting: "Where the adventure takes place. A town, a region, a dungeon, or a whole world, in a few words.",
+    tone: "How the adventure feels to play. Heroic, gritty, horror, comedic, mystery, or a mix of your own.",
+    length: "How long the adventure takes to play. A one-shot is a single session, and a longer adventure runs 3 sessions, 6 sessions, or more.",
+    structure: "The shape the adventure is built around. Five-room dungeon is five linked scenes. Three-act is setup, confrontation, and resolution. Node-based lets the party tackle connected locations in any order. Lazy DM is light prep built on secrets and clues. 2024 DMG follows the structure guidance in the 2024 Dungeon Master's Guide.",
+    status: "Draft means you are still writing it. Ready to run means it is finished and can be started as a campaign.",
+    hook: "The opening moment that pulls the party into the adventure. A cry for help, a strange discovery, a job offer, or a threat they cannot ignore.",
+    hook_alt: "A backup hook in case the party refuses the first one. A second reason to get involved that leads to the same adventure.",
+    players_know: "What the player characters already know when the adventure starts. Common knowledge, rumors, and anything they were told before play begins.",
+    dm_background: "What really happened, for your eyes only. The truth behind the mystery and anything the players must not know yet.",
+    villain_name: "The name of the main antagonist. The person or creature driving the trouble in the adventure.",
+    villain_goal: "What the antagonist wants to achieve. A clear goal makes their actions make sense.",
+    villain_plan: "How the antagonist intends to get what they want. The steps they are already taking, and what they will do next.",
+    villain_motive: "Why the antagonist wants it. The reason behind the goal is what makes them more than a monster to fight.",
+    stakes: "What is lost if the party fails. A town, a life, a secret, or something bigger. Stakes are what make the players care.",
+    failure_condition: "What happens if the party walks away or fails. The adventure does not have to end, but the world should change because they did not act.",
+    climax: "The final confrontation. Where it happens, who is there, and what decision or fight resolves the central conflict.",
+    rewards: "What the party earns. Treasure, gold, and magic items, with a rarity for the items.",
+    progression: "How the party levels up. XP from fights and challenges, or milestone levelling at set story points.",
+    visibility: "Who can see this field. Player-facing fields show up in what the players read. DM-only fields stay hidden and are only for you.",
+    "locations.name": "The name of this place. Use the name the players will hear.",
+    "locations.description": "What can be discovered or done here. The details you need to run the scene, for your eyes only.",
+    "locations.readaloud": "The words you read out loud when the party arrives. Two to four sentences that set the scene.",
+    "locations.trigger": "When to read the read-aloud text. For example, when the party enters the room or opens the door.",
+    "locations.map_id": "Link this location to a map you have already made, so you can see where it is instead of guessing from a list.",
+    "locations.map_section": "Which part of the linked map this location is. Pick a named marker, or the regions overview on the world map.",
+    "npcs.name": "The name of this character.",
+    "npcs.role": "What this character does in the adventure. A shopkeeper, a quest giver, a suspect, a rival, and so on.",
+    "npcs.description": "What they look like and how they act. Enough to play them at the table.",
+    "npcs.wants": "What this character wants. It drives what they do and what they will ask the party for.",
+    "npcs.knows": "What this character knows. Facts, rumors, or secrets they can share, or lie about.",
+    "encounters.type": "What kind of encounter this is. Combat is a fight, social is talking, exploration is discovering, and puzzle is solving.",
+    "encounters.objective": "What the party needs to do here. Win the fight, convince the guard, find the hidden door, and so on.",
+    "encounters.creatures": "What the party faces. For example, 3 goblins and 1 bugbear.",
+    "encounters.cr": "Challenge Rating. A number that says how dangerous a creature is. A CR 2 creature is a fair fight for a level 2 party.",
+    "encounters.terrain": "The lay of the land and how the fight plays out. Cover, high ground, hazards, and the tactics the creatures use.",
+    "secrets.text": "A secret or a clue the party can find. One fact that points toward the truth.",
+    "secrets.conclusion": "What this secret or clue proves. The conclusion the party should be able to reach from it.",
+    "secrets.found": "How the party can find it. A search, a conversation, a hidden compartment, and so on.",
+    "quests.giver": "Who gives the party this quest.",
+    "quests.goal": "What the party has to do.",
+    "quests.completion": "How you know the quest is done. Write it so it can be checked, like the party recovers the idol and returns it.",
+    "quests.reward": "What the party gets for finishing the quest.",
+    "endings.kind": "What kind of ending this is. Victory, negotiation, retreat, tragic, or compromise.",
+    "endings.text": "How this ending plays out. Describe what happens if the adventure ends this way.",
+    "check.three_leads": "Three separate ways for the party to find the adventure. If one lead fails, the other two still get them there.",
+    "check.twists": "A twist in the middle and a twist at the end. The first suspect is never the whole story.",
+    "check.real_choice": "A choice where something real is lost either way. The party has to give something up to get something.",
+    "check.win_and_lose": "A way to win without fighting, and a way to lose without dying. Losing should cost the party, not end the game.",
+    "check.npcs_want_and_lie": "One NPC who wants something different from the party, and one who will lie for a good reason.",
+    "check.consequence": "Something that carries forward after the adventure ends. A debt, a rival, a promise, or a changed world."
+  };
+
+  // One bubble at a time. It closes on a tap outside it, on the X,
+  // on the same "?" again, on Escape, or on any scroll. The bubble
+  // is a single element on the body, so re-rendering the editor
+  // never leaves a stale copy behind.
+  var storyHelpPop = null;
+  var storyHelpOpenKey = null;
+  function storyHelpBtnHtml(key) {
+    if (!STORY_FIELD_HELP[key]) return "";
+    return '<button type="button" class="story-help-btn" data-story-help="' + key + '" aria-label="What is this field?">?</button>';
+  }
+  function closeStoryHelp() {
+    if (storyHelpPop) storyHelpPop.classList.add("hidden");
+    storyHelpOpenKey = null;
+  }
+  function toggleStoryHelp(btn, key) {
+    var text = STORY_FIELD_HELP[key];
+    if (!text) return;
+    if (storyHelpOpenKey === key && storyHelpPop && !storyHelpPop.classList.contains("hidden")) { closeStoryHelp(); return; }
+    if (!storyHelpPop) {
+      storyHelpPop = document.createElement("div");
+      storyHelpPop.className = "story-help-pop hidden";
+      storyHelpPop.innerHTML = '<button type="button" class="story-help-close" aria-label="Close help">×</button><p></p>';
+      document.body.appendChild(storyHelpPop);
+      storyHelpPop.querySelector(".story-help-close").addEventListener("click", function (e) { e.stopPropagation(); closeStoryHelp(); });
+    }
+    storyHelpPop.querySelector("p").textContent = text;
+    storyHelpPop.classList.remove("hidden");
+    storyHelpOpenKey = key;
+    var r = btn.getBoundingClientRect();
+    var w = Math.min(320, window.innerWidth - 24);
+    storyHelpPop.style.width = w + "px";
+    var left = Math.min(Math.max(12, r.left), window.innerWidth - w - 12);
+    storyHelpPop.style.left = left + "px";
+    storyHelpPop.style.top = (r.bottom + 8) + "px";
+    var h = storyHelpPop.offsetHeight;
+    if (r.bottom + 8 + h > window.innerHeight - 8) {
+      var top = r.top - h - 8;
+      if (top >= 8) storyHelpPop.style.top = top + "px";
+    }
+  }
+  document.addEventListener("click", function (e) {
+    if (!storyHelpPop || storyHelpPop.classList.contains("hidden")) return;
+    if (storyHelpPop.contains(e.target)) return;
+    if (e.target && e.target.closest && e.target.closest("[data-story-help]")) return;
+    closeStoryHelp();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") closeStoryHelp();
+  });
+  window.addEventListener("scroll", function () { closeStoryHelp(); }, true);
+
   function storyVisibilitySelectHtml(fieldKey, current) {
     var vis = current || (STORY_PLAYER_FIELDS[fieldKey] ? "player" : "dm");
     return '<select id="story-vis-' + fieldKey + '" aria-label="Who can see this field">' +
@@ -3925,8 +4042,8 @@
     if (val === null || val === undefined) val = "";
     var vis = (s.visibility && s.visibility[f.key]) || null;
     var html = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
-      '<label for="story-f-' + f.key + '" style="margin:0;">' + f.label + '</label>' +
-      storyVisibilitySelectHtml(f.key, vis) + '</div>';
+      '<span style="display:flex;align-items:center;gap:6px;min-width:0;"><label for="story-f-' + f.key + '" style="margin:0;">' + f.label + '</label>' + storyHelpBtnHtml(f.key) + '</span>' +
+      storyVisibilitySelectHtml(f.key, vis) + storyHelpBtnHtml("visibility") + '</div>';
     if (f.type === "textarea") {
       html += '<textarea id="story-f-' + f.key + '" rows="3">' + escapeHtml(val) + '</textarea>';
     } else if (f.type === "select") {
@@ -3960,7 +4077,7 @@
   function storyListFieldHtml(key, idx, f, row) {
     var value = row[f.key];
     if (value === null || value === undefined) value = "";
-    var html = '<label>' + f.label + '</label>';
+    var html = '<span style="display:flex;align-items:center;gap:6px;"><label style="margin:0;">' + f.label + '</label>' + storyHelpBtnHtml(key + "." + f.key) + '</span>';
     if (f.type === "textarea") {
       html += '<textarea data-f="' + f.key + '" rows="2">' + escapeHtml(value) + '</textarea>';
     } else if (f.type === "select") {
@@ -4050,6 +4167,7 @@
   function renderStoryEditor() {
     var editor = $("story-editor");
     if (!editor || !currentStory) return;
+    closeStoryHelp();
     var s = currentStory;
     var html = '<div class="row"><button type="button" id="story-back-btn">← Back to my stories</button></div>';
     html += '<h3>' + escapeHtml(s.title || "Untitled story") + '</h3>';
@@ -4070,6 +4188,12 @@
     if (s.id) html += '<button type="button" class="small-danger" id="story-delete-btn">Delete story</button>';
     html += '</div><p class="hint" id="story-save-note"></p>';
     editor.innerHTML = html;
+    editor.querySelectorAll("[data-story-help]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        toggleStoryHelp(btn, btn.getAttribute("data-story-help"));
+      });
+    });
     var backBtn = $("story-back-btn");
     if (backBtn) backBtn.addEventListener("click", function () { currentStory = null; loadStories(); });
     var saveBtn = $("story-save-btn");
@@ -4817,7 +4941,7 @@
     STORY_CHECKLIST_DEFS.forEach(function (d) {
       var checked = currentStory.checklist && currentStory.checklist[d.key] === true;
       var ev = storyChecklistEvidence[d.key];
-      html += '<label style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="story-check-' + d.key + '" data-story-check="' + d.key + '"' + (checked ? " checked" : "") + '><span>' + d.label + (ev ? ' <span class="hint">Shows in: ' + escapeHtml(ev) + '</span>' : "") + '</span></label>';
+      html += '<div style="display:flex;gap:8px;align-items:flex-start;"><label style="display:flex;gap:8px;align-items:flex-start;flex:1;min-width:0;"><input type="checkbox" id="story-check-' + d.key + '" data-story-check="' + d.key + '"' + (checked ? " checked" : "") + '><span>' + d.label + (ev ? ' <span class="hint">Shows in: ' + escapeHtml(ev) + '</span>' : "") + '</span></label>' + storyHelpBtnHtml("check." + d.key) + '</div>';
     });
     html += '<div class="row"><button type="button" id="story-ai-check-btn">Check with AI</button></div>';
     html += '</div>';

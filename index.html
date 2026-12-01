@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=142">
+<link rel="stylesheet" href="styles.css?v=143">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -879,6 +879,22 @@
           <button type="button" data-mode-option="dm" class="mode-option">Dungeon Master</button>
         </div>
       </div>
+      <h3>Story Creator</h3>
+      <div class="card">
+        <!-- Save reminder: how long of unsaved story editing before
+             the app reminds you to save, or Off for no reminder.
+             Per-device, saved in localStorage as
+             hub-story-save-reminder. -->
+        <label for="story-save-reminder-select">Save reminder</label>
+        <select id="story-save-reminder-select">
+          <option value="off">Off</option>
+          <option value="2">2 minutes</option>
+          <option value="5">5 minutes</option>
+          <option value="10">10 minutes</option>
+          <option value="15">15 minutes</option>
+        </select>
+        <p class="hint">Reminds you to save a story you have been editing without saving. Saved on this device only.</p>
+      </div>
       <div id="background-test-section" class="hidden">
         <h3>Background test</h3>
         <div class="card">
@@ -1123,6 +1139,32 @@
     <span></span><span></span><span></span>
   </button>
 
+<!-- Story Creator save reminder (fix-batch #27): pops up after a
+     while of unsaved editing. Save saves the story, Not now
+     dismisses it and the timer restarts for another interval. -->
+<div id="story-save-reminder-modal" class="modal story-modal hidden">
+  <div class="modal-box">
+    <h2>You have unsaved changes</h2>
+    <p>You have been editing this story for a while without saving. Save it now so you do not lose your work.</p>
+    <div class="row">
+      <button type="button" id="story-reminder-save-btn">Save story</button>
+      <button type="button" id="story-reminder-dismiss-btn">Not now</button>
+    </div>
+  </div>
+</div>
+<!-- Story Creator leave guard (fix-batch #27): leaving the editor
+     with unsaved edits asks first. -->
+<div id="story-leave-modal" class="modal story-modal hidden">
+  <div class="modal-box">
+    <h2>You have unsaved changes</h2>
+    <p>Save before leaving?</p>
+    <div class="row">
+      <button type="button" id="story-leave-save-btn">Save</button>
+      <button type="button" id="story-leave-discard-btn">Leave without saving</button>
+      <button type="button" id="story-leave-stay-btn">Stay</button>
+    </div>
+  </div>
+</div>
 <div id="char-modal" class="modal hidden" data-mode="interact">
   <div class="modal-box">
     <h2 id="char-modal-title">Edit character</h2>
@@ -1410,6 +1452,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=194"></script>
+<script src="app.js?v=195"></script>
 </body>
 </html>

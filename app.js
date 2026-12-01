@@ -3635,6 +3635,7 @@
   function loadSettings() {
     loadBackgroundTestSection();
     refreshPushDevices();
+    refreshAiKeySection();
     var account = $("settings-account");
     if (account) account.textContent = currentUser ? ("Signed in as " + currentUser.email) : "";
   }
@@ -3767,6 +3768,19 @@
   var storyMapMarkersCache = {};
   var storyMapsLoaded = false;
 
+  // Stage 2 (AI drafting) state. The AI panel inputs and the
+  // uncertain list live here so a re-render of the editor does not
+  // wipe them. storyAiNote is the panel status line, shown until
+  // the next AI action replaces it.
+  var storyAiUncertain = [];
+  var storyAiNote = "";
+  var storyAiNoteIsError = false;
+  var storyAiDraftInputs = { premise: "", villain: "", setting: "" };
+  var storyAiImportText = "";
+  var storyAiFallbackPrompt = "";
+  var storyAiFallbackKind = "";
+  var storyChecklistEvidence = {};
+
   function blankStory() {
     return {
       id: null, title: "", premise: "", blurb: "",
@@ -3889,6 +3903,7 @@
     if (list) list.classList.add("hidden");
     if (newBtn) newBtn.classList.add("hidden");
     await loadStoryMaps();
+    await loadAiConnection();
     // Warm the marker cache for every map already linked from a
     // location, so the editor renders with previews in place.
     var locs = currentStory.fields.locations || [];
@@ -4038,6 +4053,7 @@
     var s = currentStory;
     var html = '<div class="row"><button type="button" id="story-back-btn">← Back to my stories</button></div>';
     html += '<h3>' + escapeHtml(s.title || "Untitled story") + '</h3>';
+    html += storyAiPanelHtml();
     STORY_GROUPS.forEach(function (g) {
       html += '<h3>' + g.title + '</h3><div class="card">';
       STORY_SCALAR_FIELDS.forEach(function (f) {
@@ -4049,6 +4065,7 @@
     Object.keys(STORY_LIST_DEFS).forEach(function (key) {
       html += storyListSectionHtml(key);
     });
+    html += storyChecklistHtml();
     html += '<div class="row"><button type="button" id="story-save-btn">Save story</button>';
     if (s.id) html += '<button type="button" class="small-danger" id="story-delete-btn">Delete story</button>';
     html += '</div><p class="hint" id="story-save-note"></p>';
@@ -4096,6 +4113,33 @@
     editor.querySelectorAll('.story-list-row[data-list="locations"]').forEach(function (rowEl) {
       renderStoryMapPreview(rowEl);
     });
+    var draftBtn = $("story-ai-draft-btn");
+    if (draftBtn) draftBtn.addEventListener("click", storyAiDraft);
+    var parseBtn = $("story-ai-parse-btn");
+    if (parseBtn) parseBtn.addEventListener("click", storyAiParse);
+    var checkBtn = $("story-ai-check-btn");
+    if (checkBtn) checkBtn.addEventListener("click", storyAiChecklist);
+    var copyBtn = $("story-ai-copy-btn");
+    if (copyBtn) copyBtn.addEventListener("click", storyAiCopyFallback);
+    var applyBtn = $("story-ai-apply-btn");
+    if (applyBtn) applyBtn.addEventListener("click", storyAiApplyPasted);
+    ["story-ai-premise", "story-ai-villain", "story-ai-setting"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener("input", function () {
+        if (id === "story-ai-premise") storyAiDraftInputs.premise = el.value;
+        if (id === "story-ai-villain") storyAiDraftInputs.villain = el.value;
+        if (id === "story-ai-setting") storyAiDraftInputs.setting = el.value;
+      });
+    });
+    var importEl = $("story-ai-import");
+    if (importEl) importEl.addEventListener("input", function () { storyAiImportText = importEl.value; });
+    var answerEl = $("story-ai-fallback-answer");
+    if (answerEl) answerEl.addEventListener("input", function () { storyAiFallbackAnswer = answerEl.value; });
+    editor.querySelectorAll("[data-story-check]").forEach(function (cb) {
+      cb.addEventListener("change", function () {
+        if (currentStory) currentStory.checklist[cb.dataset.storyCheck] = cb.checked;
+      });
+    });
   }
 
   // Reads the whole editor back into currentStory without saving.
@@ -4119,6 +4163,10 @@
     });
     var editor = $("story-editor");
     if (!editor || !editor.querySelector("[data-story-add]")) return;
+    STORY_CHECKLIST_DEFS.forEach(function (d) {
+      var cb = $("story-check-" + d.key);
+      if (cb) currentStory.checklist[d.key] = cb.checked;
+    });
     Object.keys(STORY_LIST_DEFS).forEach(function (key) {
       var rows = [];
       editor.querySelectorAll('.story-list-row[data-list="' + key + '"]').forEach(function (rowEl) {
@@ -4209,6 +4257,571 @@
     }
     currentStory = null;
     await loadStories();
+  }
+
+  // ---------- Site-wide AI connection (Stage 2) ----------
+  //
+  // One API connection for the whole site, not one per feature
+  // (DM-STORY-CREATOR-DESIGN.md, Stage 2 call path). A paying
+  // member connects their AI once, with a Gemini API key in
+  // Settings, and the same connection is used everywhere the site
+  // needs AI: the story creator drafting here and the campaign AI.
+  // The creator never asks for its own key. The key is stored
+  // once, account-level, in the ai_connections table: a base or
+  // free player joining a paid host's campaign needs no AI of
+  // their own, because the host's connected AI covers the whole
+  // campaign. The key is never logged and is sent nowhere except
+  // generativelanguage.googleapis.com. If the table does not exist
+  // yet (migration not run) the drafting actions fall back to the
+  // manual paste option instead of crashing.
+  var GEMINI_MODEL = "gemini-3.5-flash-lite";
+  var GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent";
+  var storyAiBusy = false;
+  var storyAiFallbackAnswer = "";
+
+  // The signed-in user's AI key, read once from ai_connections
+  // and cached for the session. The Settings section and the
+  // drafting actions all read this cache; Save and Clear keep it
+  // in step with the table.
+  var aiConnectionKey = "";
+  var aiConnectionEnabled = true;
+  var aiConnectionLoaded = false;
+  var aiConnectionTableMissing = false;
+
+  // The key is only usable while the connection is switched on.
+  // When the host turns it off, drafting and the campaign AI
+  // fall back as if no key were saved, so nobody can use the
+  // host's allotment.
+  function getGeminiApiKey() {
+    return (aiConnectionEnabled && aiConnectionKey) || "";
+  }
+
+  // Loads the signed-in user's key row. A missing table (the
+  // host-ai-connection migration has not run yet) is not an
+  // error: the key is treated as absent and the drafting actions
+  // fall back to the paste option. Same missing-table handling
+  // pattern as loadStories.
+  async function loadAiConnection(force) {
+    if (aiConnectionLoaded && !force) return;
+    aiConnectionLoaded = true;
+    aiConnectionKey = "";
+    aiConnectionEnabled = true;
+    if (!currentUser) return;
+    var res = await db.from("ai_connections").select("api_key, enabled").eq("owner_id", currentUser.id).limit(1);
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (res.error.code === "42P01" || msg.indexOf("does not exist") !== -1 || msg.indexOf("relation") !== -1) {
+        aiConnectionTableMissing = true;
+      }
+      return;
+    }
+    aiConnectionTableMissing = false;
+    var row = (res.data && res.data[0]) || null;
+    aiConnectionKey = row ? (row.api_key || "") : "";
+    aiConnectionEnabled = row ? row.enabled !== false : true;
+  }
+
+  var STORY_CHECKLIST_DEFS = [
+    { key: "three_leads", label: "Three separate leads" },
+    { key: "twists", label: "A twist in the middle and a twist at the end, first suspect never the whole story" },
+    { key: "real_choice", label: "A choice with a real cost" },
+    { key: "win_and_lose", label: "A non-combat way to win, and a way to lose without dying" },
+    { key: "npcs_want_and_lie", label: "An NPC who wants something different, and an NPC who will lie for a good reason" },
+    { key: "consequence", label: "A consequence that carries forward" }
+  ];
+
+  // The "Your AI" card in Settings. The key itself is never shown
+  // back, only whether one is saved on this account. Save validates
+  // with one small test call first, so a bad key is caught here
+  // and never stored. Save writes the signed-in user's row
+  // (one row per account, upsert on owner_id); Clear deletes it.
+  function refreshAiKeySection() {
+    var input = $("ai-key-input");
+    var saveBtn = $("ai-key-save");
+    var clearBtn = $("ai-key-clear");
+    var status = $("ai-key-status");
+    var toggle = $("ai-key-enabled");
+    if (!input || !saveBtn || !clearBtn) return;
+    input.value = "";
+    function aiKeyStatusText() {
+      if (aiConnectionTableMissing) return "The AI connection is not set up yet. The host-ai-connection migration has not been run in the database.";
+      if (!aiConnectionKey) return "No key saved on your account.";
+      if (!aiConnectionEnabled) return "A key is saved on your account, but the AI is off.";
+      return "A key is saved on your account.";
+    }
+    function syncAiKeyToggle() {
+      if (!toggle) return;
+      toggle.checked = aiConnectionEnabled;
+      toggle.disabled = aiConnectionTableMissing || !aiConnectionKey;
+    }
+    if (status) {
+      status.className = "hint";
+      status.textContent = aiKeyStatusText();
+    }
+    syncAiKeyToggle();
+    loadAiConnection().then(function () {
+      if (status) {
+        status.className = "hint";
+        status.textContent = aiKeyStatusText();
+      }
+      syncAiKeyToggle();
+    });
+    if (toggle) toggle.onchange = async function () {
+      if (!currentUser) {
+        toggle.checked = aiConnectionEnabled;
+        if (status) { status.className = "error"; status.textContent = "Sign in to change the AI setting."; }
+        return;
+      }
+      var want = toggle.checked;
+      if (status) { status.className = "hint"; status.textContent = want ? "Turning the AI on..." : "Turning the AI off..."; }
+      var up = await db.from("ai_connections").update({ enabled: want, updated_at: new Date().toISOString() }).eq("owner_id", currentUser.id);
+      if (up.error) {
+        toggle.checked = aiConnectionEnabled;
+        if (status) { status.className = "error"; status.textContent = "Could not change the AI setting. Check the connection and try again."; }
+        return;
+      }
+      aiConnectionEnabled = want;
+      if (status) { status.className = "hint"; status.textContent = aiKeyStatusText(); }
+    };
+    saveBtn.onclick = async function () {
+      if (!currentUser) {
+        if (status) { status.className = "error"; status.textContent = "Sign in to save a key."; }
+        return;
+      }
+      var key = input.value.trim();
+      if (!key) {
+        if (status) { status.className = "error"; status.textContent = "Paste a key first."; }
+        return;
+      }
+      if (status) { status.className = "hint"; status.textContent = "Checking the key..."; }
+      var r = await geminiGenerate("Say hello in three words.", false, key, false);
+      if (!r.ok) {
+        if (status) { status.className = "error"; status.textContent = r.message; }
+        return;
+      }
+      // The migration may have been run while the app was open, so
+      // re-check the table before giving up on it.
+      await loadAiConnection(true);
+      if (aiConnectionTableMissing) {
+        if (status) { status.className = "error"; status.textContent = "The AI connection is not set up yet. The host-ai-connection migration has not been run in the database."; }
+        return;
+      }
+      var up = await db.from("ai_connections").upsert({ owner_id: currentUser.id, provider: "gemini", api_key: key, enabled: aiConnectionEnabled !== false, updated_at: new Date().toISOString() }, { onConflict: "owner_id" }).select("id").single();
+      if (up.error) {
+        if (status) { status.className = "error"; status.textContent = "Could not save the key. Check the connection and try again."; }
+        return;
+      }
+      aiConnectionKey = key;
+      input.value = "";
+      syncAiKeyToggle();
+      if (status) { status.className = "hint"; status.textContent = "Key saved. The story creator and the campaign AI use this connection."; }
+    };
+    clearBtn.onclick = async function () {
+      if (!currentUser) {
+        if (status) { status.className = "error"; status.textContent = "Sign in to clear the key."; }
+        return;
+      }
+      var del = await db.from("ai_connections").delete().eq("owner_id", currentUser.id);
+      if (del.error) {
+        if (status) { status.className = "error"; status.textContent = "Could not clear the key. Check the connection and try again."; }
+        return;
+      }
+      aiConnectionKey = "";
+      aiConnectionEnabled = true;
+      input.value = "";
+      syncAiKeyToggle();
+      if (status) { status.className = "hint"; status.textContent = "Key cleared from your account."; }
+    };
+  }
+
+  // One Gemini call. Retries once on a 503 (model unavailable),
+  // never loops on a 429 (rate limit). Returns { ok, text } or
+  // { ok: false, message } with a plain message for the editor.
+  async function geminiGenerate(promptText, useJson, key, retried) {
+    var body = { contents: [{ parts: [{ text: promptText }] }] };
+    if (useJson) body.generationConfig = { responseMimeType: "application/json" };
+    var res;
+    try {
+      res = await fetch(GEMINI_API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body)
+      });
+    } catch (e) {
+      return { ok: false, message: "Gemini could not be reached. Check the connection and try again." };
+    }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, message: "That key was not accepted. Check the key in Settings and save it again." };
+    }
+    if (res.status === 429) {
+      return { ok: false, message: "Gemini is rate limited right now. Wait a little and try again." };
+    }
+    if (res.status === 503) {
+      if (!retried) {
+        await new Promise(function (r) { setTimeout(r, 2000); });
+        return geminiGenerate(promptText, useJson, key, true);
+      }
+      return { ok: false, message: "Gemini is unavailable right now. Try again in a bit." };
+    }
+    if (!res.ok) {
+      return { ok: false, message: "Gemini returned an error. Try again in a bit." };
+    }
+    var json;
+    try { json = await res.json(); } catch (e) {
+      return { ok: false, message: "Gemini sent back something unreadable. Try again." };
+    }
+    var text = "";
+    try {
+      text = json.candidates[0].content.parts.map(function (p) { return p.text || ""; }).join("");
+    } catch (e) {}
+    if (!text) return { ok: false, message: "Gemini sent back nothing. Try again." };
+    return { ok: true, text: text };
+  }
+
+  // The model is asked for JSON, but a pasted answer may arrive
+  // with fences or prose around it. Strip those and parse.
+  function parseAiJson(text) {
+    if (!text) return null;
+    var t = String(text).trim();
+    if (t.indexOf("```") === 0) {
+      t = t.replace(/^```[a-zA-Z]*\s*/, "").replace(/\s*```$/, "");
+    }
+    try { return JSON.parse(t); } catch (e) {}
+    var start = t.indexOf("{");
+    var end = t.lastIndexOf("}");
+    if (start !== -1 && end > start) {
+      try { return JSON.parse(t.slice(start, end + 1)); } catch (e2) {}
+    }
+    return null;
+  }
+
+  async function callGeminiJson(promptText) {
+    var key = getGeminiApiKey();
+    if (!key) return { ok: false, message: "No AI key is saved on your account. Save one in Settings, or use the copy and paste option below." };
+    var r = await geminiGenerate(promptText, true, key, false);
+    if (!r.ok) return r;
+    var data = parseAiJson(r.text);
+    if (!data) return { ok: false, message: "The AI sent back something that was not JSON. Try again." };
+    return { ok: true, data: data };
+  }
+
+  // Prompt specs live in DM-STORY-AI-PROMPTS.md. The schema below
+  // uses the app's actual field keys: locations carry readaloud
+  // (not read_aloud) and secrets carry found (not how_found), and
+  // map links are picked by the DM in the editor, so the AI is not
+  // asked for them. The apply step still accepts the spec's
+  // spellings on the way back, in case a pasted answer uses them.
+  function storyAiSchemaText() {
+    return [
+      "Field schema. Columns: title, premise, blurb, level_min, level_max, party_size, start_level, setting, tone, length, hook, hook_alt, players_know, dm_background, villain_name, villain_goal, villain_plan, villain_motive, stakes, failure_condition, climax, rewards, progression, structure, status.",
+      "Lists: locations [{name, description, readaloud, trigger}], npcs [{name, role, description, wants, knows}], encounters [{type, objective, creatures, cr, terrain}], secrets [{text, conclusion, found}], quests [{giver, goal, completion, reward}], endings [{kind, text}].",
+      "Map links are picked by the DM in the editor, not by the AI, so leave map fields out.",
+      "Visibility defaults: blurb, hook, hook_alt, players_know are player-facing; everything else is DM-only unless the DM changes it. Return a visibility map (field name to \"player\" or \"dm\") following those defaults.",
+      "Never invent: villain identity, map layout, quest outcomes, new magic items, or a DC the source does not give. Where the source is silent, leave the field empty and list it in \"uncertain\" instead of guessing."
+    ].join("\n");
+  }
+
+  function storyAiDraftPrompt(premise, villain, setting, levelMin, levelMax, partySize) {
+    var lines = [
+      "You are helping write a fifth-edition Dungeons & Dragons adventure using the 2024 rules.",
+      "Output JSON only, no prose outside the JSON object.",
+      storyAiSchemaText(),
+      "Task: draft every must-have field from the schema above. Write for a fifth-edition Dungeons & Dragons adventure using the 2024 rules, SRD 5.2 creatures only unless the DM names homebrew. Keep the one-sentence premise to one sentence (something happening + someone wants something + a complication). Give the hook plus one alternative. Give at least three leads, at least one twist in the middle and one at the end with the first suspect never the whole story, a choice with a real cost, a non-combat way to win and a way to lose without dying, an NPC who wants something different and an NPC who will lie for a good reason, and a consequence that carries forward. List anything you had to guess in \"uncertain\".",
+      "The DM's idea:",
+      "Premise: " + (premise || "(not given)"),
+      "Villain: " + (villain || "(not given)"),
+      "Setting: " + (setting || "(not given)")
+    ];
+    if (levelMin || levelMax) lines.push("Level range: " + (levelMin || "?") + " to " + (levelMax || "?") + ".");
+    if (partySize) lines.push("Party size: " + partySize + ".");
+    lines.push("Output: { \"fields\": { ...columns and lists... }, \"visibility\": { ... }, \"uncertain\": [\"...\"] }.");
+    return lines.join("\n");
+  }
+
+  function storyAiParsePrompt(text) {
+    return [
+      "You are helping write a fifth-edition Dungeons & Dragons adventure using the 2024 rules.",
+      "Output JSON only, no prose outside the JSON object.",
+      storyAiSchemaText(),
+      "Task: parse the adventure below into the same schema. Copy wording where the text already says it; do not rephrase DM text into your own words. Map each part of the text to the field it belongs in. Flag in \"uncertain\" everything you had to decide without evidence: a red herring taken as fact, a missed clue, a guessed DC, and every DM-only vs player-facing call (the DM sets those flags while verifying). If a must-have field has no source in the text, leave it empty and name it in \"uncertain\" rather than inventing it.",
+      "Output: { \"fields\": { ...columns and lists... }, \"visibility\": { ... }, \"uncertain\": [\"...\"] }.",
+      "The adventure:",
+      text
+    ].join("\n");
+  }
+
+  function storyAiChecklistPrompt(fieldsJson) {
+    return [
+      "You are checking a fifth-edition Dungeons & Dragons adventure against six elements.",
+      "Output JSON only, no prose outside the JSON object.",
+      "For each of the six elements, say whether the fields show it, and name the field that shows it. Keys:",
+      "three_leads: three separate leads exist.",
+      "twists: a twist in the middle and a twist at the end, first suspect never the whole story.",
+      "real_choice: a choice with a real cost.",
+      "win_and_lose: a non-combat way to win, and a way to lose without dying.",
+      "npcs_want_and_lie: an NPC who wants something different, and an NPC who will lie for a good reason.",
+      "consequence: a consequence that carries forward.",
+      "Output: { \"checklist\": { \"<key>\": true or false, ... }, \"evidence\": { \"<key>\": \"<field name>\", ... } }. No element may be marked true without naming the field that shows it.",
+      "The story fields:",
+      fieldsJson
+    ].join("\n");
+  }
+
+  function storyAiSetNote(text, isError) {
+    storyAiNote = text || "";
+    storyAiNoteIsError = !!isError;
+  }
+
+  function storyAiReadPanelInputs() {
+    var p = $("story-ai-premise");
+    var v = $("story-ai-villain");
+    var s = $("story-ai-setting");
+    var im = $("story-ai-import");
+    if (p) storyAiDraftInputs.premise = p.value;
+    if (v) storyAiDraftInputs.villain = v.value;
+    if (s) storyAiDraftInputs.setting = s.value;
+    if (im) storyAiImportText = im.value;
+  }
+
+  // Applies an AI result ({ fields, visibility, uncertain }) to
+  // the open story. Nothing is saved here: the editor re-renders
+  // with the filled values and the DM checks them before saving.
+  // Returns how many fields were filled in.
+  function storyAiApplyResult(data) {
+    if (!currentStory || !data || !data.fields) return 0;
+    var filled = 0;
+    var f = data.fields;
+    STORY_SCALAR_FIELDS.forEach(function (def) {
+      if (f[def.key] === undefined || f[def.key] === null) return;
+      if (def.type === "number") {
+        var n = parseInt(f[def.key], 10);
+        if (!isNaN(n)) { currentStory[def.key] = n; filled++; }
+      } else {
+        currentStory[def.key] = String(f[def.key]);
+        filled++;
+      }
+    });
+    Object.keys(STORY_LIST_DEFS).forEach(function (listKey) {
+      var rows = f[listKey];
+      if (!Array.isArray(rows)) return;
+      var def = STORY_LIST_DEFS[listKey];
+      currentStory.fields[listKey] = rows.map(function (item) {
+        var row = {};
+        def.fields.forEach(function (fd) {
+          var v = item ? item[fd.key] : undefined;
+          row[fd.key] = (v !== undefined && v !== null) ? String(v) : "";
+        });
+        // Accept the prompt spec's key spellings as well.
+        if (listKey === "locations" && item && !row.readaloud && item.read_aloud) row.readaloud = String(item.read_aloud);
+        if (listKey === "secrets" && item && !row.found && item.how_found) row.found = String(item.how_found);
+        return row;
+      });
+      filled += rows.length;
+    });
+    if (data.visibility) {
+      Object.keys(data.visibility).forEach(function (k) {
+        if (data.visibility[k] === "player" || data.visibility[k] === "dm") currentStory.visibility[k] = data.visibility[k];
+      });
+    }
+    storyAiUncertain = Array.isArray(data.uncertain) ? data.uncertain.map(function (u) { return String(u); }) : [];
+    return filled;
+  }
+
+  function storyAiApplyChecklist(data) {
+    if (!currentStory || !data || !data.checklist) return;
+    STORY_CHECKLIST_DEFS.forEach(function (d) {
+      if (typeof data.checklist[d.key] === "boolean") currentStory.checklist[d.key] = data.checklist[d.key];
+    });
+    storyChecklistEvidence = {};
+    if (data.evidence) {
+      STORY_CHECKLIST_DEFS.forEach(function (d) {
+        if (data.evidence[d.key]) storyChecklistEvidence[d.key] = String(data.evidence[d.key]);
+      });
+    }
+  }
+
+  function storyAiFieldsForChecklist() {
+    var out = {};
+    STORY_SCALAR_FIELDS.forEach(function (f) { out[f.key] = currentStory[f.key]; });
+    Object.keys(STORY_LIST_DEFS).forEach(function (k) { out[k] = currentStory.fields[k] || []; });
+    return out;
+  }
+
+  // No key saved: do not ask for one. Show the prompt to copy
+  // into the DM's own AI, plus a box to paste the answer back.
+  function storyAiShowFallback(kind, prompt) {
+    storyAiFallbackKind = kind;
+    storyAiFallbackPrompt = prompt;
+    storyAiSetNote("No AI key is saved on your account. Copy the prompt below into your own AI, then paste the answer back.", false);
+  }
+
+  async function storyAiDraft() {
+    if (storyAiBusy || !currentStory) return;
+    collectStoryForm();
+    storyAiReadPanelInputs();
+    var premise = storyAiDraftInputs.premise.trim();
+    var villain = storyAiDraftInputs.villain.trim();
+    var setting = storyAiDraftInputs.setting.trim();
+    if (!premise && !villain && !setting) {
+      storyAiSetNote("Write a few lines of premise, villain, or setting first.", true);
+      renderStoryEditor();
+      return;
+    }
+    var prompt = storyAiDraftPrompt(premise, villain, setting, currentStory.level_min, currentStory.level_max, currentStory.party_size);
+    await loadAiConnection();
+    if (!getGeminiApiKey()) {
+      storyAiShowFallback("draft", prompt);
+      renderStoryEditor();
+      return;
+    }
+    storyAiBusy = true;
+    storyAiSetNote("Asking the AI to draft...", false);
+    renderStoryEditor();
+    var r = await callGeminiJson(prompt);
+    storyAiBusy = false;
+    if (!r.ok) {
+      storyAiSetNote(r.message, true);
+      renderStoryEditor();
+      return;
+    }
+    var filled = storyAiApplyResult(r.data);
+    storyAiSetNote("AI draft ready. Check each field, set Player-facing or DM-only, then save. " + filled + " fields filled in.", false);
+    renderStoryEditor();
+  }
+
+  async function storyAiParse() {
+    if (storyAiBusy || !currentStory) return;
+    collectStoryForm();
+    storyAiReadPanelInputs();
+    var text = storyAiImportText.trim();
+    if (!text) {
+      storyAiSetNote("Paste an adventure first.", true);
+      renderStoryEditor();
+      return;
+    }
+    var prompt = storyAiParsePrompt(text);
+    await loadAiConnection();
+    if (!getGeminiApiKey()) {
+      storyAiShowFallback("parse", prompt);
+      renderStoryEditor();
+      return;
+    }
+    storyAiBusy = true;
+    storyAiSetNote("Asking the AI to parse the adventure...", false);
+    renderStoryEditor();
+    var r = await callGeminiJson(prompt);
+    storyAiBusy = false;
+    if (!r.ok) {
+      storyAiSetNote(r.message, true);
+      renderStoryEditor();
+      return;
+    }
+    var filled = storyAiApplyResult(r.data);
+    storyAiSetNote("Adventure parsed. Check each field, set Player-facing or DM-only, then save. " + filled + " fields filled in.", false);
+    renderStoryEditor();
+  }
+
+  async function storyAiChecklist() {
+    if (storyAiBusy || !currentStory) return;
+    collectStoryForm();
+    await loadAiConnection();
+    if (!getGeminiApiKey()) {
+      storyAiSetNote("No AI key is saved on your account, so tick the boxes by hand. Save a key in Settings to check with AI.", true);
+      renderStoryEditor();
+      return;
+    }
+    storyAiBusy = true;
+    storyAiSetNote("Asking the AI to check the adventure...", false);
+    renderStoryEditor();
+    var prompt = storyAiChecklistPrompt(JSON.stringify(storyAiFieldsForChecklist(), null, 2));
+    var r = await callGeminiJson(prompt);
+    storyAiBusy = false;
+    if (!r.ok) {
+      storyAiSetNote(r.message, true);
+      renderStoryEditor();
+      return;
+    }
+    storyAiApplyChecklist(r.data);
+    storyAiSetNote("Adventure check filled in from the fields. Correct any ticks it got wrong.", false);
+    renderStoryEditor();
+  }
+
+  function storyAiCopyFallback() {
+    var ta = $("story-ai-fallback-prompt");
+    if (!ta) return;
+    ta.focus();
+    ta.select();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value);
+      else document.execCommand("copy");
+    } catch (e) {}
+    var note = $("story-ai-note");
+    if (note) {
+      note.className = "hint";
+      note.textContent = "Prompt copied. Paste it into your AI, then paste the answer back below.";
+    }
+  }
+
+  function storyAiApplyPasted() {
+    var ta = $("story-ai-fallback-answer");
+    var text = ta ? ta.value : "";
+    storyAiFallbackAnswer = text;
+    var data = parseAiJson(text);
+    if (!data || !data.fields) {
+      storyAiSetNote("That did not look like the AI's JSON answer. Paste the whole JSON answer and try again.", true);
+      renderStoryEditor();
+      return;
+    }
+    collectStoryForm();
+    var filled = storyAiApplyResult(data);
+    storyAiFallbackPrompt = "";
+    storyAiFallbackKind = "";
+    storyAiFallbackAnswer = "";
+    storyAiSetNote("Pasted answer applied. Check each field, set Player-facing or DM-only, then save. " + filled + " fields filled in.", false);
+    renderStoryEditor();
+  }
+
+  // The AI panel at the top of the story editor. Draft inputs and
+  // the import box keep their values in module state, so adding a
+  // row or changing a map does not wipe what the DM typed.
+  function storyAiPanelHtml() {
+    var hasKey = !!getGeminiApiKey();
+    var html = '<h3>AI drafting</h3><div class="card">';
+    html += '<p class="hint">Give the AI a few lines, or paste a whole adventure, and it drafts the fields below. You check every field before saving.</p>';
+    if (!hasKey) html += '<p class="hint">No AI key is saved on your account. Drafting and parsing show a prompt you can copy into your own AI instead. Save a key in Settings to do it in the app.</p>';
+    html += '<p class="' + (storyAiNoteIsError ? "error" : "hint") + '" id="story-ai-note">' + escapeHtml(storyAiNote) + '</p>';
+    if (storyAiUncertain.length) {
+      html += '<p class="hint">The AI was not sure about these. Check them before saving.</p><ul>' +
+        storyAiUncertain.map(function (u) { return '<li>' + escapeHtml(u) + '</li>'; }).join("") + '</ul>';
+    }
+    html += '<label for="story-ai-premise">Premise (your idea)</label><textarea id="story-ai-premise" rows="2">' + escapeHtml(storyAiDraftInputs.premise) + '</textarea>';
+    html += '<label for="story-ai-villain">Villain</label><textarea id="story-ai-villain" rows="2">' + escapeHtml(storyAiDraftInputs.villain) + '</textarea>';
+    html += '<label for="story-ai-setting">Setting</label><textarea id="story-ai-setting" rows="2">' + escapeHtml(storyAiDraftInputs.setting) + '</textarea>';
+    html += '<div class="row"><button type="button" id="story-ai-draft-btn">Draft with AI</button></div>';
+    html += '<label for="story-ai-import">Or paste a whole adventure</label><textarea id="story-ai-import" rows="4">' + escapeHtml(storyAiImportText) + '</textarea>';
+    html += '<p class="hint">The AI parses it into the fields. Photos or scans need text first.</p>';
+    html += '<div class="row"><button type="button" id="story-ai-parse-btn">Parse with AI</button></div>';
+    if (storyAiFallbackPrompt) {
+      html += '<label for="story-ai-fallback-prompt">Prompt for your AI</label><textarea id="story-ai-fallback-prompt" rows="6" readonly>' + escapeHtml(storyAiFallbackPrompt) + '</textarea>';
+      html += '<div class="row"><button type="button" id="story-ai-copy-btn">Copy prompt</button></div>';
+      html += '<label for="story-ai-fallback-answer">Paste your AI\'s answer here</label><textarea id="story-ai-fallback-answer" rows="6">' + escapeHtml(storyAiFallbackAnswer) + '</textarea>';
+      html += '<div class="row"><button type="button" id="story-ai-apply-btn">Apply pasted answer</button></div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function storyChecklistHtml() {
+    var html = '<h3>Adventure check</h3><div class="card">';
+    html += '<p class="hint">The six things a good adventure has. The AI can fill these in from the fields, and you correct the ticks. Missing items only warn at Start, they never block it.</p>';
+    STORY_CHECKLIST_DEFS.forEach(function (d) {
+      var checked = currentStory.checklist && currentStory.checklist[d.key] === true;
+      var ev = storyChecklistEvidence[d.key];
+      html += '<label style="display:flex;gap:8px;align-items:flex-start;"><input type="checkbox" id="story-check-' + d.key + '" data-story-check="' + d.key + '"' + (checked ? " checked" : "") + '><span>' + d.label + (ev ? ' <span class="hint">Shows in: ' + escapeHtml(ev) + '</span>' : "") + '</span></label>';
+    });
+    html += '<div class="row"><button type="button" id="story-ai-check-btn">Check with AI</button></div>';
+    html += '</div>';
+    return html;
   }
 
   // ---------- Board ----------

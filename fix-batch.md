@@ -338,3 +338,39 @@ Fix: the world map option should read "Quest Table map". (Nathan, 2026-11-30 ~19
 relabel only in the creator picker, or rename the world map row itself
 (which would change the Maps tab too). Parked; nothing built until he
 says fix it.
+
+## 20. Story Creator map picker: location labels overlap and are hard to read
+
+Added 2026-11-30 ~21:05 PT (screenshot, Story Creator location row,
+map section Emberford on The World map). Several location markers sit
+close together near the bottom center of the map, and their labels
+stack on top of each other so none of them can be read: "The ruins
+north of Riverton", "E... Toll house", and "...trail" all overlap in
+one spot. Fix: keep clustered marker labels from colliding, for
+example by offsetting labels, showing only the picked marker's label,
+or showing labels on tap instead of all at once. Folded into v193 by Nathan's call 2026-11-30 ~21:06 PT.
+
+## 21. Story Creator map picker: region names should be tappable to pick a section
+
+Added 2026-11-30 ~21:07 PT (screenshot, Story Creator location row,
+"Regions (whole map)" view). In the regions overview the 14 named
+regions are shown on the map, but tapping a region name does nothing.
+Nathan: "You should be able to select these to see what section it
+refers to and then if you want to use that area for your story." Fix:
+make each region name on the map tappable; tapping one shows what
+section it refers to (highlight it / show its name), and the DM can
+then choose it as the location's section for the story. Folded into v193 by Nathan's call 2026-11-30 ~21:07 PT.
+
+## 22. Story Creator adventure check: checklist layout is broken
+
+Added 2026-11-30 ~21:09 PT (screenshot, Story Creator "Adventure
+check" section). The six checklist items are laid out badly: the
+checkbox sits on the left and the label text is squeezed into the
+right side of the card with a big empty gap between them, so a short
+label like "Three separate leads" wraps over three lines. The "Shows
+in:" note runs inline after the label and wraps awkwardly, and it
+shows raw field keys ("Shows in: failure_condition") instead of
+human-readable names. Fix: checkbox next to its label, label text
+left-aligned filling the width, the "Shows in" note on its own line
+below the label in muted text, with human-readable field names.
+Folded into v193 by Nathan's call 2026-11-30 ~21:09 PT.

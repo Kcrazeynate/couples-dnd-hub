@@ -12,11 +12,22 @@
 -- The fix: set the flag before the party delete and clear it right
 -- after, the same pattern set_campaign_complete uses in
 -- phase4-parties.sql, and the same pattern leave_party already uses
--- for app.character_move in its non-DM path. Nothing else changes:
--- the two-member path still says "Transfer the DM role first", the
--- non-DM path is untouched, and the DM still stays owner of the
--- campaigns, which become standalone (party_id null) with their
--- characters untouched.
+-- for app.character_move in its non-DM path. Nothing else changes in
+-- the DM path: the two-member path still says "Transfer the DM role
+-- first", and the DM still stays owner of the campaigns, which become
+-- standalone (party_id null) with their characters untouched.
+--
+-- Also folded in (Nathan, 2026-12-01 ~12:23 PT, from the security
+-- review of this fix): the non-DM path's vault update now also sets
+-- status = 'approved' and join_mode = null. A vault character has no
+-- campaign and no DM to approve it, so it keeps the default
+-- 'approved' status (phase2 force_character_pending); leaving a
+-- 'pending' character 'pending' in the vault broke that rule. Both
+-- columns are in the sanctioned-move list, so the trigger allows the
+-- change. player is NOT cleared: the original schema has player text
+-- not null and no migration ever dropped it, so setting it to null
+-- would fail; it needs no clearing, since bring_vault_character
+-- assigns a fresh slot when the character is brought back in.
 --
 -- Run: paste this whole file into the Supabase SQL editor and run it
 -- as one chunk. Expect "Success. No rows returned". Then retry Leave
@@ -61,10 +72,16 @@ begin
   end if;
   -- Characters in this party's campaigns go to the vault. The
   -- sanctioned-move flag lets the character triggers allow the
-  -- campaign_id change, same as move_character.
+  -- campaign_id change, same as move_character. A vault character
+  -- keeps the default 'approved' status with no join mode (there is
+  -- no campaign and no DM to approve it); player keeps its old slot,
+  -- a fresh one is assigned when the character is brought back in.
   perform set_config('app.character_move', '1', true);
   update public.characters
-  set campaign_id = null, updated_at = now()
+  set campaign_id = null,
+      status = 'approved',
+      join_mode = null,
+      updated_at = now()
   where user_id = auth.uid()
     and campaign_id in (select id from public.campaigns where party_id = p_party_id);
   perform set_config('app.character_move', '', true);

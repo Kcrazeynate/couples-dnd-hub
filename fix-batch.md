@@ -322,3 +322,8 @@ says plainly "Preview: that would sign you in. Nothing was sent or
 changed." Fix: in preview, the recovery send should say the same
 kind of thing instead of the code-is-on-its-way note (and ideally
 not open the code step). Parked; nothing built until he says fix it.
+
+CLOSED by v190 (2026-11-30 ~13:45 PT): the recovery flow is now the
+Supabase link flow, so there is no code step at all, and in preview
+the send says plainly "Preview: that would send a reset link.
+Nothing was sent or changed." Live-verified with v190.

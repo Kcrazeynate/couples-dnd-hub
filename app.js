@@ -3141,6 +3141,7 @@
     if (players !== null) meta.push(players + (players === 1 ? " player" : " players"));
     var levels = storyLevelText(c);
     return '<article class="campaign-card board-card" tabindex="0" role="button" data-board-story="' + escapeHtml(c.id) + '" aria-label="' + escapeHtml(c.name) + '. Community story. View details.">' +
+      (c.cover_image ? '<img src="' + escapeHtml(c.cover_image) + '" alt="' + escapeHtml(c.name) + ' artwork">' : "") +
       '<div class="campaign-card-body">' +
       '<h3>' + escapeHtml(c.name) + '</h3>' +
       '<p class="meta">by ' + escapeHtml(boardCreatorName(c)) + '</p>' +
@@ -3219,6 +3220,7 @@
             setting: s.setting || "", tone: s.tone || "", length: s.length || "",
             hook: s.hook || "", hook_alt: s.hook_alt || "", players_know: s.players_know || "",
             structure: s.structure || "", checklist: s.checklist || {},
+            cover_image: s.cover_image || "",
             fields: s.fields || { locations: [], npcs: [], quests: [] },
             players: (typeof s.players === "number" ? s.players : (parseInt(s.players, 10) || 0))
           };
@@ -3645,7 +3647,10 @@
     var modal = $("campaign-modal");
     if (!modal) return;
     var img = $("campaign-detail-img");
-    if (img) img.style.display = "none";
+    if (img) {
+      if (s.cover_image) { img.src = s.cover_image; img.style.display = ""; }
+      else img.style.display = "none";
+    }
     $("campaign-detail-title").textContent = s.name;
     $("campaign-detail-desc").textContent = s.blurb || "No description yet.";
     var tags = $("campaign-detail-tags");
@@ -3675,6 +3680,13 @@
       var shownLocs = locs.filter(function (l) { return l && l.name; });
       if (shownLocs.length) {
         html += "<p><strong>Places:</strong> " + shownLocs.map(function (l) { return escapeHtml(l.name); }).join(", ") + "</p>";
+      }
+      var npcs = (s.fields && s.fields.npcs) || [];
+      var shownNpcs = npcs.filter(function (n) { return n && n.name; });
+      if (shownNpcs.length) {
+        html += '<p><strong>People:</strong></p><ul class="board-people">' + shownNpcs.map(function (n) {
+          return '<li>' + (n.portrait ? '<img class="board-person-pic" src="' + escapeHtml(n.portrait) + '" alt="">' : "") + escapeHtml(n.name) + (n.role ? " (" + escapeHtml(n.role) + ")" : "") + '</li>';
+        }).join("") + '</ul>';
       }
       extra.innerHTML = html;
       extra.classList.toggle("hidden", !html);
@@ -3995,6 +4007,7 @@
       { key: "name", label: "Name", type: "text" },
       { key: "role", label: "Role", type: "text" },
       { key: "description", label: "Appearance and personality", type: "textarea" },
+      { key: "portrait", label: "Portrait", type: "image" },
       { key: "wants", label: "What they want", type: "textarea" },
       { key: "knows", label: "What they know", type: "textarea" }
     ]},
@@ -4002,6 +4015,7 @@
       { key: "type", label: "Type", type: "select", options: [["", "—"], ["combat", "Combat"], ["social", "Social"], ["exploration", "Exploration"], ["puzzle", "Puzzle"]] },
       { key: "objective", label: "Objective", type: "textarea" },
       { key: "creatures", label: "Creatures", type: "text", hint: "For example 3 goblins, 1 bugbear." },
+      { key: "image", label: "Image", type: "image" },
       { key: "cr", label: "CR", type: "text" },
       { key: "terrain", label: "Terrain and tactics", type: "textarea" }
     ]},
@@ -4123,7 +4137,10 @@
       var meta = (s.status === "ready" ? "Ready to run" : "Draft") + (s.updated_at ? " · Updated " + escapeHtml(fmtTime(s.updated_at)) : "");
       if (s.campaign_id) meta += " · Started as a campaign";
       if (s.shared) meta += " · Shared on the Mission Board";
-      return '<div class="card"><p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
+      var cover = (s.fields && s.fields.cover_image) || "";
+      return '<div class="card">' +
+        (cover ? '<img class="story-list-cover" src="' + escapeHtml(cover) + '" alt="">' : "") +
+        '<p class="title">' + escapeHtml(s.title || "Untitled story") + '</p>' +
         '<p class="meta">' + meta + '</p>' +
         '<div class="actions"><button type="button" data-story-open="' + s.id + '">Open</button></div></div>';
     }).join("");
@@ -4201,6 +4218,7 @@
     title: "The name of the adventure. Players see it on the Mission Board if you share the story, so pick something that sounds like an adventure they would want to play.",
     premise: "The whole adventure in one sentence. Something is happening, someone wants something, and a complication stands in the way.",
     blurb: "The short description players read before they play. It sells the adventure, so keep it inviting and leave out every spoiler.",
+    cover_image: "The picture on the story's board card and in your story list. It is player-facing, so it should sell the adventure without giving away a twist.",
     level_min: "The lowest character level this adventure is built for. Fights and rewards are balanced for a party at this level and up.",
     level_max: "The highest character level this adventure is built for. A party above this level will find the fights too easy.",
     party_size: "How many player characters the adventure expects. Most parties are 3 to 5 players.",
@@ -4392,12 +4410,30 @@
       html += '<select data-f="map_id" data-story-map>' +
         '<option value="">No map linked</option>' +
         storyMaps.map(function (m) {
-          return '<option value="' + m.id + '"' + (String(value) === String(m.id) ? " selected" : "") + '>' + escapeHtml(m.name + (m.campaign_name ? " (" + m.campaign_name + ")" : "")) + '</option>';
+          // The world map is the Quest Table map (fix-batch #19):
+          // its option reads that way in the picker, and the name
+          // and campaign stay out of it.
+          var label = storyIsWorldMap(m) ? "Quest Table map" : (m.name + (m.campaign_name ? " (" + m.campaign_name + ")" : ""));
+          return '<option value="' + m.id + '"' + (String(value) === String(m.id) ? " selected" : "") + '>' + escapeHtml(label) + '</option>';
         }).join("") + '</select>';
       if (!storyMaps.length) html += '<p class="hint">No maps in your campaigns yet.</p>';
+      // Uploading a map is the primary path in the picker
+      // (fix-batch #19): most DMs will use their own map, so the
+      // upload sits here, not buried in the Maps tab.
+      html += '<span class="row"><label class="story-upload-btn">Upload a map<input type="file" accept="image/*" data-story-map-upload data-list="' + key + '" data-idx="' + idx + '" style="display:none;"></label></span>' +
+        '<p class="hint" data-story-map-note data-list="' + key + '" data-idx="' + idx + '"></p>';
     } else if (f.type === "section") {
       html += '<select data-f="map_section" data-story-section>' + storySectionOptionsHtml(row.map_id, value) + '</select>';
       html += '<div class="story-map-preview"></div>';
+    } else if (f.type === "image") {
+      // The URL lives in a hidden input so the form collector
+      // reads it back like any other field; the file input only
+      // uploads, it never carries the value itself.
+      html += '<input type="hidden" data-f="' + f.key + '" value="' + escapeHtml(value) + '">';
+      if (value) html += '<img class="story-img-preview" src="' + escapeHtml(value) + '" alt="">';
+      html += '<span class="row"><label class="story-upload-btn">Upload ' + f.label.toLowerCase() + '<input type="file" accept="image/*" data-story-image-upload data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '" style="display:none;"></label>';
+      if (value) html += '<button type="button" data-story-image-remove data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '">Remove image</button>';
+      html += '</span><p class="hint" data-story-image-note data-list="' + key + '" data-idx="' + idx + '" data-field="' + f.key + '"></p>';
     } else {
       html += '<input type="text" data-f="' + f.key + '" value="' + escapeHtml(value) + '" autocomplete="off">';
     }
@@ -4512,6 +4548,64 @@
     });
   }
 
+  // Image uploads (fix-batch #19 and #29): one Storage bucket
+  // holds the cover photo, NPC portraits, enemy images, and maps.
+  // The file goes up as soon as it is picked, into a folder named
+  // with the DM's own account id, and the public URL is stored on
+  // the story or the map row. Until the storage migration runs the
+  // bucket does not exist, and the upload says so plainly instead
+  // of failing silently.
+  var STORY_IMAGE_BUCKET = "story-images";
+  var STORY_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+  var STORY_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+  function storyImageSafeName(name) {
+    var base = String(name || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+    return base || "image";
+  }
+  async function storyUploadImage(file, kind) {
+    if (!currentUser) return { error: "Sign in to upload images." };
+    if (!file || file.type.indexOf("image/") !== 0 || STORY_IMAGE_TYPES.indexOf(file.type) === -1) {
+      return { error: "Pick a JPEG, PNG, WebP, or GIF image." };
+    }
+    if (file.size > STORY_IMAGE_MAX_BYTES) {
+      return { error: "That image is over 5 MB. Pick a smaller one." };
+    }
+    var path = currentUser.id + "/" + kind + "/" + Date.now() + "-" + storyImageSafeName(file.name);
+    var up = await db.storage.from(STORY_IMAGE_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
+    if (up.error) {
+      var msg = String((up.error && up.error.message) || "");
+      if (msg.indexOf("Bucket not found") !== -1 || msg.indexOf("not found") !== -1) {
+        return { error: "Image uploads need the database update. Run migrations/story-images-storage.sql in the SQL editor first." };
+      }
+      return { error: "Could not upload that image. Check the connection and try again." };
+    }
+    var pub = db.storage.from(STORY_IMAGE_BUCKET).getPublicUrl(path);
+    var url = pub && pub.data && pub.data.publicUrl;
+    if (!url) return { error: "Could not upload that image. Check the connection and try again." };
+    return { url: url };
+  }
+  function storyMapNameFromFile(name) {
+    var base = String(name || "").replace(/\.[^.]*$/, "").replace(/[-_]+/g, " ").trim();
+    return base || "Uploaded map";
+  }
+
+  // Cover photo (fix-batch #29): the picture on the story's board
+  // card and in the story list. It lives in fields.cover_image,
+  // so saving never breaks before the storage migration runs.
+  // The cover is player-facing by design.
+  function storyCoverHtml() {
+    var s = currentStory;
+    var cover = (s.fields && s.fields.cover_image) || "";
+    var html = '<h3>Cover photo</h3><div class="card">' +
+      '<span class="story-field-head-label"><span>Cover photo</span>' + storyHelpBtnHtml("cover_image") + '</span>' +
+      '<p class="hint">The picture on the story\'s board card. It is player-facing, so pick something that sells the adventure without giving away a twist.</p>';
+    if (cover) html += '<img class="story-cover-preview" src="' + escapeHtml(cover) + '" alt="Cover photo">';
+    html += '<span class="row"><label class="story-upload-btn">Upload cover photo<input type="file" accept="image/*" data-story-cover-upload style="display:none;"></label>';
+    if (cover) html += '<button type="button" data-story-cover-remove>Remove cover</button>';
+    html += '</span><p class="hint" id="story-cover-note"></p></div>';
+    return html;
+  }
+
   function renderStoryEditor() {
     var editor = $("story-editor");
     if (!editor || !currentStory) return;
@@ -4528,6 +4622,7 @@
         html += storyScalarFieldHtml(f, s);
       });
       html += '</div>';
+      if (g.key === "basics") html += storyCoverHtml();
       html += storySectionSaveHtml();
     });
     Object.keys(STORY_LIST_DEFS).forEach(function (key) {
@@ -4611,6 +4706,100 @@
     if (shareBtn) shareBtn.addEventListener("click", function () { storyShareToggle(false); });
     var unshareBtn = $("story-unshare-btn");
     if (unshareBtn) unshareBtn.addEventListener("click", function () { storyShareToggle(true); });
+    // Cover photo upload and removal (fix-batch #29).
+    var coverUpload = editor.querySelector("[data-story-cover-upload]");
+    if (coverUpload) coverUpload.addEventListener("change", async function () {
+      var file = coverUpload.files && coverUpload.files[0];
+      if (!file) return;
+      var note = $("story-cover-note");
+      var res = await storyUploadImage(file, "cover");
+      if (res.error) {
+        if (note) { note.className = "error"; note.textContent = res.error; }
+        coverUpload.value = "";
+        return;
+      }
+      collectStoryForm();
+      if (!currentStory.fields) currentStory.fields = {};
+      currentStory.fields.cover_image = res.url;
+      storyMarkDirty();
+      renderStoryEditor();
+    });
+    var coverRemove = editor.querySelector("[data-story-cover-remove]");
+    if (coverRemove) coverRemove.addEventListener("click", function () {
+      collectStoryForm();
+      if (currentStory.fields) delete currentStory.fields.cover_image;
+      storyMarkDirty();
+      renderStoryEditor();
+    });
+    // NPC portrait and enemy image uploads (fix-batch #29).
+    editor.querySelectorAll("[data-story-image-upload]").forEach(function (input) {
+      input.addEventListener("change", async function () {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        var list = input.dataset.list, idx = parseInt(input.dataset.idx, 10), field = input.dataset.field;
+        var kind = list === "npcs" ? "portrait" : "enemy";
+        var note = editor.querySelector('[data-story-image-note][data-list="' + list + '"][data-idx="' + idx + '"][data-field="' + field + '"]');
+        var res = await storyUploadImage(file, kind);
+        if (res.error) {
+          if (note) { note.className = "error"; note.textContent = res.error; }
+          input.value = "";
+          return;
+        }
+        collectStoryForm();
+        if (!currentStory.fields[list] || !currentStory.fields[list][idx]) return;
+        currentStory.fields[list][idx][field] = res.url;
+        storyMarkDirty();
+        renderStoryEditor();
+      });
+    });
+    editor.querySelectorAll("[data-story-image-remove]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        collectStoryForm();
+        var list = btn.dataset.list, idx = parseInt(btn.dataset.idx, 10), field = btn.dataset.field;
+        if (currentStory.fields[list] && currentStory.fields[list][idx]) currentStory.fields[list][idx][field] = "";
+        storyMarkDirty();
+        renderStoryEditor();
+      });
+    });
+    // Map uploads (fix-batch #19): the file goes up, a map row is
+    // created in the current campaign, and the map is picked for
+    // this location at once. The Maps tab shows it like any other
+    // map, because it is one.
+    editor.querySelectorAll("[data-story-map-upload]").forEach(function (input) {
+      input.addEventListener("change", async function () {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        var idx = parseInt(input.dataset.idx, 10);
+        var note = editor.querySelector('[data-story-map-note][data-idx="' + idx + '"]');
+        var res = await storyUploadImage(file, "map");
+        if (res.error) {
+          if (note) { note.className = "error"; note.textContent = res.error; }
+          input.value = "";
+          return;
+        }
+        var campId = currentCampaign ? currentCampaign.id : (myCampaigns[0] && myCampaigns[0].id);
+        if (!campId) {
+          if (note) { note.className = "error"; note.textContent = "Open a campaign first, so the map has a campaign to live in."; }
+          input.value = "";
+          return;
+        }
+        var name = storyMapNameFromFile(file.name);
+        var ins = await db.from("maps").insert({ name: name, image_url: res.url, campaign_id: campId }).select("id").single();
+        if (ins.error || !ins.data) {
+          if (note) { note.className = "error"; note.textContent = "Could not save the map. Check the connection and try again."; }
+          input.value = "";
+          return;
+        }
+        var campName = "";
+        myCampaigns.forEach(function (c) { if (c.id === campId) campName = c.name; });
+        storyMaps.push({ id: ins.data.id, name: name, image_url: res.url, campaign_id: campId, campaign_name: campName });
+        collectStoryForm();
+        if (!currentStory.fields.locations || !currentStory.fields.locations[idx]) return;
+        currentStory.fields.locations[idx].map_id = ins.data.id;
+        storyMarkDirty();
+        renderStoryEditor();
+      });
+    });
     editor.querySelectorAll("[data-story-add]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         collectStoryForm();
@@ -4838,7 +5027,7 @@
   function storyShareHtml() {
     var s = currentStory;
     var html = '<h3>Share on the Mission Board</h3><div class="card">';
-    html += '<p class="hint">The board shows only the player-facing blurb, levels, setting, hook, what the players know, and the quest and location names. DM-only background, secrets, and the villain plan never leave your account. Locations, people, and quests marked Hide from board stay off the board. Campaigns already running from this story keep their own copy if you take it down.</p>';
+    html += '<p class="hint">The board shows only the player-facing blurb, the cover photo, levels, setting, hook, what the players know, and the quest and location names. DM-only background, secrets, and the villain plan never leave your account. Locations, people, and quests marked Hide from board stay off the board. Campaigns already running from this story keep their own copy if you take it down.</p>';
     if (!s.id) {
       html += '<p class="hint">Save the story first, then you can share it.</p>';
     } else if (s.status !== "ready") {

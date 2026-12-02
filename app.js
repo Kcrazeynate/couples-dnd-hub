@@ -672,6 +672,10 @@
     // character name.
     charPlayers = [];
     charByPlayer = {};
+    // DM events poll (v226): a new campaign has its own events, so
+    // forget the old seen list and start the clock again.
+    dmEventSeenIds = {};
+    dmEventLastSeen = null;
     musicSkipVoter = null;
     musicSkipVotes = [];
     musicSkipTrack = null;
@@ -9588,6 +9592,15 @@
   var dmAnimShowing = false;
   var dmAnimTimer = null;
 
+  // DM events poll fallback (v226): Realtime stays silent for dm_events
+  // on some clients even when the channel says "on", and the animation
+  // is the only feature with no other refresh. The poll picks up any
+  // event the live feed missed. Played IDs are remembered so an event
+  // that arrives both ways only plays once. lastSeen starts at app
+  // load, so old events never replay.
+  var dmEventSeenIds = {};
+  var dmEventLastSeen = null;
+
   function showDmAnimation(opts) {
     if (!opts || !opts.text) return;
     dmAnimQueue.push(opts);
@@ -9676,15 +9689,18 @@
     return { text: text, effect: effect };
   }
 
-  // A dm_events row just arrived over Realtime. A custom animation
-  // plays for everyone in the campaign, or only on the client of the
-  // player of the character it was sent to. The row itself stays
-  // readable in the log by every campaign member, so the table can
-  // verify it happened; a targeted send is not a secret. A turn
-  // re-flash plays only for the player whose character holds that turn.
-  function onDmEvent(payload) {
-    if (!payload || payload.eventType !== "INSERT" || !payload.new) return;
-    var row = payload.new;
+  // Play one dm_events row, once, if it is for this client. Shared by
+  // the Realtime handler and the poll fallback, so the logic lives in
+  // one place. A custom animation plays for everyone in the campaign,
+  // or only on the client of the player of the character it was sent
+  // to. The row itself stays readable in the log by every campaign
+  // member, so the table can verify it happened; a targeted send is
+  // not a secret. A turn re-flash plays only for the player whose
+  // character holds that turn.
+  function playDmEventRow(row) {
+    if (!row || !row.id) return;
+    if (dmEventSeenIds[row.id]) return;
+    dmEventSeenIds[row.id] = true;
     if (row.kind === "turn") {
       if (!row.target_combatant) return;
       var cur = null;
@@ -9702,6 +9718,33 @@
       if (row.target_character && row.target_character !== myCharacterId()) return;
       showDmAnimation({ text: row.text, effect: row.effect || "gold" });
     }
+  }
+
+  // A dm_events row just arrived over Realtime.
+  function onDmEvent(payload) {
+    if (!payload || payload.eventType !== "INSERT" || !payload.new) return;
+    playDmEventRow(payload.new);
+  }
+
+  // Poll fallback for dm_events (v226). Runs every few seconds and
+  // picks up any event the live feed missed. Only events created after
+  // this client loaded play; older ones are never replayed.
+  async function pollDmEvents() {
+    if (!configured || !db) return;
+    var cid = campaignId();
+    if (!cid) return;
+    if (!dmEventLastSeen) dmEventLastSeen = new Date().toISOString();
+    var res = await db.from("dm_events")
+      .select("id,kind,text,effect,target_combatant,target_character,created_at")
+      .eq("campaign_id", cid)
+      .gte("created_at", dmEventLastSeen)
+      .order("created_at", { ascending: true })
+      .limit(10);
+    if (res.error || !res.data) return;
+    res.data.forEach(function (row) {
+      if (row.created_at && row.created_at > dmEventLastSeen) dmEventLastSeen = row.created_at;
+      playDmEventRow(row);
+    });
   }
 
   // My character's row id in this campaign, or null. The targeted
@@ -15423,6 +15466,10 @@
     // tabs), and the fallback used to refresh only the board, so a roll
     // on another phone never showed up until the Dice tab was reopened.
     setInterval(function () { loadMessages(); loadAiChat(); refreshRollsList(); musicResyncTick(); }, 15000);
+    // DM events poll (v226): the live feed stays silent for dm_events
+    // on some clients, so check for new ones every 3 seconds. The
+    // dedup set keeps an event that arrives both ways from playing twice.
+    setInterval(pollDmEvents, 3000);
     loadCombatants();
     loadMusicState();
     document.querySelectorAll("[data-music-toggle]").forEach(function (btn) {

@@ -4107,6 +4107,9 @@
         return;
       }
     }
+    // Switching tabs closes the floating panels (v223: the spellbook
+    // joins the AI Chat and music panels here).
+    closeSpellbookPanel();
     document.querySelectorAll(".tab-btn").forEach(function (b) {
       b.classList.toggle("active", b.dataset.tab === name);
     });
@@ -9648,7 +9651,7 @@
   // Re-read one character row fresh, right before an RPC call, so the
   // values and the revision are never based on a stale render.
   async function readCharRow(player) {
-    var res = await db.from("characters").select("id, class, hp, max_hp, temp_hp, xp, gold, level, inventory, revision, slots_used").eq("campaign_id", campaignId()).eq("player", player).single();
+    var res = await db.from("characters").select("id, class, hp, max_hp, temp_hp, xp, gold, level, inventory, revision, slots_used, spells, spellbook, int, wis, cha, name").eq("campaign_id", campaignId()).eq("player", player).single();
     if (res.error || !res.data) return null;
     return res.data;
   }
@@ -9803,6 +9806,9 @@
     }
     loadCharacters();
     loadHomeParty();
+    // v223: the popup re-renders too, so the Equip/Unequip button
+    // flips and the Prepared count updates in place.
+    if (spellbookPlayer === player) renderSpellbookPanel(player);
   }
 
   // Remove one instance of an inventory line: "2x Potion" becomes
@@ -10183,7 +10189,12 @@
       slotsHtml = '<p class="meta">Spell slots: ' + slotParts.join(" · ") + '</p>';
     }
     var spellsHtml = "";
-    if (spellLines.length) {
+    // A caster is anyone with slots, equipped spells, or a book:
+    // the Spells section (with its Prepared counter and Spellbook
+    // button) shows even when nothing is equipped yet, so the player
+    // can open the book and equip from there.
+    var isCaster = !!totals || spellLines.length > 0 || textLines(c.spellbook).length > 0;
+    if (spellLines.length || isCaster) {
       var parsed = parseSpellLines(spellLines);
       var spellGroupHtml = "";
       // One row per spell, buttons first so the Cast column is
@@ -10253,57 +10264,19 @@
       var prepHtml = maxPrep !== null
         ? '<p class="meta">Prepared ' + prepN + '/' + maxPrep + '</p>'
         : '';
+      // Spellbook button (v223): the book opens in a floating panel
+      // over the card, not inline, so the card stays uncluttered.
+      var bookBtn = isCaster
+        ? '<p><button type="button" class="small" data-mode="interact" data-spellbook-open data-player="' + p.player + '">Spellbook</button></p>'
+        : '';
       spellsHtml = '<p><strong>Spells</strong></p>' +
         (sp ? '<p class="meta">Spell save DC ' + sp.dc + ' · Spell attack ' + fmtMod(sp.attack) + '</p>' : '') +
-        slotsHtml + prepHtml + spellGroupHtml;
+        slotsHtml + prepHtml + bookBtn + spellGroupHtml;
     }
-    // Spellbook (v222): every spell the character knows, with Equip
-    // / Unequip to choose which ones are ready to cast. The book
-    // lives on the sheet. Swapping is free out of combat, but not
-    // while a fight is running (inCombat hides the buttons, like the
-    // HP buttons). Equipped spells show Unequip; the rest show Equip,
-    // disabled when the prepared count is at the max.
-    var bookHtml = "";
-    var bookLines = textLines(c.spellbook);
-    var isCaster = !!totals || spellLines.length > 0 || bookLines.length > 0;
-    if (isCaster) {
-      var bookParsed = parseSpellLines(bookLines);
-      var equippedParsed = parseSpellLines(textLines(c.spells));
-      var equippedNames = {};
-      equippedParsed.groups.forEach(function (g) { g.names.forEach(function (n) { equippedNames[n] = true; }); });
-      equippedParsed.ungrouped.forEach(function (line) { equippedNames[line] = true; });
-      var maxPrepBook = preparedMax(c);
-      var prepNBook = preparedCount(c);
-      var canEquip = (isDm() || p.player === myPlayerKey()) && !isNpc && !inCombat;
-      var bookRows = "";
-      bookParsed.groups.forEach(function (g) {
-        bookRows += '<p class="spell-group">' + escapeHtml(g.label) + '</p>';
-        g.names.forEach(function (name) {
-          var desc = SPELL_DESCRIPTIONS[name] || "No description yet.";
-          var isEq = !!equippedNames[name];
-          var equipBtn = "";
-          // Only groups with a recognised level can be equipped: a
-          // legacy "Spellbook:" group has no level, so its spells
-          // show here without an Equip button.
-          if (canEquip && g.level !== null) {
-            var atMax = maxPrepBook !== null && g.level >= 1 && !isEq && prepNBook >= maxPrepBook;
-            equipBtn = '<button type="button" class="small" data-mode="interact"' + (atMax ? ' disabled' : '') +
-              ' data-equip-spell data-equip="' + (isEq ? 'false' : 'true') + '" data-spell-group="' + escapeHtml(g.label) + '" data-spell-name="' + escapeHtml(name) + '" data-player="' + p.player + '">' + (isEq ? 'Unequip' : 'Equip') + '</button>';
-          }
-          bookRows += '<div class="spell-row">' + equipBtn +
-            ' <button type="button" class="small spell-help" data-spell-desc>?</button>' +
-            ' <span>' + escapeHtml(name) + (isEq ? ' <span class="meta">(equipped)</span>' : '') + '</span>' +
-            '<div class="spell-desc hidden" data-spell-desc-text>' + escapeHtml(desc) + '</div></div>';
-        });
-      });
-      bookParsed.ungrouped.forEach(function (line) {
-        bookRows += '<div class="spell-row"><span>' + escapeHtml(line) + '</span></div>';
-      });
-      if (!bookRows) bookRows = '<p class="empty">No spells in the spellbook yet. Add known spells in the edit form.</p>';
-      bookHtml = '<p><strong>Spellbook</strong></p>' +
-        (inCombat ? '<p class="meta">Swapping paused while in combat.</p>' : '') +
-        bookRows;
-    }
+    // The Spellbook itself lives in a floating panel (v223), opened
+    // by the Spellbook button above; it is not rendered inline on
+    // the card. See renderSpellbookPanel.
+
     var featLines = textLines(c.features);
     var featuresHtml = featLines.length ? '<p><strong>Features &amp; Traits</strong></p>' + listHtml(featLines) : "";
     var persHtml = "";
@@ -10369,7 +10342,7 @@
       '<p><strong>Saving Throws</strong></p><div class="sheet-list">' + savesHtml + '</div>' +
       '<p><strong>Skills</strong></p><div class="sheet-list">' + skillsHtml + '</div>' +
       '<p class="meta">Passive Perception ' + (10 + perc.bonus) + '</p>' +
-      attacksHtml + spellsHtml + bookHtml + featuresHtml + persHtml +
+      attacksHtml + spellsHtml + featuresHtml + persHtml +
       (isNpc ? '' : '<p>Gold: ' + (c.gold === null || c.gold === undefined ? "-" : c.gold) + '</p>') +
       '<p><strong>Inventory</strong></p>' + invHtml + changesHtml +
       (c.notes ? '<p><strong>Notes</strong></p><p>' + escapeHtml(c.notes) + '</p>' : '') +
@@ -10498,15 +10471,18 @@
         castCantrip(btn.dataset.player, btn.dataset.castSpell);
       });
     });
-    // v222: Ritual (no slot spent) and Equip/Unequip from the book.
+    // v222: Ritual (no slot spent). The Equip/Unequip buttons live
+    // in the Spellbook popup (v223), bound by bindSpellbookPanel,
+    // not here.
     root.querySelectorAll("[data-cast-ritual]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         castRitual(btn.dataset.player, btn.dataset.castSpell);
       });
     });
-    root.querySelectorAll("[data-equip-spell]").forEach(function (btn) {
+    // v223: Spellbook button on the card opens the floating panel.
+    root.querySelectorAll("[data-spellbook-open]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        equipSpell(btn.dataset.player, btn.dataset.spellName, btn.dataset.spellGroup, btn.dataset.equip === "true");
+        openSpellbookPanel(btn.dataset.player);
       });
     });
     root.querySelectorAll("[data-use-item]").forEach(function (btn) {
@@ -13984,6 +13960,7 @@
       if (navMenu.classList.contains("hidden")) {
         closeMusicPanel();
         closeAiChatPanel();
+        closeSpellbookPanel();
         navMenu.classList.remove("hidden");
         menuBackdrop.classList.remove("hidden");
         menuBtn.classList.add("open");
@@ -14003,9 +13980,9 @@
       }
     }
     menuBtn.addEventListener("click", toggleMenu);
-    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
+    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); closeAiChatPanel(); }
+      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); }
     });
 
     // Buttons with no data-tab (Sign out) get their own handlers
@@ -14082,6 +14059,7 @@
       if (musicPanel.classList.contains("hidden")) {
         closeMenu();
         closeAiChatPanel();
+        closeSpellbookPanel();
         musicPanel.classList.remove("hidden");
         if (menuBackdrop) menuBackdrop.classList.remove("hidden");
         if (musicBtn) {
@@ -14116,12 +14094,114 @@
       if (!aiChatPanel) return;
       closeMenu();
       closeMusicPanel();
+      closeSpellbookPanel();
       aiChatPanel.classList.remove("hidden");
       if (menuBackdrop) menuBackdrop.classList.remove("hidden");
       loadAiChat();
     }
     document.querySelectorAll("[data-open-aichat]").forEach(function (btn) {
       btn.addEventListener("click", function () { openAiChatPanel(); });
+    });
+
+    // ---------- Spellbook popup (v223) ----------
+    // The book opens in a floating panel over the card, like the AI
+    // Chat panel, instead of living inline on the card. One popup at
+    // a time: opening it closes the menu, music, and chat, and those
+    // close it. A tap outside, Escape, switching tabs, or the Close
+    // button dismisses it. The rows are re-rendered after every
+    // equip/unequip, so the buttons and the Prepared count stay true.
+    var spellbookPanel = $("spellbook-panel");
+    var spellbookPlayer = null;
+    function closeSpellbookPanel() {
+      if (!spellbookPanel) return;
+      spellbookPanel.classList.add("hidden");
+      spellbookPlayer = null;
+      if (menuBackdrop) menuBackdrop.classList.add("hidden");
+    }
+    function spellbookRowsHtml(c, p, inCombat) {
+      var bookParsed = parseSpellLines(textLines(c.spellbook));
+      var equippedParsed = parseSpellLines(textLines(c.spells));
+      var equippedNames = {};
+      equippedParsed.groups.forEach(function (g) { g.names.forEach(function (n) { equippedNames[n] = true; }); });
+      equippedParsed.ungrouped.forEach(function (line) { equippedNames[line] = true; });
+      var maxPrep = preparedMax(c);
+      var prepN = preparedCount(c);
+      var canEquip = (isDm() || p.player === myPlayerKey()) && !isNpcPlayer(p.player) && !inCombat;
+      var rows = "";
+      bookParsed.groups.forEach(function (g) {
+        rows += '<p class="spell-group">' + escapeHtml(g.label) + '</p>';
+        g.names.forEach(function (name) {
+          var desc = SPELL_DESCRIPTIONS[name] || "No description yet.";
+          var isEq = !!equippedNames[name];
+          var equipBtn = "";
+          // Only groups with a recognised level can be equipped: a
+          // legacy "Spellbook:" group has no level, so its spells
+          // show here without an Equip button.
+          if (canEquip && g.level !== null) {
+            var atMax = maxPrep !== null && g.level >= 1 && !isEq && prepN >= maxPrep;
+            equipBtn = '<button type="button" class="small" data-mode="interact"' + (atMax ? ' disabled' : '') +
+              ' data-equip-spell data-equip="' + (isEq ? 'false' : 'true') + '" data-spell-group="' + escapeHtml(g.label) + '" data-spell-name="' + escapeHtml(name) + '" data-player="' + p.player + '">' + (isEq ? 'Unequip' : 'Equip') + '</button>';
+          }
+          rows += '<div class="spell-row">' + equipBtn +
+            ' <button type="button" class="small spell-help" data-spell-desc>?</button>' +
+            ' <span>' + escapeHtml(name) + (isEq ? ' <span class="meta">(equipped)</span>' : '') + '</span>' +
+            '<div class="spell-desc hidden" data-spell-desc-text>' + escapeHtml(desc) + '</div></div>';
+        });
+      });
+      bookParsed.ungrouped.forEach(function (line) {
+        rows += '<div class="spell-row"><span>' + escapeHtml(line) + '</span></div>';
+      });
+      if (!rows) rows = '<p class="empty">No spells in the spellbook yet. Add known spells in the edit form.</p>';
+      return rows;
+    }
+    async function renderSpellbookPanel(player) {
+      if (!spellbookPanel) return false;
+      var c = await readCharRow(player);
+      if (!c) return false;
+      var p = { player: player };
+      var inCombat = !!combatantForChar(c);
+      var maxPrep = preparedMax(c);
+      var prepN = preparedCount(c);
+      var title = spellbookPanel.querySelector("[data-spellbook-title]");
+      var sub = spellbookPanel.querySelector("[data-spellbook-sub]");
+      var body = spellbookPanel.querySelector("[data-spellbook-body]");
+      if (title) title.textContent = (c.name || playerLabel(player)) + "'s Spellbook";
+      if (sub) sub.textContent = (maxPrep !== null ? "Prepared " + prepN + "/" + maxPrep : "") + (inCombat ? (maxPrep !== null ? " · " : "") + "Swapping paused while in combat." : "");
+      if (body) {
+        body.innerHTML = spellbookRowsHtml(c, p, inCombat);
+        bindSpellbookPanel(body);
+      }
+      return true;
+    }
+    function bindSpellbookPanel(root) {
+      root.querySelectorAll("[data-spell-desc]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var row = btn.closest(".spell-row");
+          var desc = row ? row.querySelector("[data-spell-desc-text]") : null;
+          if (!desc) return;
+          desc.classList.toggle("hidden");
+          btn.classList.toggle("active", !desc.classList.contains("hidden"));
+        });
+      });
+      root.querySelectorAll("[data-equip-spell]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          equipSpell(btn.dataset.player, btn.dataset.spellName, btn.dataset.spellGroup, btn.dataset.equip === "true");
+        });
+      });
+    }
+    async function openSpellbookPanel(player) {
+      if (!spellbookPanel) return;
+      spellbookPlayer = player;
+      var ok = await renderSpellbookPanel(player);
+      if (!ok) { spellbookPlayer = null; return; }
+      closeMenu();
+      closeMusicPanel();
+      closeAiChatPanel();
+      spellbookPanel.classList.remove("hidden");
+      if (menuBackdrop) menuBackdrop.classList.remove("hidden");
+    }
+    document.querySelectorAll("[data-spellbook-close]").forEach(function (btn) {
+      btn.addEventListener("click", function () { closeSpellbookPanel(); });
     });
 
     // ---------- Pinned buttons ----------

@@ -1716,8 +1716,7 @@
     if (home) home.classList.add("hidden");
     document.body.classList.remove("store");
     $("app").classList.remove("hidden");
-    var sub = $("campaign-subtitle");
-    if (sub && currentCampaign) sub.textContent = currentCampaign.name;
+    updateHeaderSubtitle("home");
     initApp();
   }
 
@@ -2287,6 +2286,7 @@
     await loadCampaigns();
     var homeName = $("home-campaign-name");
     if (homeName) homeName.textContent = name;
+    updateHeaderSubtitle();
     if (note) note.textContent = "Campaign name saved.";
   }
 
@@ -4053,6 +4053,42 @@
     if (account) account.textContent = currentUser ? ("Signed in as " + currentUser.email) : "";
   }
 
+  // Header subtitle (fix-batch #49): the line under The Quest Table
+  // names the tab you are on, not the campaign. Home keeps the
+  // campaign name, Settings just says Settings, and every other tab
+  // shows its own name. An unknown tab falls back to the campaign
+  // name. With no tab given, the current tab is read back, so a
+  // campaign rename refreshes the subtitle wherever you are.
+  var TAB_SUBTITLES = {
+    mission: "Mission Board",
+    board: "Turn log",
+    log: "Campaign Log",
+    state: "State",
+    characters: "Player characters",
+    companions: "Companions",
+    quests: "Quest logs",
+    npcs: "NPCs",
+    dice: "Dice",
+    battle: "Battle Tracker",
+    maps: "Maps",
+    music: "Music",
+    campaigns: "Campaigns",
+    story: "Story Creator",
+    settings: "Settings"
+  };
+  function updateHeaderSubtitle(tab) {
+    if (!tab) {
+      try { tab = sessionStorage.getItem("hub-current-tab") || "home"; } catch (e) { tab = "home"; }
+    }
+    var sub = $("campaign-subtitle");
+    if (!sub) return;
+    if (tab === "home" || !TAB_SUBTITLES[tab]) {
+      sub.textContent = currentCampaign ? currentCampaign.name : "Our shared campaign";
+      return;
+    }
+    sub.textContent = TAB_SUBTITLES[tab];
+  }
+
   function switchTab(name, push) {
     // Leaving the Story Creator editor with unsaved edits asks
     // first (fix-batch #27). The choice runs the switch for real:
@@ -4089,6 +4125,7 @@
         try { history.pushState({ tab: name }, "", location.href); } catch (e) {}
       }
     }
+    updateHeaderSubtitle(name);
     var loader = TAB_LOADERS[name];
     if (loader) loader();
   }

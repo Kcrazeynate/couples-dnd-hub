@@ -7492,20 +7492,20 @@
   // camps. Only the current theme's halves are preloaded on
   // startup; the other theme loads when the theme switches.
   var BG_SETS_DARK = {
-    opening: { left: "assets/bg-opening-dark-left.png", right: "assets/bg-opening-dark-right.png" },
-    travel: { left: "assets/bg-travel-dark-left.png", right: "assets/bg-travel-dark-right.png" },
-    combat: { left: "assets/bg-combat-dark-left.png", right: "assets/bg-combat-dark-right.png" },
-    dungeon: { left: "assets/bg-dungeon-dark-left.png", right: "assets/bg-dungeon-dark-right.png" },
-    town: { left: "assets/bg-town-dark-left.png", right: "assets/bg-town-dark-right.png" },
-    rest: { left: "assets/bg-rest-dark-left.png", right: "assets/bg-rest-dark-right.png" }
+    opening: { left: "assets/bg-opening-dark-left.webp", right: "assets/bg-opening-dark-right.webp" },
+    travel: { left: "assets/bg-travel-dark-left.webp", right: "assets/bg-travel-dark-right.webp" },
+    combat: { left: "assets/bg-combat-dark-left.webp", right: "assets/bg-combat-dark-right.webp" },
+    dungeon: { left: "assets/bg-dungeon-dark-left.webp", right: "assets/bg-dungeon-dark-right.webp" },
+    town: { left: "assets/bg-town-dark-left.webp", right: "assets/bg-town-dark-right.webp" },
+    rest: { left: "assets/bg-rest-dark-left.webp", right: "assets/bg-rest-dark-right.webp" }
   };
   var BG_SETS_LIGHT = {
-    opening: { left: "assets/bg-opening-light-left.png", right: "assets/bg-opening-light-right.png" },
-    travel: { left: "assets/bg-travel-light-left.png", right: "assets/bg-travel-light-right.png" },
-    combat: { left: "assets/bg-combat-light-left.png", right: "assets/bg-combat-light-right.png" },
-    dungeon: { left: "assets/bg-dungeon-light-left.png", right: "assets/bg-dungeon-light-right.png" },
-    town: { left: "assets/bg-town-light-left.png", right: "assets/bg-town-light-right.png" },
-    rest: { left: "assets/bg-rest-light-left.png", right: "assets/bg-rest-light-right.png" }
+    opening: { left: "assets/bg-opening-light-left.webp", right: "assets/bg-opening-light-right.webp" },
+    travel: { left: "assets/bg-travel-light-left.webp", right: "assets/bg-travel-light-right.webp" },
+    combat: { left: "assets/bg-combat-light-left.webp", right: "assets/bg-combat-light-right.webp" },
+    dungeon: { left: "assets/bg-dungeon-light-left.webp", right: "assets/bg-dungeon-light-right.webp" },
+    town: { left: "assets/bg-town-light-left.webp", right: "assets/bg-town-light-right.webp" },
+    rest: { left: "assets/bg-rest-light-left.webp", right: "assets/bg-rest-light-right.webp" }
   };
   var hasActiveQuest = false;
   var currentBgMood = null;

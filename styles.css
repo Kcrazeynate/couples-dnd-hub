@@ -2869,6 +2869,63 @@ header {
   cursor: default;
 }
 
+/* Spell groups and descriptions (v221): one row per spell, buttons
+   first, so the Cast column is clean. */
+.spell-group {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #b3a284;
+  margin: 0.5rem 0 0.15rem;
+}
+
+.spell-desc {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+  color: #b3a284;
+  margin: 0.1rem 0 0.3rem;
+}
+
+body.light .spell-group,
+body.light .spell-desc {
+  color: #4a3413;
+}
+
+.spell-help {
+  min-width: 2rem;
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+}
+
+.spell-help.active {
+  background: #e8b957;
+}
+
+/* Small action buttons (v221): compact, no top margin, so a row of
+   them (Cast, Use) stays tight. */
+button.small {
+  margin-top: 0;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+/* Inventory with Use buttons first (v221): no bullets, each row a
+   flex line with the button fixed so the item text aligns. */
+.inventory-use {
+  list-style: none;
+  margin-left: 0;
+}
+
+.inventory-use li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.inventory-use li button {
+  flex-shrink: 0;
+  min-width: 3.5rem;
+}
+
 .change-log {
   margin: 0.25rem 0 0.5rem;
 }

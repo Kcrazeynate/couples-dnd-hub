@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=161">
+<link rel="stylesheet" href="styles.css?v=162">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -1177,6 +1177,14 @@
       <p class="hint" id="aichat-dictate-status"></p>
     </form>
   </div>
+  <div id="spellbook-panel" class="spellbook-panel hidden" aria-label="Spellbook">
+    <div class="spellbook-panel-top">
+      <h2 data-spellbook-title>Spellbook</h2>
+      <button type="button" class="small" data-spellbook-close>Close</button>
+    </div>
+    <p class="meta" data-spellbook-sub></p>
+    <div data-spellbook-body></div>
+  </div>
   <div id="pinned-btns" class="pinned-btns" aria-label="Pinned buttons"></div>
   <button type="button" id="music-btn" class="music-float-btn" aria-label="Music controls" aria-expanded="false">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l10-2v11" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/><circle cx="16.5" cy="15" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/></svg>
@@ -1540,6 +1548,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=221"></script>
+<script src="app.js?v=222"></script>
 </body>
 </html>

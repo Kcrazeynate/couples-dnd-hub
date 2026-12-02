@@ -2978,6 +2978,35 @@ button.small {
   color: #f0c96a;
 }
 
+/* Spell slot pips (v224, Nathan): squares like the death-save dots,
+   but mana blue and in reverse, full when the slot is there, empty
+   once it is spent. Display only, not a button. */
+.slot-pips {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.slot-pip {
+  font-size: 1.05rem;
+  line-height: 1;
+  color: #57503f;
+  margin-right: 0.1rem;
+}
+
+.slot-pip.filled {
+  color: #8ecdf5;
+}
+
+body.light .slot-pip {
+  color: #b3a284;
+}
+
+body.light .slot-pip.filled {
+  color: #3d9bd6;
+}
+
 /* Floating back to top button, same pattern as the ED guide */
 .back-to-top {
   position: fixed;

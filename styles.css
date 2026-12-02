@@ -3817,6 +3817,11 @@ body.store #home .card .meta {
   align-items: center;
   margin-bottom: 0.5rem;
 }
+/* The Back to profile button sits above the campaign name; give it
+   room so the name does not crowd the button (fix-batch #49). */
+#home-back-profile-row {
+  margin-bottom: 0.75rem;
+}
 .home-title-row h2 {
   margin: 0;
   /* Full width, so the Share and Campaign settings buttons

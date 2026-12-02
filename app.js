@@ -401,12 +401,16 @@
       $("campaign-detail-source").textContent = c.source;
       $("campaign-detail-sessions").textContent = c.sessions;
       var ratingBox = $("campaign-detail-rating");
-      if (ratingBox) { ratingBox.classList.add("hidden"); ratingBox.innerHTML = ""; }
+      if (ratingBox) {
+        ratingBox.classList.remove("hidden");
+        ratingBox.innerHTML = '<p class="hint">Loading ratings...</p>';
+      }
       startNote.classList.add("hidden");
       startNote.textContent = "";
       startBtn.disabled = false;
       startBtn.textContent = "Start this campaign";
       modal.classList.remove("hidden");
+      if (ratingBox) renderStarterRating(c, ratingBox);
     }
 
     // The board opens starter details too, so expose the opener.
@@ -461,16 +465,16 @@
         if (!c) return;
         // Starting a campaign is doing something, so a visitor is
         // asked for an account first. A signed-in user gets the
-        // placeholder note: the AI handoff is not wired up yet.
+        // starter start review: party pick or a fresh party, then
+        // the campaign starts with the starter recorded on it.
         if (!currentUser) {
           closeCampaignDetail();
           showGate("signup");
           return;
         }
-        startNote.textContent = "Starting " + c.title + " will send its campaign prompt to your group's AI DM so the AI can run the story. The AI handoff is not wired up yet, so nothing has been sent.";
-        startNote.classList.remove("hidden");
-        startBtn.disabled = true;
-        startBtn.textContent = "Start coming soon";
+        closeCampaignDetail();
+        starterStartOpen(c);
+        return;
       });
     }
   }
@@ -3196,7 +3200,7 @@
   // crashing. Ratings, player counts, and creator names need a
   // signed-in user; visitors get the campaigns without them.
   async function loadBoardData() {
-    var data = { campaigns: [], sharedStories: [], ratings: {}, storyRatings: {}, players: {}, creators: {}, myLookingFor: [], dbReady: true, ratingsReady: true, storyRatingsReady: true, playersReady: true, sharedStoriesReady: true };
+    var data = { campaigns: [], sharedStories: [], ratings: {}, storyRatings: {}, starterRatings: {}, players: {}, creators: {}, myLookingFor: [], dbReady: true, ratingsReady: true, storyRatingsReady: true, starterRatingsReady: true, playersReady: true, sharedStoriesReady: true };
     var res = await db.from("campaigns").select("id, name, owner_id, created_at, is_public, categories, completed_at").order("created_at", { ascending: false });
     if (res.error) {
       var res2 = await db.from("campaigns").select("id, name, owner_id, created_at").order("created_at", { ascending: false });
@@ -3273,6 +3277,26 @@
         });
       }
     } catch (e) { data.ratingsReady = false; }
+    // Starter ratings load the same way as campaign ratings, one
+    // row per player per starter, aggregated here. Visitors skip
+    // this block with the rest of the ratings above.
+    try {
+      var sr = await db.from("starter_ratings").select("starter_id, user_id, rating");
+      if (sr.error) { data.starterRatingsReady = false; }
+      else {
+        (sr.data || []).forEach(function (row) {
+          var agg = data.starterRatings[row.starter_id] || { count: 0, sum: 0, avg: null, mine: null };
+          agg.count += 1;
+          agg.sum += row.rating;
+          if (row.user_id === currentUser.id) agg.mine = row.rating;
+          data.starterRatings[row.starter_id] = agg;
+        });
+        Object.keys(data.starterRatings).forEach(function (id) {
+          var agg = data.starterRatings[id];
+          agg.avg = agg.count ? agg.sum / agg.count : null;
+        });
+      }
+    } catch (e) { data.starterRatingsReady = false; }
     // Story rating aggregates come from the list_shared_stories
     // projection now, not from reading the ratings table.
     try {
@@ -3354,6 +3378,14 @@
       '</div></article>';
   }
 
+  // Stars on a starter card, from the starter ratings loaded with
+  // the board. No line when nobody has rated it yet.
+  function starterRatingLine(c) {
+    var agg = (boardData && boardData.starterRatings ? boardData.starterRatings[c.id] : null) || { count: 0, avg: null };
+    if (!agg.count) return "";
+    return '<p>' + escapeHtml(boardStarsText(agg.avg)) + ' ' + agg.avg.toFixed(1) + ' (' + agg.count + (agg.count === 1 ? ' rating' : ' ratings') + ')</p>';
+  }
+
   function boardStarterCardHTML(c) {
     var tags = boardCategoryTags(c.categories || []).join("");
     if (c.id === "icespire-peak") tags += '<span class="board-tag">Free version</span>';
@@ -3365,6 +3397,7 @@
       '<h3>' + escapeHtml(c.title) + '</h3>' +
       '<p class="meta">' + escapeHtml(c.levels) + ' | ' + escapeHtml(c.source) + '</p>' +
       '<p>' + escapeHtml(c.synopsis) + '</p>' +
+      starterRatingLine(c) +
       (tags ? '<p class="board-tags">' + tags + '</p>' : "") +
       '</div></article>';
   }
@@ -3647,6 +3680,74 @@
         var root = boardVisibleRoot();
         if (root) updateBoardRows(root);
         await renderBoardRating(c, box);
+      });
+    });
+  }
+
+  // Whether the signed-in user may rate a starter is decided by the
+  // database, not the app: public.can_rate_starter says yes when the
+  // user played in a campaign started from the starter and any of
+  // the three conditions holds (the DM marked it complete, every
+  // quest is Done, or the user played and left). The hosting DM
+  // counts too: they did not write the starter, they just hosted it
+  // while the AI DMed. The function matches the RLS policy, so the
+  // app and the database agree. When the function is missing (the
+  // Phase 5 migration has not run) the RPC errors, and the rating
+  // box says the update is needed instead of crashing.
+  async function starterRatingEligibility(starter) {
+    if (!currentUser) return { eligible: false };
+    try {
+      var res = await db.rpc("can_rate_starter", { p_starter_id: starter.id });
+      if (res.error) return { eligible: false, missing: true };
+      return { eligible: res.data === true };
+    } catch (e) {
+      return { eligible: false, missing: true };
+    }
+  }
+
+  async function renderStarterRating(starter, box) {
+    if (!box) return;
+    var agg = (boardData && boardData.starterRatings ? boardData.starterRatings[starter.id] : null) || { count: 0, avg: null, mine: null };
+    var head = "<h3>Rating</h3>" +
+      (agg.count ? "<p>" + escapeHtml(boardStarsText(agg.avg)) + " " + agg.avg.toFixed(1) + " (" + agg.count + (agg.count === 1 ? " rating" : " ratings") + ")</p>"
+        : '<p class="hint">No ratings yet.</p>');
+    if (!currentUser) {
+      box.innerHTML = head + '<p class="hint">Sign in to rate this starter.</p>';
+      return;
+    }
+    if (!boardData || !boardData.starterRatingsReady) {
+      box.innerHTML = head + '<p class="hint">Ratings need the database update. Run migrations/phase5-starter-ratings-chunk1.sql through chunk4.sql in the SQL editor first.</p>';
+      return;
+    }
+    var el = await starterRatingEligibility(starter);
+    if (el.missing) {
+      box.innerHTML = head + '<p class="hint">Ratings need the database update. Run migrations/phase5-starter-ratings-chunk1.sql through chunk4.sql in the SQL editor first.</p>';
+      return;
+    }
+    if (!el.eligible) {
+      box.innerHTML = head + '<p class="hint">Rating opens after the campaign ends, or after you have played in it and left.</p>';
+      return;
+    }
+    box.innerHTML = head +
+      '<p class="hint">Tap a star to rate it. You can change your rating later.</p>' +
+      '<div class="board-rate-row">' + [1, 2, 3, 4, 5].map(function (n) {
+        return '<button type="button" class="board-star" data-rate="' + n + '" aria-label="Rate ' + n + ' star' + (n > 1 ? 's' : '') + '">' + (agg.mine && n <= agg.mine ? '★' : '☆') + '</button>';
+      }).join("") + '</div>' +
+      '<p class="hint board-rate-note">' + (agg.mine ? 'Your rating: ' + agg.mine + ' of 5 stars.' : '') + '</p>';
+    box.querySelectorAll("[data-rate]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var n = parseInt(btn.dataset.rate, 10);
+        if (!n || n < 1 || n > 5) return;
+        var res = await db.from("starter_ratings").upsert({ starter_id: starter.id, user_id: currentUser.id, rating: n }, { onConflict: "starter_id,user_id" });
+        if (res.error) {
+          var noteEl = box.querySelector(".board-rate-note");
+          if (noteEl) noteEl.textContent = "Could not save your rating. Check the connection and try again.";
+          return;
+        }
+        boardData = await loadBoardData();
+        var root = boardVisibleRoot();
+        if (root) updateBoardRows(root);
+        await renderStarterRating(starter, box);
       });
     });
   }
@@ -5987,6 +6088,176 @@
     var cancelBtn = $("story-start-cancel-btn");
     if (cancelBtn) cancelBtn.classList.add("hidden");
     storyStartIsDone = true;
+  }
+
+  // ---------- Starter start (Phase 5, step 2) ----------
+  //
+  // Starting a starter campaign, mirroring the story start review:
+  // the party pick or a fresh party, the AI status, and the premise
+  // to copy. The starter is recorded on the campaign at creation
+  // (starter_id), so plays and ratings count toward it later. The
+  // starter frameworks come after this step, so for now the campaign
+  // starts with the starter's premise to copy by hand, the same
+  // fallback the story start uses with no AI connected.
+  var starterStartStarter = null;
+  var starterStartDmParties = [];
+  var starterStartIsDone = false;
+
+  function starterHideStartModal() {
+    var modal = $("starter-start-modal");
+    if (modal) modal.classList.add("hidden");
+    var note = $("starter-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    var goBtn = $("starter-start-go-btn");
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Start campaign"; }
+    var cancelBtn = $("starter-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.remove("hidden");
+    var title = $("starter-start-title");
+    if (title) title.textContent = "Start this starter";
+    starterStartIsDone = false;
+    starterStartStarter = null;
+  }
+
+  async function starterStartOpen(starter) {
+    if (!starter || !currentUser) return;
+    starterStartStarter = starter;
+    starterStartIsDone = false;
+    var title = $("starter-start-title");
+    if (title) title.textContent = "Start " + starter.title;
+    var note = $("starter-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    await loadMyParties();
+    await loadAiConnection();
+    starterStartDmParties = myParties.filter(function (p) { return p.role === "dm"; });
+    var body = $("starter-start-body");
+    if (body) {
+      var html = "";
+      // Party pick, or a fresh party with just the DM. A fresh
+      // party is always available, so the Start button never needs
+      // disabling for want of a party.
+      var options = starterStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("");
+      options += '<option value="__fresh__">Fresh party, just me</option>';
+      html += '<p><label>Party <select id="starter-start-party">' + options + "</select></label></p>";
+      var hasKey = aiKeyAvailable();
+      if (hasKey) {
+        html += "<p>Your connected AI will run this campaign. The starter framework is coming later; for now the campaign starts with the starter recorded, and the premise below is yours to copy into your AI.</p>";
+      } else {
+        html += "<p>No AI is connected, or it is switched off. Connect one in Settings, Your AI, and the campaign AI will use it. Or start anyway: the premise below is yours to copy into your own AI.</p>";
+      }
+      html += '<p><textarea id="starter-start-premise" readonly rows="8">' + escapeHtml(starter.description || starter.synopsis || "") + "</textarea></p>" +
+        '<div class="row"><button type="button" id="starter-start-copy-btn">Copy premise</button></div>';
+      body.innerHTML = html;
+      var copyBtn = $("starter-start-copy-btn");
+      if (copyBtn) copyBtn.addEventListener("click", function () {
+        var ta = $("starter-start-premise");
+        if (!ta) return;
+        ta.focus();
+        ta.select();
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value);
+          else document.execCommand("copy");
+        } catch (e) {}
+        var n = $("starter-start-note");
+        if (n) { n.className = "hint"; n.textContent = "Copied."; }
+      });
+    }
+    var goBtn = $("starter-start-go-btn");
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Start campaign"; }
+    var cancelBtn = $("starter-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.remove("hidden");
+    var modal = $("starter-start-modal");
+    if (modal) modal.classList.remove("hidden");
+  }
+
+  async function starterStartDo() {
+    var goBtn = $("starter-start-go-btn");
+    var note = $("starter-start-note");
+    if (!starterStartStarter || !currentUser) return;
+    var starter = starterStartStarter;
+    var sel = $("starter-start-party");
+    var choice = sel ? sel.value : "__fresh__";
+    var partyId = null;
+    var expectedActive = null;
+    var party = null;
+    if (choice === "__fresh__") {
+      var pr;
+      try {
+        pr = await db.rpc("create_party", { p_name: starter.title, p_code: null });
+      } catch (e) { pr = { error: e }; }
+      if (pr.error) {
+        if (note) { note.className = "error"; note.textContent = "Could not make the party: " + (pr.error.message || "try again."); }
+        return;
+      }
+      partyId = pr.data;
+      await loadMyParties();
+    } else {
+      partyId = choice;
+      party = partyById(partyId);
+      if (!party || !isPartyDm(partyId)) {
+        if (note) { note.className = "error"; note.textContent = "Pick a party you run as DM."; }
+        return;
+      }
+      expectedActive = party.active_campaign_id || null;
+    }
+    if (goBtn) { goBtn.disabled = true; goBtn.textContent = "Starting..."; }
+    var oldAction = null;
+    if (party) {
+      var oldId = party.active_campaign_id;
+      if (oldId) {
+        var oldCampaign = null;
+        myCampaigns.forEach(function (c) { if (c.id === oldId) oldCampaign = c; });
+        if (oldCampaign && !oldCampaign.completed_at) {
+          oldAction = await askPartySwitchChoice(oldCampaign.name);
+          if (!oldAction) {
+            if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Start campaign"; }
+            return;
+          }
+        }
+      }
+    }
+    var res;
+    try {
+      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: starter.title, p_old_action: oldAction, p_starter_id: starter.id, p_expected_active_id: expectedActive });
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      if (note) { note.className = "error"; note.textContent = "Could not start the campaign: " + (res.error.message || "try again."); }
+      if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Start campaign"; }
+      return;
+    }
+    var newCampaignId = res.data;
+    setActiveCampaign(newCampaignId);
+    await switchCampaignInPlace(newCampaignId);
+    starterShowStartDone();
+  }
+
+  function starterShowStartDone() {
+    var starter = starterStartStarter;
+    var body = $("starter-start-body");
+    if (body) body.innerHTML = "<p>Started as a campaign. The starter is recorded on the campaign, and the framework comes next. You are now on the new campaign.</p>" +
+      (starter ? '<p><textarea id="starter-start-premise" readonly rows="8">' + escapeHtml(starter.description || starter.synopsis || "") + "</textarea></p>" +
+      '<div class="row"><button type="button" id="starter-start-copy-btn">Copy premise</button></div>' : "");
+    var copyBtn = $("starter-start-copy-btn");
+    if (copyBtn) copyBtn.addEventListener("click", function () {
+      var ta = $("starter-start-premise");
+      if (!ta) return;
+      ta.focus();
+      ta.select();
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value);
+        else document.execCommand("copy");
+      } catch (e) {}
+      var n = $("starter-start-note");
+      if (n) { n.className = "hint"; n.textContent = "Copied."; }
+    });
+    var title = $("starter-start-title");
+    if (title) title.textContent = "Campaign started";
+    var note = $("starter-start-note");
+    if (note) { note.className = "hint"; note.textContent = ""; }
+    var goBtn = $("starter-start-go-btn");
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "Done"; }
+    var cancelBtn = $("starter-start-cancel-btn");
+    if (cancelBtn) cancelBtn.classList.add("hidden");
+    starterStartIsDone = true;
   }
 
   // ---------- Site-wide AI connection (Stage 2) ----------
@@ -12976,6 +13247,16 @@
     });
     var startCancelBtn = $("story-start-cancel-btn");
     if (startCancelBtn) startCancelBtn.addEventListener("click", function () { storyHideStartModal(); });
+
+    // Starter start (Phase 5, step 2): Go starts the campaign from
+    // the starter, or closes the modal once it has started.
+    var starterGoBtn = $("starter-start-go-btn");
+    if (starterGoBtn) starterGoBtn.addEventListener("click", function () {
+      if (starterStartIsDone) { starterHideStartModal(); return; }
+      starterStartDo();
+    });
+    var starterCancelBtn = $("starter-start-cancel-btn");
+    if (starterCancelBtn) starterCancelBtn.addEventListener("click", function () { starterHideStartModal(); });
 
     // Save reminder interval (fix-batch #27): per-device, like
     // handedness and theme. Off, 2, 5, 10, or 15 minutes.

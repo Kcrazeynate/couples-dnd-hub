@@ -298,14 +298,14 @@ p {
 #bg-art-left,
 #bg-art-left-b {
   left: 0;
-  background-image: url("assets/bg-opening-dark-left.png");
+  background-image: url("assets/bg-opening-dark-left.webp");
   background-position: right center;
 }
 
 #bg-art-right,
 #bg-art-right-b {
   right: 0;
-  background-image: url("assets/bg-opening-dark-right.png");
+  background-image: url("assets/bg-opening-dark-right.webp");
   background-position: left center;
 }
 

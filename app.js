@@ -9508,6 +9508,102 @@
     return { groups: groups, ungrouped: ungrouped };
   }
 
+  // ---------- Spellbook (v222) ----------
+  // Ritual-tagged 1st-level spells: these can be cast as a ritual
+  // (no slot spent) from the picker. No cantrip has the ritual tag.
+  var RITUAL_SPELLS = {
+    "Alarm": true, "Comprehend Languages": true, "Detect Magic": true,
+    "Detect Poison and Disease": true, "Find Familiar": true,
+    "Identify": true, "Illusory Script": true,
+    "Purify Food and Drink": true, "Speak with Animals": true,
+    "Tenser's Floating Disk": true, "Unseen Servant": true
+  };
+  // Spells known by level (2024) for the known casters, levels 1-20.
+  // Bard and sorcerer share one progression; warlock and ranger each
+  // have their own. These are the max equipped leveled spells for a
+  // known caster (they cast what they know).
+  var SPELLS_KNOWN_BARD_SORC = [4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 18, 19, 20, 21, 22, 22];
+  var SPELLS_KNOWN_WARLOCK = [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15];
+  var SPELLS_KNOWN_RANGER = [0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11];
+  // Max equipped (prepared) leveled spells for a character, or null
+  // when the class has no prepared limit. Prepared casters: ability
+  // modifier + level (paladin: Cha modifier + half level, minimum 1).
+  // Known casters: the class spells-known table. Cantrips never count
+  // against the limit.
+  function preparedMax(c) {
+    var key = classKey(c.class);
+    var lvl = Math.min(Math.max(c.level || 1, 1), 20);
+    if (key === "cleric" || key === "druid" || key === "wizard") {
+      var ab = CASTER_ABILITY[key];
+      return Math.max(1, abilityMod(c[ab]) + lvl);
+    }
+    if (key === "paladin") {
+      return Math.max(1, abilityMod(c.cha) + Math.floor(lvl / 2));
+    }
+    if (key === "bard" || key === "sorcerer") return SPELLS_KNOWN_BARD_SORC[lvl - 1];
+    if (key === "warlock") return SPELLS_KNOWN_WARLOCK[lvl - 1];
+    if (key === "ranger") return SPELLS_KNOWN_RANGER[lvl - 1];
+    return null;
+  }
+  // How many leveled spells are equipped right now (cantrips excluded).
+  function preparedCount(c) {
+    var parsed = parseSpellLines(textLines(c.spells));
+    var n = 0;
+    parsed.groups.forEach(function (g) {
+      if (g.level !== null && g.level >= 1) n += g.names.length;
+    });
+    return n;
+  }
+  // Rebuild grouped spell text from a parse: one "Label: A, B" line
+  // per group, then any ungrouped lines, in order.
+  function rebuildSpellText(parsed) {
+    var lines = parsed.groups.map(function (g) {
+      return g.label + ": " + g.names.join(", ");
+    });
+    return lines.concat(parsed.ungrouped).join("\n");
+  }
+  // Add a spell name to the group with this label, creating the group
+  // in level order (cantrips first) when it does not exist yet.
+  function addSpellToText(text, name, groupLabel) {
+    var parsed = parseSpellLines(textLines(text));
+    var lvl = spellLevelFromLabel(groupLabel);
+    var found = false;
+    parsed.groups.forEach(function (g) {
+      if (g.label.toLowerCase() === String(groupLabel).toLowerCase() && g.names.indexOf(name) === -1) {
+        g.names.push(name);
+        found = true;
+      }
+    });
+    if (!found) {
+      var ng = { level: lvl, label: groupLabel, names: [name], castable: true };
+      var idx = parsed.groups.length;
+      for (var i = 0; i < parsed.groups.length; i++) {
+        var gl = parsed.groups[i].level;
+        if (gl !== null && lvl !== null && gl > lvl) { idx = i; break; }
+      }
+      parsed.groups.splice(idx, 0, ng);
+    }
+    return rebuildSpellText(parsed);
+  }
+  // Remove a spell name from wherever it sits (group or ungrouped).
+  // Returns null when the name is not in the text; drops a group
+  // line that becomes empty.
+  function removeSpellFromText(text, name) {
+    var parsed = parseSpellLines(textLines(text));
+    var found = false;
+    parsed.groups.forEach(function (g) {
+      var i = g.names.indexOf(name);
+      if (i !== -1) { g.names.splice(i, 1); found = true; }
+    });
+    if (!found) {
+      var u = parsed.ungrouped.indexOf(name);
+      if (u !== -1) { parsed.ungrouped.splice(u, 1); found = true; }
+    }
+    if (!found) return null;
+    parsed.groups = parsed.groups.filter(function (g) { return g.names.length > 0; });
+    return rebuildSpellText(parsed);
+  }
+
   // The combatant fighting for a character, if any (mirrors the
   // matching in findPlayerChar, reversed: combatant name to character).
   function combatantForChar(c) {
@@ -9637,6 +9733,72 @@
     } catch (e) { alert("Could not cast. Check the connection and try again."); return; }
     if (res.error) {
       alert(res.error.message || "Could not cast. Check the connection and try again.");
+      return;
+    }
+    loadCharacters();
+    loadHomeParty();
+  }
+
+  // Cast a ritual-tagged spell as a ritual: no slot spent, just a
+  // log entry (mirrors castCantrip, kind 'ritual').
+  async function castRitual(player, spell) {
+    if (!configured) return setupNeeded();
+    if (!isDm() && player !== myPlayerKey()) return;
+    var row = await readCharRow(player);
+    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    var res;
+    try {
+      res = await db.rpc("log_ritual_cast", { p_character_id: row.id, p_spell: spell });
+    } catch (e) { alert("Could not cast. Check the connection and try again."); return; }
+    if (res.error) {
+      alert(res.error.message || "Could not cast. Check the connection and try again.");
+      return;
+    }
+    loadCharacters();
+    loadHomeParty();
+  }
+
+  // Equip or unequip a spell from the spellbook. The character is
+  // re-read right before the call, so the spells text and the
+  // revision are fresh; on a stale revision it reloads and retries
+  // once, like useItem. Equipping is blocked at the prepared max.
+  async function equipSpell(player, spell, groupLabel, equip) {
+    if (!configured) return setupNeeded();
+    if (!isDm() && player !== myPlayerKey()) return;
+    var row = await readCharRow(player);
+    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    var newSpells;
+    if (equip) {
+      var parsed = parseSpellLines(textLines(row.spells));
+      var already = false;
+      parsed.groups.forEach(function (g) { if (g.names.indexOf(spell) !== -1) already = true; });
+      if (already) { alert(spell + " is already equipped."); return; }
+      var max = preparedMax({ class: row.class, level: row.level, cha: row.cha, wis: row.wis, int: row.int });
+      var lvl = spellLevelFromLabel(groupLabel);
+      if (max !== null && lvl !== null && lvl >= 1 && preparedCount(row) >= max) {
+        alert("Prepared " + preparedCount(row) + "/" + max + ". Unequip a spell first.");
+        return;
+      }
+      newSpells = addSpellToText(row.spells || "", spell, groupLabel);
+    } else {
+      newSpells = removeSpellFromText(row.spells || "", spell);
+      if (newSpells === null) { alert(spell + " is not equipped."); loadCharacters(); loadHomeParty(); return; }
+    }
+    var res;
+    try {
+      res = await db.rpc("equip_spell", { p_character_id: row.id, p_spell: spell, p_equip: equip, p_new_spells: newSpells, p_expected_revision: row.revision });
+    } catch (e) { alert("Could not change the spell. Check the connection and try again."); return; }
+    if (res.error && /stale/i.test(res.error.message || "")) {
+      var row2 = await readCharRow(player);
+      if (!row2) return;
+      var newSpells2 = equip ? addSpellToText(row2.spells || "", spell, groupLabel) : removeSpellFromText(row2.spells || "", spell);
+      if (newSpells2 === null) { alert(spell + " is not equipped."); loadCharacters(); loadHomeParty(); return; }
+      try {
+        res = await db.rpc("equip_spell", { p_character_id: row2.id, p_spell: spell, p_equip: equip, p_new_spells: newSpells2, p_expected_revision: row2.revision });
+      } catch (e2) { alert("Could not change the spell. Check the connection and try again."); return; }
+    }
+    if (res.error) {
+      alert(res.error.message || "Could not change the spell. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -10050,7 +10212,13 @@
                 var full = u >= t;
                 return '<button type="button" class="small"' + (full ? ' disabled' : '') + ' data-mode="interact" data-cast-level="' + lvl + '" data-cast-spell="' + escapeHtml(name) + '" data-player="' + p.player + '">' + ordinal(lvl) + ' ' + u + '/' + t + '</button>';
               }).join("");
-              picker = '<div class="slot-picker hidden" data-slot-picker>' + levelBtns + '</div>';
+              // Ritual-tagged spells get a Ritual button too: it casts
+              // without spending a slot, so it stays enabled even when
+              // every slot of that level is full.
+              var ritualBtn = RITUAL_SPELLS[name]
+                ? ' <button type="button" class="small" data-mode="interact" data-cast-ritual data-cast-spell="' + escapeHtml(name) + '" data-player="' + p.player + '">Ritual</button>'
+                : '';
+              picker = '<div class="slot-picker hidden" data-slot-picker>' + levelBtns + ritualBtn + '</div>';
             }
           }
           spellGroupHtml += '<div class="spell-row">' + castBtn +
@@ -10078,9 +10246,63 @@
         }
         spellGroupHtml += '<div class="spell-row">' + castBtn + ' <span>' + escapeHtml(line) + '</span>' + picker + '</div>';
       });
+      // Prepared counter (v222): equipped leveled spells out of the
+      // max the character may have ready. Cantrips do not count.
+      var maxPrep = preparedMax(c);
+      var prepN = preparedCount(c);
+      var prepHtml = maxPrep !== null
+        ? '<p class="meta">Prepared ' + prepN + '/' + maxPrep + '</p>'
+        : '';
       spellsHtml = '<p><strong>Spells</strong></p>' +
         (sp ? '<p class="meta">Spell save DC ' + sp.dc + ' · Spell attack ' + fmtMod(sp.attack) + '</p>' : '') +
-        slotsHtml + spellGroupHtml;
+        slotsHtml + prepHtml + spellGroupHtml;
+    }
+    // Spellbook (v222): every spell the character knows, with Equip
+    // / Unequip to choose which ones are ready to cast. The book
+    // lives on the sheet. Swapping is free out of combat, but not
+    // while a fight is running (inCombat hides the buttons, like the
+    // HP buttons). Equipped spells show Unequip; the rest show Equip,
+    // disabled when the prepared count is at the max.
+    var bookHtml = "";
+    var bookLines = textLines(c.spellbook);
+    var isCaster = !!totals || spellLines.length > 0 || bookLines.length > 0;
+    if (isCaster) {
+      var bookParsed = parseSpellLines(bookLines);
+      var equippedParsed = parseSpellLines(textLines(c.spells));
+      var equippedNames = {};
+      equippedParsed.groups.forEach(function (g) { g.names.forEach(function (n) { equippedNames[n] = true; }); });
+      equippedParsed.ungrouped.forEach(function (line) { equippedNames[line] = true; });
+      var maxPrepBook = preparedMax(c);
+      var prepNBook = preparedCount(c);
+      var canEquip = (isDm() || p.player === myPlayerKey()) && !isNpc && !inCombat;
+      var bookRows = "";
+      bookParsed.groups.forEach(function (g) {
+        bookRows += '<p class="spell-group">' + escapeHtml(g.label) + '</p>';
+        g.names.forEach(function (name) {
+          var desc = SPELL_DESCRIPTIONS[name] || "No description yet.";
+          var isEq = !!equippedNames[name];
+          var equipBtn = "";
+          // Only groups with a recognised level can be equipped: a
+          // legacy "Spellbook:" group has no level, so its spells
+          // show here without an Equip button.
+          if (canEquip && g.level !== null) {
+            var atMax = maxPrepBook !== null && g.level >= 1 && !isEq && prepNBook >= maxPrepBook;
+            equipBtn = '<button type="button" class="small" data-mode="interact"' + (atMax ? ' disabled' : '') +
+              ' data-equip-spell data-equip="' + (isEq ? 'false' : 'true') + '" data-spell-group="' + escapeHtml(g.label) + '" data-spell-name="' + escapeHtml(name) + '" data-player="' + p.player + '">' + (isEq ? 'Unequip' : 'Equip') + '</button>';
+          }
+          bookRows += '<div class="spell-row">' + equipBtn +
+            ' <button type="button" class="small spell-help" data-spell-desc>?</button>' +
+            ' <span>' + escapeHtml(name) + (isEq ? ' <span class="meta">(equipped)</span>' : '') + '</span>' +
+            '<div class="spell-desc hidden" data-spell-desc-text>' + escapeHtml(desc) + '</div></div>';
+        });
+      });
+      bookParsed.ungrouped.forEach(function (line) {
+        bookRows += '<div class="spell-row"><span>' + escapeHtml(line) + '</span></div>';
+      });
+      if (!bookRows) bookRows = '<p class="empty">No spells in the spellbook yet. Add known spells in the edit form.</p>';
+      bookHtml = '<p><strong>Spellbook</strong></p>' +
+        (inCombat ? '<p class="meta">Swapping paused while in combat.</p>' : '') +
+        bookRows;
     }
     var featLines = textLines(c.features);
     var featuresHtml = featLines.length ? '<p><strong>Features &amp; Traits</strong></p>' + listHtml(featLines) : "";
@@ -10147,7 +10369,7 @@
       '<p><strong>Saving Throws</strong></p><div class="sheet-list">' + savesHtml + '</div>' +
       '<p><strong>Skills</strong></p><div class="sheet-list">' + skillsHtml + '</div>' +
       '<p class="meta">Passive Perception ' + (10 + perc.bonus) + '</p>' +
-      attacksHtml + spellsHtml + featuresHtml + persHtml +
+      attacksHtml + spellsHtml + bookHtml + featuresHtml + persHtml +
       (isNpc ? '' : '<p>Gold: ' + (c.gold === null || c.gold === undefined ? "-" : c.gold) + '</p>') +
       '<p><strong>Inventory</strong></p>' + invHtml + changesHtml +
       (c.notes ? '<p><strong>Notes</strong></p><p>' + escapeHtml(c.notes) + '</p>' : '') +
@@ -10274,6 +10496,17 @@
     root.querySelectorAll("[data-cast-cantrip]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         castCantrip(btn.dataset.player, btn.dataset.castSpell);
+      });
+    });
+    // v222: Ritual (no slot spent) and Equip/Unequip from the book.
+    root.querySelectorAll("[data-cast-ritual]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        castRitual(btn.dataset.player, btn.dataset.castSpell);
+      });
+    });
+    root.querySelectorAll("[data-equip-spell]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        equipSpell(btn.dataset.player, btn.dataset.spellName, btn.dataset.spellGroup, btn.dataset.equip === "true");
       });
     });
     root.querySelectorAll("[data-use-item]").forEach(function (btn) {
@@ -10420,6 +10653,7 @@
     $("char-notes").value = c ? (c.notes || "") : "";
     $("char-attacks").value = c ? (c.attacks || "") : "";
     $("char-spells").value = c ? (c.spells || "") : "";
+    $("char-spellbook").value = c ? (c.spellbook || "") : "";
     $("char-features").value = c ? (c.features || "") : "";
     $("char-personality").value = c ? (c.personality_traits || "") : "";
     $("char-ideals").value = c ? (c.ideals || "") : "";
@@ -10579,12 +10813,17 @@
       : data.spells1.list;
     var prepared = randomSample(pickList, data.spells1.count);
     prepared.forEach(function (s) { spellLines.push("1st: " + s); });
+    if (key === "ranger") spellLines.push("1st: Hunter's Mark (Favored Enemy, always prepared)");
+    // Spellbook (v222): everything the character knows. That is the
+    // equipped spells, plus a wizard's extra book spells (which used
+    // to be "Spellbook:" lines inside the spells field).
+    var bookLines = spellLines.slice();
     if (key === "wizard" && data.spells1.spellbook) {
       var rest = data.spells1.list.filter(function (s) { return prepared.indexOf(s) === -1; });
-      randomSample(rest, data.spells1.spellbook - prepared.length).forEach(function (s) { spellLines.push("Spellbook: " + s); });
+      randomSample(rest, data.spells1.spellbook - prepared.length).forEach(function (s) { bookLines.push("1st: " + s); });
     }
-    if (key === "ranger") spellLines.push("1st: Hunter's Mark (Favored Enemy, always prepared)");
     $("char-spells").value = spellLines.join("\n");
+    $("char-spellbook").value = bookLines.join("\n");
     var features = data.features.slice();
     if (bg && bg.feat) features.push(bg.feat);
     $("char-features").value = features.join("\n");
@@ -10630,6 +10869,7 @@
       notes: $("char-notes").value.trim(),
       attacks: $("char-attacks").value.trim(),
       spells: $("char-spells").value.trim(),
+      spellbook: $("char-spellbook").value.trim(),
       features: $("char-features").value.trim(),
       personality_traits: $("char-personality").value.trim(),
       ideals: $("char-ideals").value.trim(),

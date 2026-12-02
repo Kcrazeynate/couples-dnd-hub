@@ -9367,6 +9367,147 @@
     return n + "th";
   }
 
+  // ---------- Spell descriptions (v221) ----------
+  // One-line summaries of what each spell does, for the "?" button
+  // on a spell row. Written as short summaries, not spell text.
+  // Covers every cantrip and 1st-level spell the app can produce
+  // (the random character lists and the companions). A spell with no
+  // entry here shows "No description yet."
+  var SPELL_DESCRIPTIONS = {
+    // Cantrips
+    "Acid Splash": "Splash acid on one or two creatures close together; each takes 1d6 acid damage on a failed Dexterity save.",
+    "Blade Ward": "Until your next turn, you resist bludgeoning, piercing, and slashing damage from weapon attacks.",
+    "Chill Touch": "A ghostly hand deals 1d8 necrotic damage and stops the target regaining hit points until your next turn.",
+    "Dancing Lights": "Create up to four torch-sized lights that hover and move where you direct them.",
+    "Druidcraft": "A small nature trick: predict the weather, make a flower bloom, light or snuff a small flame, or make a tiny harmless effect.",
+    "Eldritch Blast": "A beam of crackling energy; 1d10 force damage on a hit, and more beams as you level.",
+    "Elementalism": "Shape a small piece of an element: a puff of air, a spark, a splash of water, or a clod of earth, with a minor effect.",
+    "Fire Bolt": "Hurl a mote of fire; 1d10 fire damage on a hit, and it can light flammable objects.",
+    "Friends": "For a minute, a creature you choose regards you as a friend; it knows it was charmed when the spell ends.",
+    "Guidance": "Touch a willing creature; once before the spell ends, it can add 1d4 to one ability check it makes.",
+    "Light": "An object you touch glows with bright light for an hour.",
+    "Mage Hand": "A spectral floating hand that can move and carry a light object up to 30 feet away.",
+    "Mending": "Repair a single break or tear in a small object, like a broken key or a torn cloak.",
+    "Message": "Whisper a short message to a creature you can see within range; only it hears you, and it can answer the same way.",
+    "Mind Sliver": "A spike of psychic energy; 1d6 psychic damage and the target subtracts 1d4 from its next saving throw.",
+    "Minor Illusion": "Create a small still image or a sound that lasts a minute; a creature can tell it is false by investigating it.",
+    "Poison Spray": "A puff of noxious gas; a creature within 10 feet takes 1d12 poison damage on a failed Constitution save.",
+    "Prestidigitation": "A small magic trick: light or snuff a candle, clean or soil an object, chill or warm food, or make a tiny harmless effect.",
+    "Produce Flame": "A flame appears in your hand, shedding light; you can hurl it for 1d8 fire damage.",
+    "Ray of Frost": "A frigid beam; 1d8 cold damage on a hit, and the target's speed drops by 10 feet until your next turn.",
+    "Resistance": "Touch a willing creature; once before the spell ends, it can add 1d4 to one saving throw it makes.",
+    "Sacred Flame": "Radiant flame descends on a creature you can see; 1d8 radiant damage on a failed Dexterity save, and cover does not help it.",
+    "Shillelagh": "Your club or quarterstaff becomes magical for a minute, using your spellcasting ability for attack and damage, 1d8 damage.",
+    "Shocking Grasp": "Lightning springs from your hand; 1d8 lightning damage on a hit, and the target cannot take reactions until its next turn.",
+    "Sorcerous Burst": "A burst of chaotic energy; 1d8 damage of a type you choose on a hit, and it can explode again on an 8.",
+    "Spare the Dying": "Touch a living creature at 0 hit points; it becomes stable and stops making death saving throws.",
+    "Starry Wisp": "A mote of starlight; 1d8 radiant damage on a hit, and the target sheds dim light until your next turn.",
+    "Thaumaturgy": "A small divine wonder: your voice booms, a flame flickers, the ground trembles, or a door slams, up to three at once.",
+    "Thorn Whip": "A vine lashes out; 1d6 piercing damage on a hit, and you pull the target up to 10 feet closer to you.",
+    "Thunderclap": "A burst of thunder; every creature within 5 feet takes 1d6 thunder damage on a failed Constitution save.",
+    "Toll the Dead": "A bell tolls; a creature takes 1d8 necrotic damage, or 1d12 if it is already missing hit points, on a failed Wisdom save.",
+    "True Strike": "Point at a creature; you gain advantage on your next attack roll against it, and the attack can use your spellcasting ability.",
+    "Vicious Mockery": "You insult a creature; it takes 1d4 psychic damage and has disadvantage on its next attack, on a failed Wisdom save.",
+    "Word of Radiance": "A flash of divine light; each creature you choose within 5 feet takes 1d6 radiant damage on a failed Constitution save.",
+    // 1st-level spells
+    "Alarm": "Set a magical alarm on a door, window, or small area; it sounds a mental or audible alert if a creature enters.",
+    "Animal Friendship": "Charm a beast you can see; it regards you as a friend for 24 hours, on a failed Wisdom save.",
+    "Armor of Agathys": "A frosty shell gives you 5 temporary hit points per spell level, and a creature that hits you with a melee attack takes 5 cold damage per level.",
+    "Arms of Hadar": "Dark tendrils erupt; each creature within 10 feet takes 2d6 necrotic damage and cannot take reactions, on a failed Strength save.",
+    "Bane": "Up to three creatures subtract 1d4 from attack rolls and saving throws for a minute, on failed Charisma saves.",
+    "Bless": "Up to three creatures add 1d4 to attack rolls and saving throws for a minute.",
+    "Burning Hands": "A cone of flame; each creature in a 15-foot cone takes 3d6 fire damage on a failed Dexterity save.",
+    "Charm Person": "A humanoid regards you as a friendly acquaintance for an hour, on a failed Wisdom save; it knows it was charmed when the spell ends.",
+    "Chromatic Orb": "Hurl an orb of energy; 3d8 damage of a type you choose (acid, cold, fire, lightning, poison, or thunder) on a hit.",
+    "Color Spray": "A dazzling fan of light blinds creatures, weakest first, until the end of your next turn.",
+    "Command": "Speak a one-word command; the creature obeys it on its next turn (approach, drop, flee, grovel, halt), on a failed Wisdom save.",
+    "Compelled Duel": "Challenge a creature; it has disadvantage on attacks against anyone but you, and cannot move more than 30 feet from you, on a failed Wisdom save.",
+    "Comprehend Languages": "For an hour, you understand any spoken language and can read writing in a language you do not know.",
+    "Create or Destroy Water": "Create or destroy up to 10 gallons of water in an open container, or rain it down in a 30-foot cube.",
+    "Cure Wounds": "Touch a creature; it regains 1d8 + your spellcasting modifier hit points.",
+    "Detect Evil and Good": "For 10 minutes, you sense aberrations, celestials, elementals, fey, fiends, and undead within 30 feet, and where consecrated or desecrated ground is.",
+    "Detect Magic": "For 10 minutes, you sense the presence of magic within 30 feet and learn its school.",
+    "Detect Poison and Disease": "For 10 minutes, you sense poison, poisonous creatures, and diseases within 30 feet.",
+    "Disguise Self": "For an hour, you look like a different person, including clothing and gear; a creature can see through it by inspecting you.",
+    "Dissonant Whispers": "A discordant melody only the target hears; 3d6 psychic damage and it must use its reaction to move away from you, on a failed Wisdom save.",
+    "Divine Favor": "Your weapon attacks deal an extra 1d4 radiant damage for a minute.",
+    "Divine Smite": "When you hit with a melee weapon attack, spend a slot to deal an extra 2d8 radiant damage, plus 1d8 per slot level above 1st.",
+    "Ensnaring Strike": "Your next weapon hit wraps the target in vines; 1d6 piercing damage and it is restrained until it breaks free, on a failed Strength save.",
+    "Entangle": "Plants grasp at creatures in a 20-foot square; each is restrained on a failed Strength save, and the ground is difficult terrain.",
+    "Expeditious Retreat": "For 10 minutes, you can Dash as a bonus action on each of your turns.",
+    "Faerie Fire": "Each creature in a 20-foot cube glows; attacks against an affected creature have advantage, on a failed Dexterity save.",
+    "False Life": "Gain 1d4 + 4 temporary hit points, plus 5 more per slot level above 1st.",
+    "Feather Fall": "As a reaction, up to five falling creatures drift safely to the ground, taking no falling damage.",
+    "Find Familiar": "Summon a spirit in the form of a small animal that serves you, can deliver touch spells, and lets you see through its eyes.",
+    "Fog Cloud": "A 20-foot-radius sphere of fog heavily obscures the area for an hour.",
+    "Goodberry": "Create ten berries; eating one restores 1 hit point and counts as a day of food.",
+    "Grease": "A 10-foot square becomes slick; creatures there fall prone on a failed Dexterity save, and the area is difficult terrain.",
+    "Guiding Bolt": "A bolt of light; 4d6 radiant damage on a hit, and the next attack against the target has advantage.",
+    "Hail of Thorns": "Your next ranged weapon hit erupts in thorns; the target and creatures near it take 1d10 piercing damage, on a failed Dexterity save.",
+    "Healing Word": "As a bonus action, a creature you can see within 60 feet regains 1d4 + your spellcasting modifier hit points.",
+    "Hellish Rebuke": "As a reaction to being damaged, flames wreath a creature within 60 feet; 2d10 fire damage on a failed Dexterity save.",
+    "Heroism": "A willing creature is immune to being frightened and gains temporary hit points equal to your spellcasting modifier at the start of each of its turns, for a minute.",
+    "Hex": "Curse a creature; it takes an extra 1d6 necrotic damage from your attacks, and has disadvantage on ability checks with one ability you choose, for up to an hour.",
+    "Hunter's Mark": "Mark a creature; you deal an extra 1d6 damage to it with weapon attacks and have advantage tracking it, for up to an hour.",
+    "Ice Knife": "Throw a shard of ice; 1d10 piercing damage on a hit, then it explodes for 2d6 cold damage to the target and nearby creatures, on a failed Dexterity save.",
+    "Identify": "Learn the properties of a magic item or a creature's spell, and whether it is affected by a spell.",
+    "Illusory Script": "Write a message only you and creatures you choose can read; others see meaningless scribbles.",
+    "Inflict Wounds": "Touch a creature; 3d10 necrotic damage on a hit.",
+    "Jump": "Touch a willing creature; its jump distance triples for a minute.",
+    "Longstrider": "Touch a willing creature; its speed increases by 10 feet for an hour.",
+    "Mage Armor": "Touch a willing creature; its base Armor Class becomes 13 + its Dexterity modifier for 8 hours.",
+    "Magic Missile": "Three glowing darts that always hit, each dealing 1d4 + 1 force damage, plus one more dart per slot level above 1st.",
+    "Protection from Evil and Good": "A willing creature is protected from aberrations, celestials, elementals, fey, fiends, and undead; they have disadvantage attacking it, and it cannot be charmed, frightened, or possessed by them.",
+    "Purify Food and Drink": "Make food and drink in a 5-foot radius safe and clean, removing poison and disease.",
+    "Ray of Sickness": "A ray of sickly green; 2d8 poison damage on a hit, and the target is poisoned until the end of your next turn, on a failed Constitution save.",
+    "Sanctuary": "Ward a creature; attackers must succeed on a Wisdom save to attack it, until it attacks or casts a harmful spell.",
+    "Searing Smite": "Your next melee weapon hit deals an extra 1d6 fire damage and sets the target burning, taking 1d6 fire at the start of its turns until it saves.",
+    "Shield": "As a reaction, a magical barrier gives you +5 Armor Class until the start of your next turn, blocking Magic Missile.",
+    "Shield of Faith": "A shimmering field gives a willing creature +2 Armor Class for 10 minutes.",
+    "Silent Image": "Create a silent, still image of an object or creature up to 15 feet across, lasting 10 minutes; a creature can tell it is false by investigating it.",
+    "Sleep": "Roll 5d8; creatures in a 20-foot radius fall asleep, weakest first, until the total is spent or they take damage.",
+    "Speak with Animals": "For 10 minutes, you can understand and speak with beasts.",
+    "Tasha's Hideous Laughter": "A creature falls prone and laughs helplessly, unable to act, on a failed Wisdom save; it can save again at the end of each turn.",
+    "Tenser's Floating Disk": "A floating disk of force follows you, carrying up to 500 pounds.",
+    "Thunderous Smite": "Your next melee weapon hit deals an extra 2d6 thunder damage and pushes the target 10 feet away, on a failed Strength save.",
+    "Thunderwave": "A wave of thunder; each creature in a 15-foot cube takes 2d8 thunder damage and is pushed 10 feet, on a failed Constitution save.",
+    "Unseen Servant": "An invisible servant follows your commands for an hour, fetching, cleaning, and carrying light loads.",
+    "Witch Bolt": "A beam of crackling energy; 1d12 lightning damage on a hit, and you can deal 1d12 more on later turns as an action while you keep hold of it.",
+    "Wrathful Smite": "Your next melee weapon hit deals an extra 1d6 psychic damage and frightens the target, on a failed Wisdom save."
+  };
+
+  // Split the spells text into groups of individual spells. A line
+  // like "Cantrips: A, B" or "1st level: A, B" gives a group with a
+  // level (0 for cantrips) and a list of spell names. A "Spellbook:"
+  // line is not prepared, so it renders without a Cast button. A
+  // line with no recognised level falls back to a single ungrouped
+  // row carrying the whole line, as v220 did.
+  function spellLevelFromLabel(label) {
+    var l = String(label || "").trim().toLowerCase();
+    if (l === "cantrip" || l === "cantrips") return 0;
+    var m = l.match(/^(\d+)(st|nd|rd|th)?(\s+level)?$/);
+    if (m) return parseInt(m[1], 10);
+    return null;
+  }
+  function parseSpellLines(lines) {
+    var groups = [];
+    var ungrouped = [];
+    (lines || []).forEach(function (line) {
+      var idx = line.indexOf(":");
+      if (idx === -1) { ungrouped.push(line); return; }
+      var label = line.slice(0, idx).trim();
+      var rest = line.slice(idx + 1).trim();
+      if (String(label).toLowerCase() === "spellbook") {
+        groups.push({ level: null, label: "Spellbook", names: rest.split(",").map(function (s) { return s.trim(); }).filter(Boolean), castable: false });
+        return;
+      }
+      var lvl = spellLevelFromLabel(label);
+      if (lvl === null || !rest) { ungrouped.push(line); return; }
+      groups.push({ level: lvl, label: lvl === 0 ? "Cantrips" : ordinal(lvl) + " level", names: rest.split(",").map(function (s) { return s.trim(); }).filter(Boolean), castable: true });
+    });
+    return { groups: groups, ungrouped: ungrouped };
+  }
+
   // The combatant fighting for a character, if any (mirrors the
   // matching in findPlayerChar, reversed: combatant name to character).
   function combatantForChar(c) {
@@ -9831,10 +9972,10 @@
     var items = textLines(c.inventory);
     var canUseItem = (isDm() || p.player === myPlayerKey()) && !isNpc;
     var invHtml = items.length
-      ? '<ul class="inventory">' + items.map(function (l) {
-          return "<li><span>" + escapeHtml(l) + "</span>" +
-            (canUseItem ? ' <button type="button" class="small" data-mode="interact" data-use-item="' + escapeHtml(l) + '" data-player="' + p.player + '">Use</button>' : '') +
-            "</li>";
+      ? '<ul class="inventory inventory-use">' + items.map(function (l) {
+          return "<li>" +
+            (canUseItem ? '<button type="button" class="small" data-mode="interact" data-use-item="' + escapeHtml(l) + '" data-player="' + p.player + '">Use</button>' : '') +
+            '<span>' + escapeHtml(l) + '</span></li>';
         }).join("") + "</ul>"
       : '<p class="empty">No items yet.</p>';
     var saveProfs = SAVE_PROFS[classKey(c.class)] || [];
@@ -9881,9 +10022,48 @@
     }
     var spellsHtml = "";
     if (spellLines.length) {
-      var spellRows = spellLines.map(function (line) {
+      var parsed = parseSpellLines(spellLines);
+      var spellGroupHtml = "";
+      // One row per spell, buttons first so the Cast column is
+      // clean: [Cast] [?] Name, with the slot picker and the
+      // description opening under the row. The "?" has no
+      // data-mode, so it shows in View mode too: it only reveals
+      // text, it changes nothing.
+      parsed.groups.forEach(function (g) {
+        spellGroupHtml += '<p class="spell-group">' + escapeHtml(g.label) + '</p>';
+        g.names.forEach(function (name) {
+          var desc = SPELL_DESCRIPTIONS[name] || "No description yet.";
+          var isCantrip = g.level === 0;
+          var canCastThis = canCast && g.castable && (isCantrip || totals);
+          var castBtn = canCastThis
+            ? '<button type="button" class="small" data-mode="interact" data-cast-toggle data-player="' + p.player + '">Cast</button>'
+            : '';
+          var picker = "";
+          if (canCastThis) {
+            if (isCantrip) {
+              picker = '<div class="slot-picker hidden" data-slot-picker>' +
+                '<button type="button" class="small" data-mode="interact" data-cast-cantrip data-cast-spell="' + escapeHtml(name) + '" data-player="' + p.player + '">Cantrip</button></div>';
+            } else if (totals) {
+              var levelBtns = Object.keys(totals).map(function (lvl) {
+                var t = totals[lvl];
+                var u = used[lvl] || 0;
+                var full = u >= t;
+                return '<button type="button" class="small"' + (full ? ' disabled' : '') + ' data-mode="interact" data-cast-level="' + lvl + '" data-cast-spell="' + escapeHtml(name) + '" data-player="' + p.player + '">' + ordinal(lvl) + ' ' + u + '/' + t + '</button>';
+              }).join("");
+              picker = '<div class="slot-picker hidden" data-slot-picker>' + levelBtns + '</div>';
+            }
+          }
+          spellGroupHtml += '<div class="spell-row">' + castBtn +
+            ' <button type="button" class="small spell-help" data-spell-desc>?</button>' +
+            ' <span>' + escapeHtml(name) + '</span>' + picker +
+            '<div class="spell-desc hidden" data-spell-desc-text>' + escapeHtml(desc) + '</div></div>';
+        });
+      });
+      // Lines with no recognised level fall back to the v220
+      // per-line row (button first), picker as before.
+      parsed.ungrouped.forEach(function (line) {
         var castBtn = canCast
-          ? ' <button type="button" class="small" data-mode="interact" data-cast-toggle data-player="' + p.player + '">Cast</button>'
+          ? '<button type="button" class="small" data-mode="interact" data-cast-toggle data-player="' + p.player + '">Cast</button>'
           : '';
         var picker = "";
         if (canCast && totals) {
@@ -9896,11 +10076,11 @@
           picker = '<div class="slot-picker hidden" data-slot-picker>' + levelBtns +
             ' <button type="button" class="small" data-mode="interact" data-cast-cantrip data-cast-spell="' + escapeHtml(line) + '" data-player="' + p.player + '">Cantrip</button></div>';
         }
-        return '<div class="spell-row"><span>' + escapeHtml(line) + '</span>' + castBtn + picker + '</div>';
-      }).join("");
+        spellGroupHtml += '<div class="spell-row">' + castBtn + ' <span>' + escapeHtml(line) + '</span>' + picker + '</div>';
+      });
       spellsHtml = '<p><strong>Spells</strong></p>' +
         (sp ? '<p class="meta">Spell save DC ' + sp.dc + ' · Spell attack ' + fmtMod(sp.attack) + '</p>' : '') +
-        slotsHtml + spellRows;
+        slotsHtml + spellGroupHtml;
     }
     var featLines = textLines(c.features);
     var featuresHtml = featLines.length ? '<p><strong>Features &amp; Traits</strong></p>' + listHtml(featLines) : "";
@@ -10072,6 +10252,18 @@
         if (!picker) return;
         root.querySelectorAll("[data-slot-picker]").forEach(function (pk) { if (pk !== picker) pk.classList.add("hidden"); });
         picker.classList.toggle("hidden");
+      });
+    });
+    // v221: "?" on a spell row toggles the one-line description
+    // under that spell. It only reveals text, so it has no
+    // data-mode and shows in View mode too.
+    root.querySelectorAll("[data-spell-desc]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = btn.closest(".spell-row");
+        var desc = row ? row.querySelector("[data-spell-desc-text]") : null;
+        if (!desc) return;
+        desc.classList.toggle("hidden");
+        btn.classList.toggle("active", !desc.classList.contains("hidden"));
       });
     });
     root.querySelectorAll("[data-cast-level]").forEach(function (btn) {

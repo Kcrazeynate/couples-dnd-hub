@@ -2204,7 +2204,7 @@
   // and the public update policy already covers it, the same as the
   // invite settings above.
   // Background test, DM/owner only. The buttons force one background
-  // on this phone only, so the morph can be tried without changing
+  // on this device only, so the morph can be tried without changing
   // any quest or battle. "Back to live" clears the override and the
   // real state takes over again.
   var bgTestOverride = null;
@@ -7027,7 +7027,7 @@
     try {
       pushRegistration = await navigator.serviceWorker.register("sw.js");
     } catch (e) {
-      status.textContent = "Could not set up notifications on this phone.";
+      status.textContent = "Could not set up notifications on this device.";
       btn.disabled = true;
       return;
     }
@@ -7040,7 +7040,7 @@
     var btn = $("push-toggle");
     var sub = await pushRegistration.pushManager.getSubscription();
     if (!sub) {
-      status.textContent = "Notifications are off on this phone.";
+      status.textContent = "Notifications are off on this device.";
       btn.textContent = "Turn on notifications";
       return;
     }
@@ -7050,14 +7050,14 @@
       // migration has not run): fall back to the label alone.
       res = await db.from("push_subscriptions").select("label").eq("campaign_id", campaignId()).eq("endpoint", sub.endpoint).limit(1);
     }
-    var label = res.data && res.data.length ? res.data[0].label : "this phone";
+    var label = res.data && res.data.length ? res.data[0].label : "this device";
     var paused = res.data && res.data.length && res.data[0].enabled === false;
     if (paused) {
-      status.textContent = "Notifications are paused for " + label + " on this phone. Turn them back on here or with the device toggle below.";
+      status.textContent = "Notifications are paused for " + label + " on this device. Turn them back on here or with the device toggle below.";
       btn.textContent = "Turn on notifications";
       return;
     }
-    status.textContent = "Notifications are on for " + label + " on this phone.";
+    status.textContent = "Notifications are on for " + label + " on this device.";
     btn.textContent = "Turn off notifications";
   }
 
@@ -7103,7 +7103,7 @@
       }
     } catch (e) {}
     if (!res.data.length) {
-      list.innerHTML = '<p class="empty">No devices yet. Turn notifications on from a phone or computer to add one here.</p>';
+      list.innerHTML = '<p class="empty">No devices yet. Turn notifications on from any device to add one here.</p>';
       if (note) note.textContent = "";
       return;
     }
@@ -7155,7 +7155,7 @@
       return;
     }
     if (Notification.permission === "denied") {
-      status.textContent = "Notifications are blocked for this site. Allow them in the phone settings, then try again.";
+      status.textContent = "Notifications are blocked for this site. Allow them in your device settings, then try again.";
       return;
     }
     var permission = await Notification.requestPermission();
@@ -9864,7 +9864,7 @@
 
   // Who is rolling, by this phone. The push subscription label (for example
   // "Nathan's iphone") names the phone's owner, so the roller fills itself
-  // in. The dropdown changes it when someone else is playing on this phone.
+  // in. The dropdown changes it when someone else is playing on this device.
   async function detectDeviceRoller(names) {
     try {
       if (typeof pushRegistration === "undefined" || !pushRegistration) return null;
@@ -10724,9 +10724,9 @@
     if (!isNaN(mv) && mv >= 0 && mv <= 1) musicVolume = mv;
   } catch (e) { /* storage unavailable: defaults stand */ }
 
-  // Songs turned off in the Music tab, kept on this phone. The shuffle
+  // Songs turned off in the Music tab, kept on this device. The shuffle
   // never picks them, and a shared track the other phone picked is
-  // skipped too, so a turned-off song never plays on this phone.
+  // skipped too, so a turned-off song never plays on this device.
   // There is no shared place to keep the list: music_state has no
   // spare column and no DDL access exists, so each phone keeps its
   // own list and the two phones can disagree.

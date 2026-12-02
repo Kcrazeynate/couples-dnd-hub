@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=149">
+<link rel="stylesheet" href="styles.css?v=150">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -836,184 +836,239 @@
     <section id="tab-settings" class="tab-panel">
       <h2>Settings</h2>
       <p class="hint">How the Table looks and behaves on this phone. Most of these are per-device, so they do not affect anyone else.</p>
-      <h3>Theme</h3>
-      <div class="card">
-        <!-- Theme: a per-device setting, so every player sees it, not
-             DM-only. Auto follows the device (iOS Appearance, Windows
-             or Mac theme); Light and Dark override it. Saved in
-             localStorage as hub-theme. -->
-        <div class="theme-row" role="group" aria-label="Theme">
-          <span class="theme-label">Theme</span>
-          <button type="button" data-theme-option="auto" class="theme-option">Auto</button>
-          <button type="button" data-theme-option="light" class="theme-option">Light</button>
-          <button type="button" data-theme-option="dark" class="theme-option">Dark</button>
-        </div>
-        <p class="hint">Auto follows this device. Light and Dark override it. Saved on this device only.</p>
+      <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+        <button type="button" class="settings-tab" data-settings-tab="display" role="tab">Display</button>
+        <button type="button" class="settings-tab" data-settings-tab="audio" role="tab">Audio</button>
+        <button type="button" class="settings-tab" data-settings-tab="controls" role="tab">Controls</button>
+        <button type="button" class="settings-tab" data-settings-tab="table" role="tab">Table</button>
+        <button type="button" class="settings-tab" data-settings-tab="story" role="tab">Story</button>
+        <button type="button" class="settings-tab" data-settings-tab="help" role="tab">Help</button>
+        <button type="button" class="settings-tab" data-settings-tab="account" role="tab">Account</button>
       </div>
-      <h3>Handedness</h3>
-      <div class="card">
-        <!-- Handedness: a per-device setting, so every player sees it,
-             not DM-only. Right puts the floating buttons (Home, dice,
-             music) and the menu at the bottom right, under a right
-             thumb; Left mirrors them to the bottom left. Saved in
-             localStorage as hub-handedness. -->
-        <div class="theme-row" role="group" aria-label="Handedness">
-          <span class="theme-label">Handedness</span>
-          <button type="button" data-hand-option="right" class="theme-option">Right</button>
-          <button type="button" data-hand-option="left" class="theme-option">Left</button>
-        </div>
-        <p class="hint">Puts the floating buttons and the menu under your thumb. Saved on this device only.</p>
-      </div>
-      <h3>Pinned buttons</h3>
-      <div class="card">
-        <p class="hint">Pin a control you use a lot and it becomes a small floating button above the dice button, up to four. Saved on this device only.</p>
-        <div id="pinned-list" class="list"></div>
-        <p class="hint">Custom buttons are a paid feature.</p>
-      </div>
-      <h3>Modes</h3>
-      <div class="card">
-        <p class="hint">View just looks around. Interact lets you post and roll. Dungeon Master runs the game.</p>
-        <div class="row">
-          <button type="button" data-mode-option="view" class="mode-option">View</button>
-          <button type="button" data-mode-option="interact" class="mode-option">Interact</button>
-          <button type="button" data-mode-option="dm" class="mode-option">Dungeon Master</button>
-        </div>
-      </div>
-      <h3>Story Creator</h3>
-      <div class="card">
-        <!-- Save reminder: how long of unsaved story editing before
-             the app reminds you to save, or Off for no reminder.
-             Per-device, saved in localStorage as
-             hub-story-save-reminder. -->
-        <label for="story-save-reminder-select">Save reminder</label>
-        <select id="story-save-reminder-select">
-          <option value="off">Off</option>
-          <option value="2">2 minutes</option>
-          <option value="5">5 minutes</option>
-          <option value="10">10 minutes</option>
-          <option value="15">15 minutes</option>
-        </select>
-        <p class="hint">Reminds you to save a story you have been editing without saving. Saved on this device only.</p>
-      </div>
-      <div id="background-test-section" class="hidden">
-        <h3>Background test</h3>
-        <div class="card">
-          <p class="hint">Try each background and watch it morph in. This only changes what you see on this phone, it does not change any quest or battle, and it does not affect anyone else. Back to live returns to the real background.</p>
-          <div class="row">
-            <button type="button" class="bg-test-option" data-bg-test="opening">No mission</button>
-            <button type="button" class="bg-test-option" data-bg-test="travel">On a mission</button>
-            <button type="button" class="bg-test-option" data-bg-test="combat">Battle</button>
-            <button type="button" class="bg-test-option" data-bg-test="rest">Rest</button>
-            <button type="button" class="bg-test-option" data-bg-test="dungeon">Dungeon</button>
-            <button type="button" class="bg-test-option" data-bg-test="town">Town</button>
-            <button type="button" class="bg-test-option" data-bg-test="live">Back to live</button>
+      <div class="settings-page">
+        <div class="settings-group" data-settings-group="display">
+          <h3>Theme</h3>
+          <div class="card">
+            <!-- Theme: a per-device setting, so every player sees it, not
+                 DM-only. Auto follows the device (iOS Appearance, Windows
+                 or Mac theme); Light and Dark override it. Saved in
+                 localStorage as hub-theme. -->
+            <div class="theme-row" role="group" aria-label="Theme">
+              <span class="theme-label">Theme</span>
+              <button type="button" data-theme-option="auto" class="theme-option">Auto</button>
+              <button type="button" data-theme-option="light" class="theme-option">Light</button>
+              <button type="button" data-theme-option="dark" class="theme-option">Dark</button>
+            </div>
+            <p class="hint">Auto follows this device. Light and Dark override it. Saved on this device only.</p>
           </div>
-          <p class="hint" id="background-test-note"></p>
+      
         </div>
-      </div>
-      <h3>Dice</h3>
-      <div class="card">
-        <p class="hint">How your dice look on this device. The design is remembered on this phone only.</p>
-        <details id="dice3d-style" class="dice3d-style hidden">
-          <summary>Design</summary>
-          <label for="felt-color-select">Felt color</label>
-          <select id="felt-color-select" class="style-select"></select>
-          <label for="felt-design-select">Felt design</label>
-          <select id="felt-design-select" class="style-select"></select>
-          <label for="design-color-select">Design color</label>
-          <select id="design-color-select" class="style-select"></select>
-          <label for="design-upload">Your own design</label>
-          <input type="file" id="design-upload" accept="image/*">
-          <p class="hint">Black line art on a white background. It is turned into a design in your chosen design colour, and saved on this device only.</p>
-          <button type="button" id="design-remove" class="hidden">Remove my design</button>
-          <label>Design size</label>
-          <div class="row">
-            <button type="button" id="design-zoom-out">−</button>
-            <span id="design-zoom-label" class="zoom-label">100%</span>
-            <button type="button" id="design-zoom-in">+</button>
-            <button type="button" id="design-zoom-reset">Reset</button>
+        <div class="settings-group" data-settings-group="controls">
+          <h3>Handedness</h3>
+          <div class="card">
+            <!-- Handedness: a per-device setting, so every player sees it,
+                 not DM-only. Right puts the floating buttons (Home, dice,
+                 music) and the menu at the bottom right, under a right
+                 thumb; Left mirrors them to the bottom left. Saved in
+                 localStorage as hub-handedness. -->
+            <div class="theme-row" role="group" aria-label="Handedness">
+              <span class="theme-label">Handedness</span>
+              <button type="button" data-hand-option="right" class="theme-option">Right</button>
+              <button type="button" data-hand-option="left" class="theme-option">Left</button>
+            </div>
+            <p class="hint">Puts the floating buttons and the menu under your thumb. Saved on this device only.</p>
           </div>
-          <label for="die-color-select">Die color</label>
-          <select id="die-color-select" class="style-select"></select>
-          <label for="die-design-select">Die design</label>
-          <select id="die-design-select" class="style-select"></select>
-          <label for="tray-select">Tray</label>
-          <select id="tray-select" class="style-select"></select>
-          <label for="tray-shape-select">Tray shape</label>
-          <select id="tray-shape-select" class="style-select"></select>
-          <p class="hint">Your style is remembered on this device.</p>
-        </details>
-        <p class="hint">Roll on the Dice tab, with the floating dice button.</p>
-      </div>
-      <h3>Notifications</h3>
-      <div class="push-card" id="push-card">
-        <p class="title">Notifications</p>
-        <p>Get a notification on this phone when someone posts on the Turn log.</p>
-        <div class="row">
-          <input type="text" id="push-label" placeholder="Name for this phone, for example Angela" autocomplete="off">
-          <button type="button" id="push-toggle">Turn on notifications</button>
+      
         </div>
-        <p class="hint" id="push-status"></p>
-        <div id="push-devices" class="list"></div>
-        <p class="hint" id="push-devices-note"></p>
-      </div>
-      <h3>Music</h3>
-      <div class="card">
-        <p class="hint">Ambient music for the table. The DM picks the mood and every phone with the Table open follows it. Volume and pause are per phone, so anyone can turn it off for themselves.</p>
-        <div class="row">
-          <button type="button" data-tab="music" class="tab-btn">Open Music</button>
+        <div class="settings-group" data-settings-group="controls">
+          <h3>Pinned buttons</h3>
+          <div class="card">
+            <p class="hint">Pin a control you use a lot and it becomes a small floating button above the dice button, up to four. Saved on this device only.</p>
+            <div id="pinned-list" class="list"></div>
+            <p class="hint">Custom buttons are a paid feature.</p>
+          </div>
+      
         </div>
-      </div>
-      <h3>Campaign Settings</h3>
-      <div class="card">
-        <p class="hint">Invite links, the campaign name, members, and starting a new campaign.</p>
-        <div class="row">
-          <button type="button" data-tab="campaigns" class="tab-btn">Open Campaign Settings</button>
+        <div class="settings-group" data-settings-group="table">
+          <h3>Modes</h3>
+          <div class="card">
+            <p class="hint">View just looks around. Interact lets you post and roll. Dungeon Master runs the game.</p>
+            <div class="row">
+              <button type="button" data-mode-option="view" class="mode-option">View</button>
+              <button type="button" data-mode-option="interact" class="mode-option">Interact</button>
+              <button type="button" data-mode-option="dm" class="mode-option">Dungeon Master</button>
+            </div>
+          </div>
+      
         </div>
-      </div>
-      <h3>How to Play</h3>
-      <div class="card">
-        <p class="hint">How the Table works: the Turn log, the log, characters, dice, battle, and maps.</p>
-        <div class="row">
-          <button type="button" data-tab="howto" class="tab-btn">Open How to Play</button>
+        <div class="settings-group" data-settings-group="story">
+          <h3>Story Creator</h3>
+          <div class="card">
+            <!-- Save reminder: how long of unsaved story editing before
+                 the app reminds you to save, or Off for no reminder.
+                 Per-device, saved in localStorage as
+                 hub-story-save-reminder. -->
+            <label for="story-save-reminder-select">Save reminder</label>
+            <select id="story-save-reminder-select">
+              <option value="off">Off</option>
+              <option value="2">2 minutes</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15">15 minutes</option>
+            </select>
+            <p class="hint">Reminds you to save a story you have been editing without saving. Saved on this device only.</p>
+          </div>
+      
         </div>
-      </div>
-      <h3>Account</h3>
-      <div class="card">
-        <p class="hint" id="settings-account"></p>
-        <div class="row">
-          <button type="button" id="settings-signout-btn">Sign out</button>
+        <div class="settings-group" data-settings-group="display">
+          <div id="background-test-section" class="hidden">
+            <h3>Background test</h3>
+            <div class="card">
+              <p class="hint">Try each background and watch it morph in. This only changes what you see on this phone, it does not change any quest or battle, and it does not affect anyone else. Back to live returns to the real background.</p>
+              <div class="row">
+                <button type="button" class="bg-test-option" data-bg-test="opening">No mission</button>
+                <button type="button" class="bg-test-option" data-bg-test="travel">On a mission</button>
+                <button type="button" class="bg-test-option" data-bg-test="combat">Battle</button>
+                <button type="button" class="bg-test-option" data-bg-test="rest">Rest</button>
+                <button type="button" class="bg-test-option" data-bg-test="dungeon">Dungeon</button>
+                <button type="button" class="bg-test-option" data-bg-test="town">Town</button>
+                <button type="button" class="bg-test-option" data-bg-test="live">Back to live</button>
+              </div>
+              <p class="hint" id="background-test-note"></p>
+            </div>
+          </div>
+      
         </div>
-      </div>
-      <h3>AI</h3>
-      <div class="card">
-        <p class="hint">Talk to the DM, read the campaign state, or check the AI guide. Most players will not need these.</p>
-        <div class="row">
-          <button type="button" data-tab="aiguide" class="tab-btn">AI Guide</button>
-          <button type="button" data-tab="state" class="tab-btn">State</button>
-          <button type="button" data-open-aichat class="tab-btn">AI Chat</button>
+        <div class="settings-group" data-settings-group="display">
+          <h3>Dice</h3>
+          <div class="card">
+            <p class="hint">How your dice look on this device. The design is remembered on this phone only.</p>
+            <details id="dice3d-style" class="dice3d-style hidden">
+              <summary>Design</summary>
+              <label for="felt-color-select">Felt color</label>
+              <select id="felt-color-select" class="style-select"></select>
+              <label for="felt-design-select">Felt design</label>
+              <select id="felt-design-select" class="style-select"></select>
+              <label for="design-color-select">Design color</label>
+              <select id="design-color-select" class="style-select"></select>
+              <label for="design-upload">Your own design</label>
+              <input type="file" id="design-upload" accept="image/*">
+              <p class="hint">Black line art on a white background. It is turned into a design in your chosen design colour, and saved on this device only.</p>
+              <button type="button" id="design-remove" class="hidden">Remove my design</button>
+              <label>Design size</label>
+              <div class="row">
+                <button type="button" id="design-zoom-out">−</button>
+                <span id="design-zoom-label" class="zoom-label">100%</span>
+                <button type="button" id="design-zoom-in">+</button>
+                <button type="button" id="design-zoom-reset">Reset</button>
+              </div>
+              <label for="die-color-select">Die color</label>
+              <select id="die-color-select" class="style-select"></select>
+              <label for="die-design-select">Die design</label>
+              <select id="die-design-select" class="style-select"></select>
+              <label for="tray-select">Tray</label>
+              <select id="tray-select" class="style-select"></select>
+              <label for="tray-shape-select">Tray shape</label>
+              <select id="tray-shape-select" class="style-select"></select>
+              <p class="hint">Your style is remembered on this device.</p>
+            </details>
+            <p class="hint">Roll on the Dice tab, with the floating dice button.</p>
+          </div>
+      
         </div>
-      </div>
-      <h3>Your AI</h3>
-      <div class="card">
-        <!-- Your AI: one connection for the whole site. A paying
-             member connects their AI once here, with a Gemini API
-             key, and the same connection powers the story creator
-             drafting and the campaign AI. The key is stored once,
-             account-level, in the ai_connections table (see
-             migrations/host-ai-connection.sql); it is never written
-             anywhere else, never logged, and never sent anywhere
-             except generativelanguage.googleapis.com. -->
-        <p class="hint">One connection for the whole site. Save your Gemini API key here once, and the same connection powers the story creator and the campaign AI. The key is saved on your account and covers the whole campaign, so players joining you need no key of their own.</p>
-        <label for="ai-key-input">Gemini API key</label>
-        <input type="password" id="ai-key-input" autocomplete="off" placeholder="Paste your Gemini API key">
-        <div class="row">
-          <button type="button" id="ai-key-save">Save key</button>
-          <button type="button" id="ai-key-clear">Clear key</button>
+        <div class="settings-group" data-settings-group="account">
+          <h3>Notifications</h3>
+          <div class="push-card" id="push-card">
+            <p class="title">Notifications</p>
+            <p>Get a notification on this phone when someone posts on the Turn log.</p>
+            <div class="row">
+              <input type="text" id="push-label" placeholder="Name for this phone, for example Angela" autocomplete="off">
+              <button type="button" id="push-toggle">Turn on notifications</button>
+            </div>
+            <p class="hint" id="push-status"></p>
+            <div id="push-devices" class="list"></div>
+            <p class="hint" id="push-devices-note"></p>
+          </div>
+      
         </div>
-        <label><input type="checkbox" id="ai-key-enabled"> AI on</label>
-        <p class="hint">When the AI is off, the story creator and the campaign AI will not use this key, so nobody can use up your allotment.</p>
-        <p class="hint" id="ai-key-status"></p>
+        <div class="settings-group" data-settings-group="audio">
+          <h3>Music</h3>
+          <div class="card">
+            <p class="hint">Ambient music for the table. The DM picks the mood and every phone with the Table open follows it. Volume and pause are per phone, so anyone can turn it off for themselves.</p>
+            <div class="row">
+              <button type="button" data-tab="music" class="tab-btn">Open Music</button>
+            </div>
+          </div>
+      
+        </div>
+        <div class="settings-group" data-settings-group="table">
+          <h3>Campaign Settings</h3>
+          <div class="card">
+            <p class="hint">Invite links, the campaign name, members, and starting a new campaign.</p>
+            <div class="row">
+              <button type="button" data-tab="campaigns" class="tab-btn">Open Campaign Settings</button>
+            </div>
+          </div>
+      
+        </div>
+        <div class="settings-group" data-settings-group="help">
+          <h3>How to Play</h3>
+          <div class="card">
+            <p class="hint">How the Table works: the Turn log, the log, characters, dice, battle, and maps.</p>
+            <div class="row">
+              <button type="button" data-tab="howto" class="tab-btn">Open How to Play</button>
+            </div>
+          </div>
+      
+        </div>
+        <div class="settings-group" data-settings-group="account">
+          <h3>Account</h3>
+          <div class="card">
+            <p class="hint" id="settings-account"></p>
+            <div class="row">
+              <button type="button" id="settings-signout-btn">Sign out</button>
+            </div>
+          </div>
+      
+        </div>
+        <div class="settings-group" data-settings-group="story">
+          <h3>AI</h3>
+          <div class="card">
+            <p class="hint">Talk to the DM, read the campaign state, or check the AI guide. Most players will not need these.</p>
+            <div class="row">
+              <button type="button" data-tab="aiguide" class="tab-btn">AI Guide</button>
+              <button type="button" data-tab="state" class="tab-btn">State</button>
+              <button type="button" data-open-aichat class="tab-btn">AI Chat</button>
+            </div>
+          </div>
+      
+        </div>
+        <div class="settings-group" data-settings-group="story">
+          <h3>Your AI</h3>
+          <div class="card">
+            <!-- Your AI: one connection for the whole site. A paying
+                 member connects their AI once here, with a Gemini API
+                 key, and the same connection powers the story creator
+                 drafting and the campaign AI. The key is stored in
+                 Supabase Vault; the ai_connections table keeps only
+                 the Vault secret id (see migrations/
+                 ai-vault-edge-function.sql). The browser never reads
+                 the key: drafting, saving, and clearing all go through
+                 the gemini-ai Edge Function. The key is never logged
+                 and never sent anywhere except
+                 generativelanguage.googleapis.com. -->
+            <p class="hint">One connection for the whole site. Save your Gemini API key here once, and the same connection powers the story creator and the campaign AI. The key is saved on your account and covers the whole campaign, so players joining you need no key of their own.</p>
+            <label for="ai-key-input">Gemini API key</label>
+            <input type="password" id="ai-key-input" autocomplete="off" placeholder="Paste your Gemini API key">
+            <div class="row">
+              <button type="button" id="ai-key-save">Save key</button>
+              <button type="button" id="ai-key-clear">Clear key</button>
+            </div>
+            <label><input type="checkbox" id="ai-key-enabled"> AI on</label>
+            <p class="hint">When the AI is off, the story creator and the campaign AI will not use this key, so nobody can use up your allotment.</p>
+            <p class="hint" id="ai-key-status"></p>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -1468,6 +1523,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=208"></script>
+<script src="app.js?v=209"></script>
 </body>
 </html>

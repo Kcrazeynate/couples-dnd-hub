@@ -2486,6 +2486,10 @@
       list.innerHTML = '<p class="empty">No party yet.</p>';
       return;
     }
+    // Step 3: the change log and the combatant list, so my card can
+    // show recent changes, the in-combat HP, and the slot picker.
+    await loadCharChanges();
+    await refreshCombatantList();
     var mine = myPlayerKey();
     if (!mine) {
       var guessed = guessMyPlayerKey(rows);
@@ -7696,35 +7700,60 @@
     return out;
   }
 
+  // The patch, kind, and detail for one log effect on one character
+  // row. Returns null when the effect does not apply.
+  function logEffectCalc(fx, c) {
+    var patch = {};
+    var kind = null, detail = "";
+    if (fx.kind === "xp") { patch.xp = (c.xp || 0) + (fx.amount || 0); kind = "xp"; detail = "Log: +" + (fx.amount || 0) + " XP"; }
+    else if (fx.kind === "gold") { patch.gold = (c.gold || 0) + (fx.amount || 0); kind = "gold"; detail = "Log: +" + (fx.amount || 0) + " gold"; }
+    else if (fx.kind === "hp") {
+      var hp = (c.hp || 0) + (fx.amount || 0);
+      if (hp < 0) hp = 0;
+      if (c.max_hp !== null && c.max_hp !== undefined && hp > c.max_hp) hp = c.max_hp;
+      patch.hp = hp; kind = "hp"; detail = "Log: HP " + (c.hp || 0) + " → " + hp;
+    }
+    else if (fx.kind === "temp_hp") { patch.temp_hp = fx.amount || 0; kind = "temp_hp"; detail = "Log: " + (fx.amount || 0) + " temp HP"; }
+    else if (fx.kind === "level") { patch.level = fx.amount; kind = "level"; detail = "Log: level → " + fx.amount; }
+    else if (fx.kind === "add_item" && fx.item) {
+      patch.inventory = (c.inventory || "").trim() ? (c.inventory || "") + "\n" + fx.item : fx.item;
+      kind = "item"; detail = "Log: gained " + fx.item;
+    }
+    else if (fx.kind === "remove_item" && fx.item) {
+      var lines = (c.inventory || "").split("\n").filter(function (l) { return l.trim().toLowerCase() !== fx.item.trim().toLowerCase(); });
+      patch.inventory = lines.join("\n");
+      kind = "item"; detail = "Log: lost " + fx.item;
+    }
+    if (!kind) return null;
+    return { patch: patch, kind: kind, detail: detail, amount: fx.amount || null };
+  }
+
+  // Step 3: log effects go through apply_character_change, so an XP
+  // or gold award is logged on the card. Each target is re-read right
+  // before the call; on a stale error it re-reads once and retries
+  // with the fresh row (the patch is recomputed from the fresh row).
   async function applyLogEffect(fx) {
     if (!isDm()) return; // log effects change character stats: DM-only
     var targets = fx.target === "party"
       ? (charPlayers.length ? charPlayers.map(function (p) { return p.player; }) : PLAYERS.map(function (p) { return p.player; }))
       : [fx.target];
     for (var i = 0; i < targets.length; i++) {
-      var res = await db.from("characters").select("xp, gold, hp, max_hp, temp_hp, inventory, level").eq("campaign_id", campaignId()).eq("player", targets[i]).single();
-      if (res.error || !res.data) continue;
-      var c = res.data, patch = {};
       if (isNpcPlayer(targets[i]) && (fx.kind === "xp" || fx.kind === "gold" || fx.kind === "level")) continue;
-      if (fx.kind === "xp") patch.xp = (c.xp || 0) + (fx.amount || 0);
-      if (fx.kind === "gold") patch.gold = (c.gold || 0) + (fx.amount || 0);
-      if (fx.kind === "hp") {
-        var hp = (c.hp || 0) + (fx.amount || 0);
-        if (hp < 0) hp = 0;
-        if (c.max_hp !== null && c.max_hp !== undefined && hp > c.max_hp) hp = c.max_hp;
-        patch.hp = hp;
+      var row = await readCharRow(targets[i]);
+      if (!row) continue;
+      var calc = logEffectCalc(fx, row);
+      if (!calc) continue;
+      var result = await callApplyChange(row.id, calc.patch, row.revision, calc.kind, calc.detail, calc.amount, "log");
+      if (!result.ok && result.stale) {
+        var row2 = await readCharRow(targets[i]);
+        if (!row2) continue;
+        var calc2 = logEffectCalc(fx, row2);
+        if (!calc2) continue;
+        result = await callApplyChange(row2.id, calc2.patch, row2.revision, calc2.kind, calc2.detail, calc2.amount, "log");
       }
-      if (fx.kind === "temp_hp") patch.temp_hp = fx.amount || 0;
-      if (fx.kind === "level") patch.level = fx.amount;
-      if (fx.kind === "add_item" && fx.item) {
-        patch.inventory = (c.inventory || "").trim() ? (c.inventory || "") + "\n" + fx.item : fx.item;
+      if (!result.ok) {
+        alert("A log effect did not apply to " + targets[i] + ": " + (result.error || "unknown error"));
       }
-      if (fx.kind === "remove_item" && fx.item) {
-        var lines = (c.inventory || "").split("\n").filter(function (l) { return l.trim().toLowerCase() !== fx.item.trim().toLowerCase(); });
-        patch.inventory = lines.join("\n");
-      }
-      patch.updated_at = new Date().toISOString();
-      await db.from("characters").update(patch).eq("campaign_id", campaignId()).eq("player", targets[i]);
     }
   }
 
@@ -8827,6 +8856,10 @@
     }
     await syncNpcLevels(res.data);
     var rows = res.data || [];
+    // Step 3: the change log and the combatant list, so the cards can
+    // show recent changes, the in-combat HP, and the slot picker.
+    await loadCharChanges();
+    await refreshCombatantList();
     // Pending characters (join_mode "pending") are not in the party yet:
     // they live in the approval section below, not in charByPlayer, so
     // nothing else in the hub (tokens, rolls, effects) can see them.
@@ -9263,6 +9296,392 @@
     return { dc: 8 + pb + mod, attack: pb + mod };
   }
 
+  // ---------- Step 3: spell slots (v220) ----------
+  // Slot totals come from the 2024 slot table (class + level). The app
+  // only stores how many are used (slots_used); the totals are derived.
+  // Track, not trade (Nathan, 2026-12-01): Cast spends exactly the
+  // level the player picks. Nothing converts slots between levels, and
+  // an empty picked level errors instead of grabbing a higher one.
+  // Fighter and rogue are third casters, but no subclass is stored,
+  // so no slots are shown for them.
+  var FULL_CASTER_SLOTS = {
+    1: [2, 0, 0, 0, 0, 0, 0, 0, 0], 2: [3, 0, 0, 0, 0, 0, 0, 0, 0],
+    3: [4, 2, 0, 0, 0, 0, 0, 0, 0], 4: [4, 3, 0, 0, 0, 0, 0, 0, 0],
+    5: [4, 3, 2, 0, 0, 0, 0, 0, 0], 6: [4, 3, 3, 0, 0, 0, 0, 0, 0],
+    7: [4, 3, 3, 1, 0, 0, 0, 0, 0], 8: [4, 3, 3, 2, 0, 0, 0, 0, 0],
+    9: [4, 3, 3, 3, 1, 0, 0, 0, 0], 10: [4, 3, 3, 3, 2, 0, 0, 0, 0],
+    11: [4, 3, 3, 3, 2, 1, 0, 0, 0], 12: [4, 3, 3, 3, 2, 1, 0, 0, 0],
+    13: [4, 3, 3, 3, 2, 1, 1, 0, 0], 14: [4, 3, 3, 3, 2, 1, 1, 0, 0],
+    15: [4, 3, 3, 3, 2, 1, 1, 1, 0], 16: [4, 3, 3, 3, 2, 1, 1, 1, 0],
+    17: [4, 3, 3, 3, 2, 1, 1, 1, 1], 18: [4, 3, 3, 3, 3, 1, 1, 1, 1],
+    19: [4, 3, 3, 3, 3, 2, 1, 1, 1], 20: [4, 3, 3, 3, 3, 2, 2, 1, 1]
+  };
+  var HALF_CASTER_SLOTS = {
+    1: [0, 0, 0, 0, 0], 2: [2, 0, 0, 0, 0], 3: [3, 0, 0, 0, 0],
+    4: [3, 0, 0, 0, 0], 5: [4, 2, 0, 0, 0], 6: [4, 2, 0, 0, 0],
+    7: [4, 3, 0, 0, 0], 8: [4, 3, 0, 0, 0], 9: [4, 3, 2, 0, 0],
+    10: [4, 3, 2, 0, 0], 11: [4, 3, 3, 0, 0], 12: [4, 3, 3, 0, 0],
+    13: [4, 3, 3, 1, 0], 14: [4, 3, 3, 1, 0], 15: [4, 3, 3, 2, 0],
+    16: [4, 3, 3, 2, 0], 17: [4, 3, 3, 3, 1], 18: [4, 3, 3, 3, 1],
+    19: [4, 3, 3, 3, 2], 20: [4, 3, 3, 3, 2]
+  };
+  // Warlock pact slots: all slots are one level, the count grows.
+  function warlockPactSlots(level) {
+    var lvl = level || 1;
+    var pactLevel = lvl < 3 ? 1 : lvl < 5 ? 2 : lvl < 7 ? 3 : lvl < 9 ? 4 : 5;
+    var count = lvl < 2 ? 1 : lvl < 11 ? 2 : lvl < 17 ? 3 : 4;
+    return { level: pactLevel, total: count };
+  }
+  // Slot totals per level (1-9) for a character, or null when the class
+  // has no slots to show. Warlocks return a single entry keyed by
+  // their pact level.
+  function slotTotals(c) {
+    var key = classKey(c.class);
+    var lvl = c.level || 1;
+    if (key === "warlock") {
+      var pact = warlockPactSlots(lvl);
+      var out = {};
+      out[pact.level] = pact.total;
+      return out;
+    }
+    var table = null;
+    if (key === "bard" || key === "cleric" || key === "druid" || key === "sorcerer" || key === "wizard") table = FULL_CASTER_SLOTS;
+    else if (key === "paladin" || key === "ranger") table = HALF_CASTER_SLOTS;
+    else return null;
+    var row = table[Math.min(Math.max(lvl, 1), 20)] || table[1];
+    var totals = {};
+    row.forEach(function (n, i) { if (n > 0) totals[i + 1] = n; });
+    return totals;
+  }
+  function slotsUsedMap(c) {
+    var used = c.slots_used || {};
+    var out = {};
+    Object.keys(used).forEach(function (k) { out[parseInt(k, 10)] = used[k] || 0; });
+    return out;
+  }
+  function ordinal(n) {
+    n = parseInt(n, 10);
+    if (n === 1) return "1st";
+    if (n === 2) return "2nd";
+    if (n === 3) return "3rd";
+    return n + "th";
+  }
+
+  // The combatant fighting for a character, if any (mirrors the
+  // matching in findPlayerChar, reversed: combatant name to character).
+  function combatantForChar(c) {
+    var cn = String(c.name || "").toLowerCase();
+    if (!cn) return null;
+    for (var i = 0; i < combatants.length; i++) {
+      var n = normCombatName(combatants[i].name);
+      if (!n) continue;
+      if (cn.indexOf(n) !== -1 || n.indexOf(cn.split(" ")[0]) !== -1) return combatants[i];
+      if (n === "sylvie" && c.player === "angela") return combatants[i];
+    }
+    return null;
+  }
+
+  // ---------- Step 3: change log (v220) ----------
+  // The recent changes for each character, loaded with the characters.
+  // charCard shows the last 5 non-undone entries, with Undo only on
+  // the entry at the character's current revision (undo is one-step,
+  // not a stack).
+  var charChangesById = {};
+  async function loadCharChanges() {
+    charChangesById = {};
+    if (!configured) return;
+    var res = await db.from("character_changes").select("*").eq("campaign_id", campaignId()).order("created_at", { ascending: false }).limit(100);
+    if (res.error || !res.data) return;
+    res.data.forEach(function (ch) {
+      if (!charChangesById[ch.character_id]) charChangesById[ch.character_id] = [];
+      charChangesById[ch.character_id].push(ch);
+    });
+  }
+
+  // The combatant list, without the battle tab's side effects (no
+  // music flip, no re-render). The cards need it to know who is in
+  // combat; loadCharacters and loadHomeParty refresh it before they
+  // render.
+  async function refreshCombatantList() {
+    if (!configured) return;
+    var res = await db.from("combatants").select("id, name, hp, max_hp").eq("campaign_id", campaignId());
+    if (!res.error && res.data) combatants = res.data;
+  }
+
+  // Re-read one character row fresh, right before an RPC call, so the
+  // values and the revision are never based on a stale render.
+  async function readCharRow(player) {
+    var res = await db.from("characters").select("id, class, hp, max_hp, temp_hp, xp, gold, level, inventory, revision, slots_used").eq("campaign_id", campaignId()).eq("player", player).single();
+    if (res.error || !res.data) return null;
+    return res.data;
+  }
+
+  // Call apply_character_change. Returns { ok, data } or
+  // { ok: false, error, stale } (stale when the message starts with
+  // "stale:"). The caller decides whether to retry or show the error.
+  async function callApplyChange(characterId, patch, expectedRevision, kind, detail, amount, source) {
+    var res;
+    try {
+      res = await db.rpc("apply_character_change", {
+        p_character_id: characterId,
+        p_patch: patch,
+        p_expected_revision: expectedRevision,
+        p_kind: kind,
+        p_detail: detail,
+        p_amount: (amount === undefined || amount === null) ? null : amount,
+        p_source: source || "app"
+      });
+    } catch (e) { return { ok: false, error: e }; }
+    if (res.error) {
+      var msg = (res.error.message || String(res.error));
+      return { ok: false, error: msg, stale: msg.indexOf("stale:") === 0 };
+    }
+    return { ok: true, data: res.data };
+  }
+
+  // The HP patch for a +/- tap, with temp HP absorbing damage first.
+  function hpPatchFor(row, delta) {
+    var hp = (row.hp === null || row.hp === undefined) ? 0 : row.hp;
+    var tempHp = row.temp_hp || 0;
+    var fromHp = hp;
+    var patch = {};
+    if (delta < 0) {
+      var dmg = -delta;
+      var absorbed = Math.min(tempHp, dmg);
+      tempHp -= absorbed;
+      dmg -= absorbed;
+      hp -= dmg;
+      if (hp < 0) hp = 0;
+      patch.hp = hp;
+      patch.temp_hp = tempHp;
+    } else {
+      hp += delta;
+      if (row.max_hp !== null && row.max_hp !== undefined && hp > row.max_hp) hp = row.max_hp;
+      patch.hp = hp;
+    }
+    return { patch: patch, detail: "HP " + fromHp + " → " + patch.hp };
+  }
+
+  // Cast a spell at a chosen slot level. The character is re-read
+  // right before the call, so the total and the revision are fresh.
+  async function castSpellAtLevel(player, spell, level) {
+    if (!configured) return setupNeeded();
+    if (!isDm() && player !== myPlayerKey()) return;
+    var row = await readCharRow(player);
+    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    var totals = slotTotals({ class: row.class, level: row.level });
+    var total = totals ? (totals[level] || 0) : 0;
+    if (!total) { alert("No slots of that level."); return; }
+    var res;
+    try {
+      res = await db.rpc("spend_spell_slot", { p_character_id: row.id, p_level: level, p_total: total, p_spell: spell });
+    } catch (e) { alert("Could not cast. Check the connection and try again."); return; }
+    if (res.error) {
+      alert(res.error.message || "Could not cast. Check the connection and try again.");
+      return;
+    }
+    loadCharacters();
+    loadHomeParty();
+  }
+
+  // Cast a cantrip: no slot, just a log entry.
+  async function castCantrip(player, spell) {
+    if (!configured) return setupNeeded();
+    if (!isDm() && player !== myPlayerKey()) return;
+    var row = await readCharRow(player);
+    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    var res;
+    try {
+      res = await db.rpc("log_cantrip_cast", { p_character_id: row.id, p_spell: spell });
+    } catch (e) { alert("Could not cast. Check the connection and try again."); return; }
+    if (res.error) {
+      alert(res.error.message || "Could not cast. Check the connection and try again.");
+      return;
+    }
+    loadCharacters();
+    loadHomeParty();
+  }
+
+  // Remove one instance of an inventory line: "2x Potion" becomes
+  // "1x Potion"; "1x Potion" or a plain line is removed. Returns
+  // null when the line is not found.
+  function removeOneInventoryLine(inventory, line) {
+    var lines = (inventory || "").split("\n");
+    var idx = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].trim() === line.trim()) { idx = i; break; }
+    }
+    if (idx === -1) return null;
+    var m = lines[idx].trim().match(/^(\d+)x\s+(.+)$/);
+    if (m && parseInt(m[1], 10) > 1) {
+      lines[idx] = (parseInt(m[1], 10) - 1) + "x " + m[2];
+    } else {
+      lines.splice(idx, 1);
+    }
+    return lines.join("\n");
+  }
+  function itemNameOf(line) {
+    var m = String(line || "").trim().match(/^(\d+)x\s+(.+)$/);
+    return m ? m[2] : String(line || "").trim();
+  }
+
+  // Use one inventory line and log it. The character is re-read right
+  // before the call, so the inventory text and the revision are fresh.
+  async function useItem(player, line) {
+    if (!configured) return setupNeeded();
+    if (!isDm() && player !== myPlayerKey()) return;
+    var row = await readCharRow(player);
+    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    var newInv = removeOneInventoryLine(row.inventory || "", line);
+    if (newInv === null) { alert("That item is no longer in the inventory."); loadCharacters(); loadHomeParty(); return; }
+    var result = await callApplyChange(row.id, { inventory: newInv }, row.revision, "item", "Used " + itemNameOf(line), null, "item");
+    if (!result.ok && result.stale) {
+      var row2 = await readCharRow(player);
+      if (!row2) return;
+      var newInv2 = removeOneInventoryLine(row2.inventory || "", line);
+      if (newInv2 === null) { alert("That item is no longer in the inventory."); loadCharacters(); loadHomeParty(); return; }
+      result = await callApplyChange(row2.id, { inventory: newInv2 }, row2.revision, "item", "Used " + itemNameOf(line), null, "item");
+    }
+    if (!result.ok) {
+      alert(result.error || "Could not use the item. Check the connection and try again.");
+      return;
+    }
+    loadCharacters();
+    loadHomeParty();
+  }
+
+  // Undo one log entry. The RPC rejects a stale entry, so the error
+  // is shown plainly instead of silently doing nothing.
+  async function undoChange(changeId) {
+    if (!configured) return setupNeeded();
+    var res;
+    try {
+      res = await db.rpc("undo_character_change", { p_change_id: changeId });
+    } catch (e) { alert("Could not undo. Check the connection and try again."); return; }
+    if (res.error) {
+      alert(res.error.message || "Could not undo. Check the connection and try again.");
+      return;
+    }
+    loadCharacters();
+    loadHomeParty();
+  }
+
+  // ---------- Step 3: battle write-back (v220) ----------
+  // When a battle starts, snapshot each player character's HP and temp
+  // HP. At battle end the write-back compares the character's current
+  // HP to that snapshot: an unrelated edit (HP unchanged) is safe to
+  // retry with a fresh revision; an HP conflict asks the DM. There is
+  // no automatic retry with a fresh revision and a stale HP value.
+  // The snapshot is in memory only; a page reload mid-battle re-takes
+  // it from the current HP, and the write-back is logged, so a bad
+  // overwrite can still be undone from the card.
+  var battleBaseline = {};
+  async function snapshotBattleBaseline() {
+    battleBaseline = {};
+    if (!configured) return;
+    var res = await db.from("characters").select("player, hp, temp_hp").eq("campaign_id", campaignId());
+    if (res.error || !res.data) return;
+    res.data.forEach(function (c) {
+      if (isNpcPlayer(c.player)) return;
+      battleBaseline[c.player] = { hp: c.hp, temp_hp: c.temp_hp || 0 };
+    });
+  }
+
+  // Match a combatant name to a player character row (same matching
+  // as findPlayerChar, but against a given rows array instead of
+  // charByPlayer, so the write-back works even when the Characters
+  // tab has never been opened).
+  function matchCharForCombatant(cbName, rows) {
+    var n = normCombatName(cbName);
+    if (!n) return null;
+    for (var i = 0; i < rows.length; i++) {
+      var cn = String(rows[i].name || "").toLowerCase();
+      if (!cn) continue;
+      if (cn.indexOf(n) !== -1 || n.indexOf(cn.split(" ")[0]) !== -1) return rows[i];
+      if (n === "sylvie" && rows[i].player === "angela") return rows[i];
+    }
+    return null;
+  }
+
+  // Write one combatant's HP back to its character. Returns
+  // "written", "kept" (the DM chose to keep the character HP), or
+  // "abort" (a failure that must keep the combatants in place).
+  async function writeBackOne(combatant, char) {
+    var row = await readCharRow(char.player);
+    if (!row) return "abort";
+    var base = battleBaseline[char.player];
+    var hpChanged = !base || row.hp !== base.hp || (row.temp_hp || 0) !== (base.temp_hp || 0);
+    var cur = row;
+    if (!hpChanged) {
+      var detail = "Battle: HP " + (cur.hp === null || cur.hp === undefined ? "-" : cur.hp) + " → " + combatant.hp;
+      var r = await callApplyChange(cur.id, { hp: combatant.hp }, cur.revision, "hp", detail, combatant.hp - (cur.hp || 0), "battle");
+      if (r.ok) return "written";
+      if (!r.stale) return "abort";
+      // Stale in the window between the read and the call: re-read
+      // once and re-check against the baseline before retrying.
+      var row2 = await readCharRow(char.player);
+      if (!row2) return "abort";
+      cur = row2;
+      if (row2.hp === base.hp && (row2.temp_hp || 0) === (base.temp_hp || 0)) {
+        var detail2 = "Battle: HP " + row2.hp + " → " + combatant.hp;
+        var r2 = await callApplyChange(row2.id, { hp: combatant.hp }, row2.revision, "hp", detail2, combatant.hp - (row2.hp || 0), "battle");
+        if (r2.ok) return "written";
+        if (!r2.stale) return "abort";
+      }
+      // Falls through to the conflict dialog.
+    }
+    // HP conflict (or no baseline): ask the DM. OK uses the tracker
+    // HP, Cancel keeps the character HP.
+    var curHp = (cur.hp === null || cur.hp === undefined ? "-" : cur.hp);
+    var useTracker = confirm(char.name + "'s HP changed during the battle. Tracker: " + combatant.hp + ". Character now: " + curHp + ". Use the tracker HP? OK uses " + combatant.hp + ", Cancel keeps " + curHp + ".");
+    if (!useTracker) return "kept";
+    var row3 = await readCharRow(char.player);
+    if (!row3) return "abort";
+    var detail3 = "Battle: HP " + row3.hp + " → " + combatant.hp;
+    var r3 = await callApplyChange(row3.id, { hp: combatant.hp }, row3.revision, "hp", detail3, combatant.hp - (row3.hp || 0), "battle");
+    return r3.ok ? "written" : "abort";
+  }
+
+  // Write back every player combatant's HP, tracking which ones
+  // resolved so a retry never re-applies one. Returns true when all
+  // resolved (written or kept); false aborts the clear and keeps the
+  // combatants in place.
+  async function writeBackBattle() {
+    var rowsRes = await db.from("characters").select("player, name, join_mode, dismissed").eq("campaign_id", campaignId());
+    var rows = (!rowsRes.error && rowsRes.data) ? rowsRes.data.filter(function (r) { return r.join_mode !== "pending" && !r.dismissed; }) : [];
+    var seen = {};
+    var list = [];
+    combatants.forEach(function (cb) {
+      var ch = matchCharForCombatant(cb.name, rows);
+      if (!ch || isNpcPlayer(ch.player) || seen[ch.player]) return;
+      seen[ch.player] = true;
+      list.push({ combatant: cb, char: ch });
+    });
+    for (var i = 0; i < list.length; i++) {
+      var result = await writeBackOne(list[i].combatant, list[i].char);
+      if (result === "abort") {
+        alert("Could not write back " + list[i].char.name + "'s HP. The battle is still there, nothing was cleared.");
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Write back one combatant's HP (used when the last fighter is
+  // removed by hand). Returns false when the removal must be aborted.
+  async function writeBackSingle(cb) {
+    var rowsRes = await db.from("characters").select("player, name, join_mode, dismissed").eq("campaign_id", campaignId());
+    var rows = (!rowsRes.error && rowsRes.data) ? rowsRes.data.filter(function (r) { return r.join_mode !== "pending" && !r.dismissed; }) : [];
+    var ch = matchCharForCombatant(cb.name, rows);
+    if (!ch || isNpcPlayer(ch.player)) return true;
+    var result = await writeBackOne(cb, ch);
+    if (result === "abort") {
+      alert("Could not write back " + ch.name + "'s HP. The fighter stays in the battle.");
+      return false;
+    }
+    return true;
+  }
+
   function textLines(text) {
     return (text || "").split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
   }
@@ -9399,11 +9818,25 @@
   function charCard(p, c, open) {
     var isNpc = isNpcPlayer(p.player);
     var pb = profBonus(c.level);
-    var hpText = (c.hp === null || c.hp === undefined ? "-" : c.hp) +
-      " / " + (c.max_hp === null || c.max_hp === undefined ? "-" : c.max_hp);
+    // Step 3: while a matching combatant exists, the tracker is the
+    // source of truth for HP, so the card shows the combat HP with an
+    // "In combat" marker, and the card HP buttons hide.
+    var combatant = combatantForChar(c);
+    var inCombat = !!combatant;
+    var displayHp = inCombat ? combatant.hp : c.hp;
+    var displayMaxHp = inCombat ? combatant.max_hp : c.max_hp;
+    var hpText = (displayHp === null || displayHp === undefined ? "-" : displayHp) +
+      " / " + (displayMaxHp === null || displayMaxHp === undefined ? "-" : displayMaxHp);
     var tempHp = c.temp_hp || 0;
     var items = textLines(c.inventory);
-    var invHtml = items.length ? listHtml(items) : '<p class="empty">No items yet.</p>';
+    var canUseItem = (isDm() || p.player === myPlayerKey()) && !isNpc;
+    var invHtml = items.length
+      ? '<ul class="inventory">' + items.map(function (l) {
+          return "<li><span>" + escapeHtml(l) + "</span>" +
+            (canUseItem ? ' <button type="button" class="small" data-mode="interact" data-use-item="' + escapeHtml(l) + '" data-player="' + p.player + '">Use</button>' : '') +
+            "</li>";
+        }).join("") + "</ul>"
+      : '<p class="empty">No items yet.</p>';
     var saveProfs = SAVE_PROFS[classKey(c.class)] || [];
     var saveNames = { str: "Strength", dex: "Dexterity", con: "Constitution", int: "Intelligence", wis: "Wisdom", cha: "Charisma" };
     var savesHtml = ["str", "dex", "con", "int", "wis", "cha"].map(function (ab) {
@@ -9432,11 +9865,42 @@
     }
     var spellLines = textLines(c.spells);
     var sp = spellStats(c);
+    // Step 3: spell slots, shown used/total per level, with a Cast
+    // tap per spell. The picker lists the levels the character has
+    // slots for (full ones disabled) plus Cantrip, no slot. Track,
+    // not trade: the tap spends exactly the level picked.
+    var totals = slotTotals(c);
+    var used = slotsUsedMap(c);
+    var canCast = (isDm() || p.player === myPlayerKey()) && !isNpc;
+    var slotsHtml = "";
+    if (totals) {
+      var slotParts = Object.keys(totals).map(function (lvl) {
+        return ordinal(lvl) + " " + (used[lvl] || 0) + "/" + totals[lvl];
+      });
+      slotsHtml = '<p class="meta">Spell slots: ' + slotParts.join(" · ") + '</p>';
+    }
     var spellsHtml = "";
     if (spellLines.length) {
+      var spellRows = spellLines.map(function (line) {
+        var castBtn = canCast
+          ? ' <button type="button" class="small" data-mode="interact" data-cast-toggle data-player="' + p.player + '">Cast</button>'
+          : '';
+        var picker = "";
+        if (canCast && totals) {
+          var levelBtns = Object.keys(totals).map(function (lvl) {
+            var t = totals[lvl];
+            var u = used[lvl] || 0;
+            var full = u >= t;
+            return '<button type="button" class="small"' + (full ? ' disabled' : '') + ' data-mode="interact" data-cast-level="' + lvl + '" data-cast-spell="' + escapeHtml(line) + '" data-player="' + p.player + '">' + ordinal(lvl) + ' ' + u + '/' + t + '</button>';
+          }).join("");
+          picker = '<div class="slot-picker hidden" data-slot-picker>' + levelBtns +
+            ' <button type="button" class="small" data-mode="interact" data-cast-cantrip data-cast-spell="' + escapeHtml(line) + '" data-player="' + p.player + '">Cantrip</button></div>';
+        }
+        return '<div class="spell-row"><span>' + escapeHtml(line) + '</span>' + castBtn + picker + '</div>';
+      }).join("");
       spellsHtml = '<p><strong>Spells</strong></p>' +
         (sp ? '<p class="meta">Spell save DC ' + sp.dc + ' · Spell attack ' + fmtMod(sp.attack) + '</p>' : '') +
-        listHtml(spellLines);
+        slotsHtml + spellRows;
     }
     var featLines = textLines(c.features);
     var featuresHtml = featLines.length ? '<p><strong>Features &amp; Traits</strong></p>' + listHtml(featLines) : "";
@@ -9444,6 +9908,26 @@
     [["Personality traits", c.personality_traits], ["Ideals", c.ideals], ["Bonds", c.bonds], ["Flaws", c.flaws]].forEach(function (pair) {
       if (pair[1]) persHtml += '<p><strong>' + pair[0] + '</strong></p><p>' + escapeHtml(pair[1]) + '</p>';
     });
+    // Step 3: the recent change log, last 5 non-undone entries. Undo
+    // shows only on the entry at the character's current revision
+    // (one-step, not a stack), and only to whoever may undo that kind:
+    // stat kinds are DM-only, item/slot/cantrip are owner-or-DM.
+    var changes = (charChangesById[c.id] || []).filter(function (ch) { return !ch.undone; }).slice(0, 5);
+    var changesHtml = "";
+    if (changes.length) {
+      changesHtml = '<p><strong>Recent changes</strong></p><div class="change-log">' + changes.map(function (ch) {
+        var atRevision = ch.meta && ch.meta.revision !== undefined && ch.meta.revision !== null && ch.meta.revision === c.revision;
+        var undoAllowed = false;
+        if (atRevision) {
+          if (ch.kind === "hp" || ch.kind === "temp_hp" || ch.kind === "xp" || ch.kind === "gold" || ch.kind === "level") undoAllowed = isDm();
+          else undoAllowed = isDm() || p.player === myPlayerKey();
+        }
+        return '<div class="change-log-row"><span>' + escapeHtml(ch.detail || ch.kind) + '</span>' +
+          '<span class="meta">' + escapeHtml(fmtTime(ch.created_at)) + '</span>' +
+          (undoAllowed ? ' <button type="button" class="small" data-mode="interact" data-undo-change="' + ch.id + '">Undo</button>' : '') +
+          '</div>';
+      }).join("") + '</div>';
+    }
     var subMeta = [];
     if (c.background) subMeta.push(c.background);
     if (c.alignment) subMeta.push(c.alignment);
@@ -9451,7 +9935,7 @@
     // HP, hit dice, and death saves are DM-only to change (see the
     // Security section of PHASE-1-DESIGN.md): players see the numbers,
     // the DM gets the buttons. A player may edit only their own sheet.
-    var hpBtns = isDm()
+    var hpBtns = (isDm() && !inCombat)
       ? '<button type="button" class="hp-btn" data-mode="interact" data-hp-delta="-1" data-player="' + p.player + '">-</button>' +
         '<button type="button" class="hp-btn" data-mode="interact" data-hp-delta="1" data-player="' + p.player + '">+</button>'
       : '';
@@ -9474,7 +9958,7 @@
       '<div class="combat-stat"><span>Speed</span><strong>' + speedFor(c.race) + ' ft</strong></div>' +
       '<div class="combat-stat"><span>Prof. Bonus</span><strong>' + fmtMod(pb) + '</strong></div>' +
       '</div>' +
-      '<div class="hp-row"><span>HP</span><span class="hp">' + hpText + (tempHp > 0 ? ' <span class="temp-hp">+ ' + tempHp + ' temp</span>' : '') + '</span>' +
+      '<div class="hp-row"><span>HP</span><span class="hp">' + hpText + (tempHp > 0 ? ' <span class="temp-hp">+ ' + tempHp + ' temp</span>' : '') + (inCombat ? ' <span class="in-combat-tag">In combat</span>' : '') + '</span>' +
       hpBtns + '</div>' +
       '<div class="hp-row"><span>Hit Dice</span><span class="hp">' + hitDiceTotal(c) + 'd' + hitDieFor(c) + ' · ' + hitDiceLeft(c) + ' left</span>' +
       hdBtns + '</div>' +
@@ -9485,7 +9969,7 @@
       '<p class="meta">Passive Perception ' + (10 + perc.bonus) + '</p>' +
       attacksHtml + spellsHtml + featuresHtml + persHtml +
       (isNpc ? '' : '<p>Gold: ' + (c.gold === null || c.gold === undefined ? "-" : c.gold) + '</p>') +
-      '<p><strong>Inventory</strong></p>' + invHtml +
+      '<p><strong>Inventory</strong></p>' + invHtml + changesHtml +
       (c.notes ? '<p><strong>Notes</strong></p><p>' + escapeHtml(c.notes) + '</p>' : '') +
       (canEdit ? '<div class="actions"><button type="button" data-mode="interact" data-edit="' + p.player + '">Edit</button></div>' : '');
     if (!isNpc) {
@@ -9496,7 +9980,7 @@
         '<div class="npc-summary">' + picHtml +
         '<div class="npc-id"><span class="name">' + escapeHtml(c.name || "Unnamed") + '</span>' +
         '<span class="meta">' + escapeHtml(c.race || "") + (c.race && c.class ? " " : "") + escapeHtml(c.class || "") + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + '</span>' +
-        '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + ' · <span class="nowrap">AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span></span>' +
+        '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + (inCombat ? ' · In combat' : '') + ' · <span class="nowrap">AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span></span>' +
         '</div>' +
         hpBtns +
         '<button type="button" class="npc-toggle' + (open ? ' active' : '') + '" data-npc-toggle="' + p.player + '">' + (open ? 'Hide full sheet' : 'Full sheet') + '</button>' +
@@ -9513,7 +9997,7 @@
       '<div class="npc-summary">' + picHtml +
       '<div class="npc-id"><span class="name">' + escapeHtml(c.name || "Unnamed") + '</span>' +
       '<span class="meta">' + escapeHtml(c.race || "") + (c.race && c.class ? " " : "") + escapeHtml(c.class || "") + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + '</span>' +
-      '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + ' · <span class="nowrap">AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span></span>' +
+      '<span class="meta">HP ' + hpText + (tempHp > 0 ? ' + ' + tempHp + ' temp' : '') + (inCombat ? ' · In combat' : '') + ' · <span class="nowrap">AC ' + (c.ac === null || c.ac === undefined ? "-" : c.ac) + '</span></span>' +
       joinHtml + '</div>' +
       hpBtns +
       '<button type="button" class="npc-toggle' + (open ? ' active' : '') + '" data-npc-toggle="' + p.player + '">' + (open ? 'Hide full sheet' : 'Full sheet') + '</button>' +
@@ -9579,33 +10063,63 @@
         setDeathSave(btn.dataset.player, btn.dataset.deathSave, parseInt(btn.dataset.deathN, 10));
       });
     });
+    // Step 3: Cast (toggle the slot picker), slot level, cantrip,
+    // inventory Use, and change-log Undo.
+    root.querySelectorAll("[data-cast-toggle]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = btn.closest(".spell-row");
+        var picker = row ? row.querySelector("[data-slot-picker]") : null;
+        if (!picker) return;
+        root.querySelectorAll("[data-slot-picker]").forEach(function (pk) { if (pk !== picker) pk.classList.add("hidden"); });
+        picker.classList.toggle("hidden");
+      });
+    });
+    root.querySelectorAll("[data-cast-level]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        castSpellAtLevel(btn.dataset.player, btn.dataset.castSpell, parseInt(btn.dataset.castLevel, 10));
+      });
+    });
+    root.querySelectorAll("[data-cast-cantrip]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        castCantrip(btn.dataset.player, btn.dataset.castSpell);
+      });
+    });
+    root.querySelectorAll("[data-use-item]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        useItem(btn.dataset.player, btn.dataset.useItem);
+      });
+    });
+    root.querySelectorAll("[data-undo-change]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        undoChange(btn.dataset.undoChange);
+      });
+    });
   }
 
+  // Step 3: the DM's HP +/- buttons go through apply_character_change,
+  // so the change is logged on the card. The character is re-read
+  // right before the call; on a stale error it re-reads once and
+  // retries with the fresh row (the patch is recomputed from the
+  // fresh row, so the retry is safe).
   async function changeCharHp(player, delta) {
     if (!configured) return setupNeeded();
     if (!isDm()) return; // HP is DM-only (see PHASE-1-DESIGN.md, Security)
-    var res = await db.from("characters").select("hp, max_hp, temp_hp").eq("campaign_id", campaignId()).eq("player", player).single();
-    if (res.error || !res.data) return;
-    var hp = (res.data.hp === null || res.data.hp === undefined) ? 0 : res.data.hp;
-    var tempHp = res.data.temp_hp || 0;
-    var patch = {};
-    if (delta < 0) {
-      var dmg = -delta;
-      var absorbed = Math.min(tempHp, dmg);
-      tempHp -= absorbed;
-      dmg -= absorbed;
-      hp -= dmg;
-      if (hp < 0) hp = 0;
-      patch.hp = hp;
-      patch.temp_hp = tempHp;
-    } else {
-      hp += delta;
-      if (res.data.max_hp !== null && res.data.max_hp !== undefined && hp > res.data.max_hp) hp = res.data.max_hp;
-      patch.hp = hp;
+    var row = await readCharRow(player);
+    if (!row) return;
+    var calc = hpPatchFor(row, delta);
+    var result = await callApplyChange(row.id, calc.patch, row.revision, "hp", calc.detail, delta, "manual");
+    if (!result.ok && result.stale) {
+      var row2 = await readCharRow(player);
+      if (!row2) return;
+      var calc2 = hpPatchFor(row2, delta);
+      result = await callApplyChange(row2.id, calc2.patch, row2.revision, "hp", calc2.detail, delta, "manual");
     }
-    patch.updated_at = new Date().toISOString();
-    await db.from("characters").update(patch).eq("campaign_id", campaignId()).eq("player", player);
+    if (!result.ok) {
+      alert(result.error || "Could not change HP. Check the connection and try again.");
+      return;
+    }
     loadCharacters();
+    loadHomeParty();
   }
 
   async function changeHitDice(player, delta) {
@@ -10572,12 +11086,19 @@
       // A fight starting flips the music to combat; when the last fighter
       // leaves, it goes back to the mood from before the fight, unless the
       // DM picked a different mood by hand during the fight.
+      // Step 3: snapshot the fighters' HP when the battle starts, so
+      // the write-back at the end can tell an unrelated edit from an
+      // HP conflict. The snapshot clears when the battle ends.
       if (!wasActive && battleActive) {
+        await snapshotBattleBaseline();
         musicPreCombatMood = musicMood;
         setMusicMood("combat");
-      } else if (wasActive && !battleActive && musicMood === "combat") {
-        setMusicMood(musicPreCombatMood || "opening");
-        musicPreCombatMood = null;
+      } else if (wasActive && !battleActive) {
+        battleBaseline = {};
+        if (musicMood === "combat") {
+          setMusicMood(musicPreCombatMood || "opening");
+          musicPreCombatMood = null;
+        }
       }
     }
     applyBackground();
@@ -10644,7 +11165,15 @@
     });
     document.querySelectorAll("[data-combat-delete]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        await db.from("combatants").delete().eq("campaign_id", campaignId()).eq("id", btn.dataset.combatDelete);
+        var id = btn.dataset.combatDelete;
+        var target = combatants.find(function (x) { return x.id === id; });
+        if (target && combatants.length === 1) {
+          // Step 3: last fighter, so the battle ends. Write its HP
+          // back first; if that cannot be resolved, the fighter stays.
+          var ok = await writeBackSingle(target);
+          if (!ok) return;
+        }
+        await db.from("combatants").delete().eq("campaign_id", campaignId()).eq("id", id);
         loadCombatants();
       });
     });
@@ -10853,6 +11382,10 @@
     if (!isDm()) return; // combat state is DM-only
     if (!combatants.length) return;
     if (!confirm("Clear the whole battle?")) return;
+    // Step 3: write the fighters' HP back to their sheets first. If
+    // a write-back cannot be resolved, the combatants stay put.
+    var ok = await writeBackBattle();
+    if (!ok) return;
     await db.from("combatants").delete().eq("campaign_id", campaignId()).neq("id", "00000000-0000-0000-0000-000000000000");
     currentTurn = 0;
     battleState = { round: 1, current_combatant_id: null };
@@ -12764,11 +13297,18 @@
     var tables = {
       messages: function () { loadMessages(); loadAiChat(); },
       log_entries: function () { loadLogEntries(); loadCurrentArea(); },
-      characters: loadCharacters,
+      // Step 3: a character change refreshes both the Characters tab
+      // and the home sheet (my card lives on Home too). A log entry
+      // refreshes the cards as well: a cantrip changes no character
+      // row, so it would not arrive through the characters event.
+      // A combatant change refreshes the cards too, so the in-combat
+      // HP and the card HP buttons follow the tracker.
+      characters: function () { loadCharacters(); loadHomeParty(); },
+      character_changes: function () { loadCharacters(); loadHomeParty(); },
       quests: loadQuests,
       npcs: loadNpcs,
       rolls: refreshRollsList,
-      combatants: loadCombatants,
+      combatants: function () { loadCombatants(); loadCharacters(); loadHomeParty(); },
       battle_state: loadCombatants,
       music_state: loadMusicState,
       maps: loadMaps,

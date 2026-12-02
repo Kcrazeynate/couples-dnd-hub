@@ -4118,6 +4118,64 @@
   var storyAiFallbackKind = "";
   var storyChecklistEvidence = {};
 
+  // Story Creator tabs (fix-batch #45): seven tabs over the groups
+  // the editor already has. Basics is the scalar Basics group plus
+  // the cover. Story is the story scalars plus Payoff. Places &
+  // people is Locations plus NPCs. Secrets & quests is Secrets
+  // plus Quests. Encounters and Endings keep their own tab, and
+  // the Adventure check is the last tab. The AI panel stays above
+  // the tabs, always visible, and every group still renders on
+  // every pass, hidden ones included, so the AI and the form
+  // collector see all fields. The choice lives in localStorage so
+  // a re-render (AI fill, save, image upload) puts you back on
+  // the tab you were on.
+  var STORY_TABS = [
+    { key: "basics", title: "Basics" },
+    { key: "story", title: "Story" },
+    { key: "places", title: "Places & people" },
+    { key: "encounters", title: "Encounters" },
+    { key: "secrets", title: "Secrets & quests" },
+    { key: "endings", title: "Endings" },
+    { key: "checklist", title: "Checklist" }
+  ];
+  var storyActiveTab = readStoryTabPref();
+  function readStoryTabPref() {
+    var saved = null;
+    try { saved = window.localStorage.getItem("hub-story-tab"); } catch (e) {}
+    var ok = false;
+    STORY_TABS.forEach(function (t) { if (t.key === saved) ok = true; });
+    return ok ? saved : "basics";
+  }
+  function showStoryTab(name) {
+    var ok = false;
+    STORY_TABS.forEach(function (t) { if (t.key === name) ok = true; });
+    if (!ok) name = "basics";
+    storyActiveTab = name;
+    try { window.localStorage.setItem("hub-story-tab", name); } catch (e) {}
+    var editor = $("story-editor");
+    if (!editor) return;
+    editor.querySelectorAll("[data-story-tab]").forEach(function (btn) {
+      var on = btn.getAttribute("data-story-tab") === name;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    editor.querySelectorAll("[data-story-tab-panel]").forEach(function (panel) {
+      panel.classList.toggle("hidden", panel.getAttribute("data-story-tab-panel") !== name);
+    });
+  }
+  function storyScalarGroupHtml(groupKey) {
+    var g = null;
+    STORY_GROUPS.forEach(function (gg) { if (gg.key === groupKey) g = gg; });
+    if (!g) return "";
+    var html = '<h3>' + g.title + '</h3><div class="card">';
+    STORY_SCALAR_FIELDS.forEach(function (f) {
+      if (f.group !== g.key) return;
+      html += storyScalarFieldHtml(f, currentStory);
+    });
+    html += '</div>';
+    return html;
+  }
+
   function blankStory() {
     return {
       id: null, title: "", premise: "", blurb: "",
@@ -4751,21 +4809,45 @@
     html += '<h3>' + escapeHtml(s.title || "Untitled story") + '</h3>';
     html += storyAiPanelHtml();
     html += storySectionSaveHtml();
-    STORY_GROUPS.forEach(function (g) {
-      html += '<h3>' + g.title + '</h3><div class="card">';
-      STORY_SCALAR_FIELDS.forEach(function (f) {
-        if (f.group !== g.key) return;
-        html += storyScalarFieldHtml(f, s);
-      });
-      html += '</div>';
-      if (g.key === "basics") html += storyCoverHtml();
-      html += storySectionSaveHtml();
-    });
-    Object.keys(STORY_LIST_DEFS).forEach(function (key) {
-      html += storyListSectionHtml(key);
-      html += storySectionSaveHtml();
-    });
+    html += '<div class="story-tabs" role="tablist">' + STORY_TABS.map(function (t) {
+      return '<button type="button" class="story-tab" data-story-tab="' + t.key + '" role="tab">' + t.title + '</button>';
+    }).join("") + '</div>';
+    html += '<div class="story-page">';
+    html += '<div class="story-tab-panel" data-story-tab-panel="basics">';
+    html += storyScalarGroupHtml("basics");
+    html += storyCoverHtml();
+    html += storySectionSaveHtml();
+    html += '</div>';
+    html += '<div class="story-tab-panel" data-story-tab-panel="story">';
+    html += storyScalarGroupHtml("story");
+    html += storySectionSaveHtml();
+    html += storyScalarGroupHtml("payoff");
+    html += storySectionSaveHtml();
+    html += '</div>';
+    html += '<div class="story-tab-panel" data-story-tab-panel="places">';
+    html += storyListSectionHtml("locations");
+    html += storySectionSaveHtml();
+    html += storyListSectionHtml("npcs");
+    html += storySectionSaveHtml();
+    html += '</div>';
+    html += '<div class="story-tab-panel" data-story-tab-panel="encounters">';
+    html += storyListSectionHtml("encounters");
+    html += storySectionSaveHtml();
+    html += '</div>';
+    html += '<div class="story-tab-panel" data-story-tab-panel="secrets">';
+    html += storyListSectionHtml("secrets");
+    html += storySectionSaveHtml();
+    html += storyListSectionHtml("quests");
+    html += storySectionSaveHtml();
+    html += '</div>';
+    html += '<div class="story-tab-panel" data-story-tab-panel="endings">';
+    html += storyListSectionHtml("endings");
+    html += storySectionSaveHtml();
+    html += '</div>';
+    html += '<div class="story-tab-panel" data-story-tab-panel="checklist">';
     html += storyChecklistHtml();
+    html += '</div>';
+    html += '</div>';
     // Fix-batch #30: no per-section Save after the Adventure check.
     // It is the last section, and the bottom Save row right below
     // it already serves that spot, so a second button looked like
@@ -4790,6 +4872,13 @@
       editor.addEventListener("input", storyEditorDirtyHandler);
       editor.addEventListener("change", storyEditorDirtyHandler);
     }
+    // Story Creator tabs: tap a tab to show its groups. The
+    // wiring is re-attached on every render, and showStoryTab
+    // puts you back on the tab you were on.
+    editor.querySelectorAll("[data-story-tab]").forEach(function (btn) {
+      btn.addEventListener("click", function () { showStoryTab(btn.getAttribute("data-story-tab")); });
+    });
+    showStoryTab(storyActiveTab);
     editor.querySelectorAll("[data-story-help]").forEach(function (btn) {
       btn.addEventListener("click", function (e) {
         e.stopPropagation();

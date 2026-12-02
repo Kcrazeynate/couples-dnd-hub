@@ -62,6 +62,44 @@ Later phase, not launch: **paid adventures and tipping a creator** (Nathan confi
 - **No key, no block:** a DM with no key gets the manual paste fallback from Decision 3 — clean text to paste into their own AI.
 - The three prompt specs live in DM-STORY-AI-PROMPTS.md: draft fields from prompts, parse a pasted adventure, fill the six-element checklist. The verification flow (DM checks each field, AI flags every guess) is part of Stage 2.
 
+## Edge Function + Vault built (2026-12-01, not yet deployed)
+
+DM tools item 1, the follow-up from the Stage 2 design review. The
+key moves out of the plaintext `ai_connections` column into
+Supabase Vault, and the `gemini-ai` Edge Function is the only path
+that loads it. Status: built, not deployed, not live. Deploy
+runbook: `EDGE-FUNCTION-DEPLOY.md`.
+
+- Function: `supabase/functions/gemini-ai/index.ts` (Deno).
+  Actions: `status`, `generate`, `save_key`, `clear_key`. It
+  checks the caller's JWT, the enabled flag, the paid-host rule,
+  campaign membership when a campaign id is given, and the rate
+  limits, then calls Gemini with the host's key. Model is
+  gemini-3.5-flash-lite. A 429 is never retried; a 503 is retried
+  once after 2 seconds. The key is never logged.
+- Rate limits (generous, in one place in the function): 30 calls
+  per minute and 500 per day, per host account, counted in the
+  `ai_usage_log` table.
+- Paid rule: the check starts OPEN (allow) until subscriptions
+  exist, so Nathan's own key keeps working; it enforces once
+  subscriptions exist. A paying subscriber pays nothing extra.
+- Migration: `migrations/ai-vault-edge-function.sql`. Chunk 1
+  (lines 35-133) runs before the app deploy: Vault reference
+  column, `api_key` nullable, usage log, three Vault wrapper
+  functions granted only to service_role. Chunk 2 (lines 142-146)
+  runs after the app deploy: revokes the browser's read and write
+  on the `api_key` column.
+- App: `app.js` routes story drafting through
+  `db.functions.invoke("gemini-ai")`, and Settings save/clear go
+  through the function too. The browser never reads the key. The
+  direct browser path to Gemini is kept only to validate a freshly
+  typed key in Settings before it is handed to the function. The
+  no-key paste fallback is unchanged.
+- Cutover: Nathan re-saves his key once in Settings, Your AI.
+  Until then the function falls back to the old plaintext copy,
+  so a saved key keeps working. The app change must ship together
+  with the function deploy, never before it.
+
 ## Stage 3 and Stage 4 shipped as v197 (2026-12-01 ~06:30 PT)
 
 - Stage 3: the Start review in the Story Creator warns about any of the six adventure check items that are missing, names them, and nudges toward a fully checked-off list, but the DM starts anyway. Never a hard gate.

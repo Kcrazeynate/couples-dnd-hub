@@ -3942,6 +3942,7 @@
   // and the Account line shows who is signed in.
   function loadSettings() {
     showSettingsTab(readSettingsTabPref());
+    showDiceDesign();
     loadBackgroundTestSection();
     refreshPushDevices();
     refreshAiKeySection();
@@ -10049,6 +10050,31 @@
   // and the 2D roller below is used instead.
   var dice3DStarted = false;
   var dice3DRetries = 0;
+  var diceDesignShown = false;
+  var diceDesignRetries = 0;
+  // The dice Design disclosure lives in Settings (Display tab),
+  // but it was only unhidden and populated by initDice3D, which
+  // runs when the Dice tab loads. Going straight to Settings left
+  // the section with no Design control at all (fix-batch #46).
+  // This shows it and fills the pickers whenever Settings
+  // renders, and initDice3D calls it too, so the pickers are
+  // built exactly once. The dice3d module loads as a deferred
+  // module script, so it retries briefly until it arrives.
+  function showDiceDesign() {
+    if (diceDesignShown) return;
+    if (typeof window.HubDice3D === "undefined" || !window.HubDice3D || !window.HubDice3D.buildPickers) {
+      if (diceDesignRetries < 20) {
+        diceDesignRetries++;
+        setTimeout(showDiceDesign, 250);
+      }
+      return;
+    }
+    var styleSec = $("dice3d-style");
+    if (!styleSec) return;
+    styleSec.classList.remove("hidden");
+    try { window.HubDice3D.buildPickers(); } catch (e) {}
+    diceDesignShown = true;
+  }
   function initDice3D() {
     if (dice3DStarted) return;
     if (typeof window.HubDice3D === "undefined" || !window.HubDice3D || !window.HubDice3D.init) {
@@ -10069,9 +10095,7 @@
     dice3DStarted = true;
     var wrap = $("dice3d-wrap");
     if (wrap) wrap.classList.remove("hidden");
-    var styleSec = $("dice3d-style");
-    if (styleSec) styleSec.classList.remove("hidden");
-    try { window.HubDice3D.buildPickers(); } catch (e) {}
+    showDiceDesign();
   }
 
   function saveRoll(roller, label, result, detail) {

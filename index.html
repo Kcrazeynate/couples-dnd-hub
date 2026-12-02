@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=163">
+<link rel="stylesheet" href="styles.css?v=164">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -623,6 +623,7 @@
       </form>
       <div class="row" data-mode="dm">
         <button type="button" id="next-turn-btn">Next Turn</button>
+        <button type="button" id="reflash-turn-btn">Re-flash turn</button>
         <button type="button" id="clear-battle-btn" class="danger">Clear Battle</button>
       </div>
       <div id="combatants-list" class="list"></div>
@@ -1185,6 +1186,59 @@
     <p class="meta" data-spellbook-sub></p>
     <div data-spellbook-body></div>
   </div>
+  <!-- DM controls (v225): the animation overlay. One element, filled in
+       by showDmAnimation and hidden again after a few seconds. It never
+       takes taps (pointer-events none) so it cannot block the card. -->
+  <div id="dm-anim-overlay" class="dm-anim-overlay hidden" aria-live="polite">
+    <div class="dm-anim-inner" data-dm-anim-inner></div>
+  </div>
+  <!-- DM controls (v225): the DM bar. A floating button (DM only) opens
+       this panel: re-flash the turn highlight, fire a saved animation,
+       or build a new one. -->
+  <button type="button" id="dm-btn" class="dm-float-btn hidden" aria-label="DM controls" aria-expanded="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 21 18 9" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round"/><path d="M14 3l7 7" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round"/><path d="M9 4l1.5 3L14 8.5 11 10l-1.5 3L8 10 5 8.5 8.5 7z" fill="#f0c96a"/></svg>
+  </button>
+  <div id="dm-panel" class="dm-panel hidden" aria-label="DM controls">
+    <div class="dm-panel-top">
+      <h2>DM controls</h2>
+      <button type="button" class="small" data-dm-close>Close</button>
+    </div>
+    <p class="meta">Fire a moment for the whole table. The turn highlight and the XP, gold, and damage animations fire on their own; these are the ones you send by hand. Pick one player to play it only on their screen; the log still shows it to the whole table so everyone can verify it happened.</p>
+    <div class="field">
+      <label for="dm-send-to">Send to</label>
+      <select id="dm-send-to">
+        <option value="">Everyone at the table</option>
+      </select>
+    </div>
+    <div class="row">
+      <button type="button" id="dm-reflash-btn">Re-flash turn</button>
+    </div>
+    <h3>Your animations</h3>
+    <div data-dm-list></div>
+    <h3>New animation</h3>
+    <div class="field">
+      <label for="dm-anim-name">Name</label>
+      <input type="text" id="dm-anim-name" placeholder="e.g. The ground shakes" maxlength="60">
+    </div>
+    <div class="field">
+      <label for="dm-anim-text">Words shown</label>
+      <input type="text" id="dm-anim-text" placeholder="e.g. The ground shakes!" maxlength="120">
+    </div>
+    <div class="field">
+      <label for="dm-anim-effect">Look</label>
+      <select id="dm-anim-effect">
+        <option value="gold">Gold</option>
+        <option value="damage">Red pulse</option>
+        <option value="heal">Green glow</option>
+        <option value="slot">Blue shimmer</option>
+        <option value="levelup">Gold burst</option>
+        <option value="sparkle">Sparkle</option>
+      </select>
+    </div>
+    <div class="row">
+      <button type="button" id="dm-anim-save">Save animation</button>
+    </div>
+  </div>
   <div id="pinned-btns" class="pinned-btns" aria-label="Pinned buttons"></div>
   <button type="button" id="music-btn" class="music-float-btn" aria-label="Music controls" aria-expanded="false">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l10-2v11" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/><circle cx="16.5" cy="15" r="2.5" fill="none" stroke="#f0c96a" stroke-width="1.8"/></svg>
@@ -1548,6 +1602,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=223"></script>
+<script src="app.js?v=224"></script>
 </body>
 </html>

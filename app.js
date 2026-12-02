@@ -1902,6 +1902,10 @@
       btn.setAttribute("aria-label", previewMode ? "Back to my view" : "Preview as visitor");
       btn.setAttribute("aria-pressed", previewMode ? "true" : "false");
     }
+    // DM controls (v225): the DM bar button shows only for a signed-in
+    // DM, same as the preview toggle.
+    var dmBtn = $("dm-btn");
+    if (dmBtn) dmBtn.classList.toggle("hidden", !currentUser || !isDm());
   }
 
   function enterPreview() {
@@ -9571,6 +9575,367 @@
     }
     return ordinal(lvl) + " " + pips;
   }
+
+  // ---------- DM controls: animations (v225) ----------
+  //
+  // One overlay, one animation at a time, queued. showDmAnimation takes
+  // { text, effect } where effect is one of gold, damage, heal, levelup,
+  // slot, item, down, turn, xp, sparkle. The overlay never takes taps.
+  // Automatic animations fire from the character_changes and battle_state
+  // Realtime rows; DM-fired ones (custom list, turn re-flash) arrive
+  // through dm_events. All of them land here.
+  var dmAnimQueue = [];
+  var dmAnimShowing = false;
+  var dmAnimTimer = null;
+
+  function showDmAnimation(opts) {
+    if (!opts || !opts.text) return;
+    dmAnimQueue.push(opts);
+    if (!dmAnimShowing) runDmAnimationQueue();
+  }
+
+  function runDmAnimationQueue() {
+    if (dmAnimShowing) return;
+    var next = dmAnimQueue.shift();
+    if (!next) return;
+    var overlay = $("dm-anim-overlay");
+    var inner = overlay ? overlay.querySelector("[data-dm-anim-inner]") : null;
+    if (!overlay || !inner) { dmAnimShowing = false; return; }
+    dmAnimShowing = true;
+    inner.textContent = next.text;
+    inner.className = "dm-anim-inner dm-anim-" + (next.effect || "gold");
+    overlay.classList.remove("hidden");
+    // The keyframe fades the banner out; hide the overlay just after.
+    var ms = (next.effect === "levelup" || next.effect === "down" || next.effect === "turn") ? 3600 : 3000;
+    if (dmAnimTimer) clearTimeout(dmAnimTimer);
+    dmAnimTimer = setTimeout(function () {
+      overlay.classList.add("hidden");
+      dmAnimShowing = false;
+      dmAnimTimer = null;
+      runDmAnimationQueue();
+    }, ms);
+  }
+
+  // A character change row just arrived over Realtime. Reload the cards
+  // (as before) and animate the change on every screen.
+  function onCharacterChange(payload) {
+    loadCharacters();
+    loadHomeParty();
+    if (!payload || payload.eventType !== "INSERT" || !payload.new) return;
+    var anim = characterChangeAnimation(payload.new);
+    if (anim) showDmAnimation(anim);
+  }
+
+  function charNameById(id) {
+    if (!id) return "";
+    var keys = Object.keys(charByPlayer || {});
+    for (var i = 0; i < keys.length; i++) {
+      var c = charByPlayer[keys[i]];
+      if (c && c.id === id) return c.name || "";
+    }
+    return "";
+  }
+
+  function characterChangeAnimation(row) {
+    var kind = row.kind;
+    var amount = row.amount;
+    var name = charNameById(row.character_id);
+    var detail = String(row.detail || "").replace(/^Log: /, "");
+    var text = "";
+    var effect = "";
+    if (kind === "xp" && amount) {
+      text = (name ? name + " " : "") + (amount > 0 ? "+" : "") + amount + " XP";
+      effect = "xp";
+    } else if (kind === "gold" && amount) {
+      text = (name ? name + " " : "") + (amount > 0 ? "+" : "") + amount + " GP";
+      effect = "gold";
+    } else if (kind === "hp" && amount) {
+      if (amount < 0 && row.meta && row.meta.hp_to === 0) {
+        text = (name ? name + " " : "") + "is down!";
+        effect = "down";
+      } else if (amount < 0) {
+        text = (name ? name + " " : "") + amount + " HP";
+        effect = "damage";
+      } else {
+        text = (name ? name + " " : "") + "+" + amount + " HP";
+        effect = "heal";
+      }
+    } else if (kind === "level" && amount) {
+      text = (name ? name + " " : "") + "is now level " + amount + "!";
+      effect = "levelup";
+    } else if (kind === "item") {
+      text = (name ? name + " " : "") + detail;
+      effect = "item";
+    } else if (kind === "slot") {
+      text = (name ? name + " — " : "") + detail;
+      effect = "slot";
+    } else {
+      return null;
+    }
+    if (!text) return null;
+    return { text: text, effect: effect };
+  }
+
+  // A dm_events row just arrived over Realtime. A custom animation
+  // plays for everyone in the campaign, or only on the client of the
+  // player of the character it was sent to. The row itself stays
+  // readable in the log by every campaign member, so the table can
+  // verify it happened; a targeted send is not a secret. A turn
+  // re-flash plays only for the player whose character holds that turn.
+  function onDmEvent(payload) {
+    if (!payload || payload.eventType !== "INSERT" || !payload.new) return;
+    var row = payload.new;
+    if (row.kind === "turn") {
+      if (!row.target_combatant) return;
+      var cur = null;
+      for (var i = 0; i < combatants.length; i++) {
+        if (combatants[i].id === row.target_combatant) { cur = combatants[i]; break; }
+      }
+      if (!cur) return;
+      var ch = charForCombatant(cur);
+      if (ch && ch.player === myPlayerKey()) {
+        showDmAnimation({ text: "Your turn!", effect: "turn" });
+      }
+      return;
+    }
+    if (row.kind === "custom" && row.text) {
+      if (row.target_character && row.target_character !== myCharacterId()) return;
+      showDmAnimation({ text: row.text, effect: row.effect || "gold" });
+    }
+  }
+
+  // My character's row id in this campaign, or null. The targeted
+  // animation check uses it: a custom event sent to one character
+  // shows only on that character's player's screen.
+  function myCharacterId() {
+    var me = myPlayerKey();
+    if (!me) return null;
+    var c = (charByPlayer || {})[me];
+    return c ? c.id : null;
+  }
+
+  // A readable label for a character in a list, for the DM to pick
+  // from. First name plus last initial; when that still matches more
+  // than one character in the list, a number is added. The background
+  // code uses the character ID; the DM never sees one.
+  function disambiguatedLabel(c, chars) {
+    var parts = String(c.name || "").trim().split(/\s+/);
+    var first = parts[0] || "";
+    var lastInitial = parts.length > 1 ? parts[parts.length - 1].charAt(0).toUpperCase() + "." : "";
+    var base = lastInitial ? first + " " + lastInitial : first;
+    var same = (chars || []).filter(function (x) {
+      var xp = String(x.name || "").trim().split(/\s+/);
+      var xf = xp[0] || "";
+      var xl = xp.length > 1 ? xp[xp.length - 1].charAt(0).toUpperCase() + "." : "";
+      var xb = xl ? xf + " " + xl : xf;
+      return xb === base;
+    });
+    if (same.length <= 1) return base;
+    return base + " " + (same.indexOf(c) + 1);
+  }
+
+  // Battle state just arrived over Realtime. Reload the tracker; the
+  // turn flash itself runs at the end of loadCombatants, once the new
+  // state is in hand.
+  function onBattleState() {
+    loadCombatants();
+  }
+
+  // Green turn highlight. Fires when the turn changes to my character.
+  // lastTurnKey is combatant + round, so a plain reload does not
+  // re-flash; the first load sets it silently. Combatants carry no
+  // player column, they link to characters by name, so the match runs
+  // through charForCombatant (the reverse of combatantForChar).
+  var lastTurnKey = null;
+
+  function charForCombatant(combatant) {
+    if (!combatant) return null;
+    // The ID link is exact: the combatant points at one character row,
+    // so two same-named characters never collide. A gamer tag would
+    // work too (it is unique), but the user can change it; the row ID
+    // never changes.
+    if (combatant.character_id) {
+      var keys = Object.keys(charByPlayer || {});
+      for (var i = 0; i < keys.length; i++) {
+        var c = charByPlayer[keys[i]];
+        if (c && c.id === combatant.character_id) return c;
+      }
+      return null;
+    }
+    // Fallback for older combatants, created before the link existed:
+    // match by name, and only for party-side combatants. An enemy or
+    // NPC named like a player must never highlight that player, and a
+    // null character_id can also mean a deleted character, so the
+    // fallback is legacy-only in intent: party side, one match, or
+    // nothing. Skip the match rather than guessing when two characters
+    // share the name.
+    if (!combatant.name || combatant.side !== "party") return null;
+    var n = normCombatName(combatant.name);
+    if (!n) return null;
+    var nkeys = Object.keys(charByPlayer || {});
+    var match = null;
+    for (var j = 0; j < nkeys.length; j++) {
+      var nc = charByPlayer[nkeys[j]];
+      if (!nc || !nc.name) continue;
+      var cn = String(nc.name).toLowerCase();
+      var hit = (cn.indexOf(n) !== -1 || n.indexOf(cn.split(" ")[0]) !== -1) || (n === "sylvie" && nc.player === "angela");
+      if (!hit) continue;
+      if (match) return null;
+      match = nc;
+    }
+    return match;
+  }
+
+  function maybeFlashTurn() {
+    if (!battleStateReady || !battleState.current_combatant_id) return;
+    var key = battleState.current_combatant_id + "|" + battleState.round;
+    if (lastTurnKey === null) { lastTurnKey = key; return; }
+    if (key === lastTurnKey) return;
+    lastTurnKey = key;
+    var me = myPlayerKey();
+    var cur = null;
+    for (var i = 0; i < combatants.length; i++) {
+      if (combatants[i].id === battleState.current_combatant_id) { cur = combatants[i]; break; }
+    }
+    if (!cur) return;
+    var ch = charForCombatant(cur);
+    if (ch && ch.player === me) {
+      showDmAnimation({ text: "Your turn!", effect: "turn" });
+    }
+  }
+
+  // ---------- DM controls: firing and the saved list (v225) ----------
+  //
+  // These are top-level on purpose (see the v223 scope lesson): the
+  // battle tracker button, the DM panel, and the Realtime handlers all
+  // call them, and the panel open/close lives in initApp. Firing goes
+  // through the narrow RPCs (chunk 2), never a direct insert: the RPC
+  // checks the caller is the current DM, finds the preset or combatant
+  // in that campaign, and copies the text and effect from the row.
+  var dmAnimations = [];
+
+  async function fireDmAnimation(anim) {
+    if (!anim) return false;
+    if (!configured || !currentUser) return false;
+    if (!isDm()) return false;
+    var targetSel = $("dm-send-to");
+    var target = targetSel ? (targetSel.value || null) : null;
+    var res = await db.rpc("fire_dm_animation", {
+      p_campaign_id: campaignId(),
+      p_animation_id: anim.id,
+      p_target_character_id: target
+    });
+    if (res.error) {
+      alert("Could not send that. " + (res.error.message || ""));
+      return false;
+    }
+    return true;
+  }
+
+  async function reflashTurn() {
+    if (!battleStateReady || !battleState.current_combatant_id) {
+      alert("No turn to re-flash right now.");
+      return;
+    }
+    var cur = null;
+    for (var i = 0; i < combatants.length; i++) {
+      if (combatants[i].id === battleState.current_combatant_id) { cur = combatants[i]; break; }
+    }
+    if (!cur) {
+      alert("No turn to re-flash right now.");
+      return;
+    }
+    if (!configured || !currentUser) return;
+    if (!isDm()) return;
+    var res = await db.rpc("reflash_dm_turn", {
+      p_campaign_id: campaignId(),
+      p_combatant_id: cur.id
+    });
+    if (res.error) {
+      alert("Could not send that. " + (res.error.message || ""));
+    }
+  }
+
+  async function loadDmAnimations() {
+    if (!configured || !currentUser) { dmAnimations = []; renderDmPanel(); return; }
+    var res = await db.from("dm_animations").select("*").eq("campaign_id", campaignId()).eq("owner_id", currentUser.id).order("created_at", { ascending: true });
+    if (res.error) { dmAnimations = []; renderDmPanel(); return; }
+    dmAnimations = res.data || [];
+    renderDmPanel();
+  }
+
+  function renderDmPanel() {
+    var panel = $("dm-panel");
+    if (!panel) return;
+    // The "Send to" dropdown: everyone, or one character. The options
+    // show readable names (first name plus last initial, then a number
+    // when those still match); the value is the character ID.
+    var sendTo = $("dm-send-to");
+    if (sendTo) {
+      var chars = Object.keys(charByPlayer || {}).map(function (k) { return charByPlayer[k]; });
+      var prev = sendTo.value || "";
+      var opts = '<option value="">Everyone at the table</option>';
+      chars.forEach(function (c) {
+        opts += '<option value="' + c.id + '">' + escapeHtml(disambiguatedLabel(c, chars)) + '</option>';
+      });
+      sendTo.innerHTML = opts;
+      if (prev) sendTo.value = prev;
+    }
+    var list = panel.querySelector("[data-dm-list]");
+    if (!list) return;
+    if (!dmAnimations.length) {
+      list.innerHTML = '<p class="meta">No saved animations yet. Build one below.</p>';
+      return;
+    }
+    list.innerHTML = dmAnimations.map(function (a) {
+      return '<div class="dm-anim-row">' +
+        '<button type="button" class="dm-anim-fire" data-dm-fire="' + a.id + '">' + escapeHtml(a.name) + '</button>' +
+        '<button type="button" class="small" data-dm-delete="' + a.id + '" aria-label="Delete ' + escapeHtml(a.name) + '">Delete</button>' +
+        '</div>';
+    }).join("");
+    list.querySelectorAll("[data-dm-fire]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var anim = null;
+        for (var i = 0; i < dmAnimations.length; i++) {
+          if (dmAnimations[i].id === btn.dataset.dmFire) { anim = dmAnimations[i]; break; }
+        }
+        fireDmAnimation(anim);
+      });
+    });
+    list.querySelectorAll("[data-dm-delete]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        if (!confirm("Delete this animation?")) return;
+        await db.from("dm_animations").delete().eq("id", btn.dataset.dmDelete);
+        loadDmAnimations();
+      });
+    });
+  }
+
+  async function saveDmAnimation() {
+    if (!configured || !currentUser) return;
+    if (!isDm()) return;
+    var name = ($("dm-anim-name").value || "").trim();
+    var text = ($("dm-anim-text").value || "").trim();
+    var effect = $("dm-anim-effect").value || "gold";
+    if (!name || !text) {
+      alert("Give the animation a name and the words it shows.");
+      return;
+    }
+    var res = await db.from("dm_animations").insert({
+      campaign_id: campaignId(),
+      owner_id: currentUser.id,
+      name: name,
+      text: text,
+      effect: effect
+    });
+    if (res.error) {
+      alert("Could not save that animation. " + (res.error.message || ""));
+      return;
+    }
+    $("dm-anim-name").value = "";
+    $("dm-anim-text").value = "";
+    loadDmAnimations();
+  }
   // How many leveled spells are equipped right now (cantrips excluded).
   function preparedCount(c) {
     var parsed = parseSpellLines(textLines(c.spells));
@@ -11539,6 +11904,9 @@
     }
     applyBackground();
     updateMapView();
+    // DM controls (v225): the green turn highlight fires here, once
+    // the new battle state is in hand.
+    maybeFlashTurn();
   }
 
   function renderCombatants() {
@@ -11722,6 +12090,25 @@
     return null;
   }
 
+  // The same name match, but only when exactly one character matches.
+  // Used when a combatant is created, so its character_id points at
+  // one character and never at the wrong one of two same-named ones.
+  function findPlayerCharUnique(name) {
+    var n = normCombatName(name);
+    if (!n) return null;
+    var chars = Object.keys(charByPlayer).map(function (k) { return charByPlayer[k]; });
+    var match = null;
+    for (var i = 0; i < chars.length; i++) {
+      var cn = String(chars[i].name || "").toLowerCase();
+      if (!cn) continue;
+      var hit = (cn.indexOf(n) !== -1 || n.indexOf(cn.split(" ")[0]) !== -1) || (n === "sylvie" && chars[i].player === "angela");
+      if (!hit) continue;
+      if (match) return null;
+      match = chars[i];
+    }
+    return match;
+  }
+
   function rollD20() { return 1 + Math.floor(Math.random() * 20); }
 
   async function autofillCombatant() {
@@ -11791,6 +12178,12 @@
       side: $("combatant-side").value,
       note: $("combatant-note").value.trim()
     };
+    // DM controls (v225): link the combatant to its character by ID
+    // when the name matches exactly one player character, so the turn
+    // highlight matches by ID and two same-named characters never
+    // collide. Enemies, NPCs, and ambiguous names leave it null.
+    var pc = findPlayerCharUnique(name);
+    if (pc) row.character_id = pc.id;
     var res = await db.from("combatants").insert(row);
     if (res.error) {
       alert("Could not add the combatant. Check the connection and try again.");
@@ -13740,26 +14133,36 @@
       // A combatant change refreshes the cards too, so the in-combat
       // HP and the card HP buttons follow the tracker.
       characters: function () { loadCharacters(); loadHomeParty(); },
-      character_changes: function () { loadCharacters(); loadHomeParty(); },
+      character_changes: onCharacterChange,
       quests: loadQuests,
       npcs: loadNpcs,
       rolls: refreshRollsList,
       combatants: function () { loadCombatants(); loadCharacters(); loadHomeParty(); },
-      battle_state: loadCombatants,
+      battle_state: onBattleState,
       music_state: loadMusicState,
       maps: loadMaps,
       map_cells: loadMapView,
       map_markers: loadMapView,
       party_locations: function () { loadPartyLocations(); loadCurrentArea(); },
-      area_markers: loadAreaMarkers
+      area_markers: loadAreaMarkers,
+      // DM controls (v225): a fired animation. The row carries the
+      // text and effect, so the render needs nothing else.
+      dm_events: onDmEvent
     };
     liveChannel = db.channel("hub-live");
+    // DM controls (v225): dm_events is INSERT-only for playback, so
+    // the ON DELETE SET NULL flip on an old row (when a preset is
+    // deleted) never replays it as a new animation.
+    var tableEvents = { dm_events: ["INSERT"] };
     Object.keys(tables).forEach(function (table) {
-      ["INSERT", "UPDATE", "DELETE"].forEach(function (event) {
+      var events = tableEvents[table] || ["INSERT", "UPDATE", "DELETE"];
+      events.forEach(function (event) {
         // Only this campaign's rows: another campaign's changes must
-        // not reload our data (see PHASE-1-DESIGN.md, Step 2).
-        liveChannel.on("postgres_changes", { event: event, schema: "public", table: table, filter: "campaign_id=eq." + campaignId() }, function () {
-          tables[table]();
+        // not reload our data (see PHASE-1-DESIGN.md, Step 2). The
+        // payload is passed through so the DM-controls handlers can
+        // animate the exact row that just arrived (v225).
+        liveChannel.on("postgres_changes", { event: event, schema: "public", table: table, filter: "campaign_id=eq." + campaignId() }, function (payload) {
+          tables[table](payload);
         });
       });
     });
@@ -13989,6 +14392,7 @@
         closeMusicPanel();
         closeAiChatPanel();
         closeSpellbookPanel();
+        closeDmPanel();
         navMenu.classList.remove("hidden");
         menuBackdrop.classList.remove("hidden");
         menuBtn.classList.add("open");
@@ -14008,16 +14412,16 @@
       }
     }
     menuBtn.addEventListener("click", toggleMenu);
-    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); });
+    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); }
+      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); }
     });
 
     // Buttons with no data-tab (Sign out) get their own handlers
     // below; they are not tabs.
     document.querySelectorAll(".tab-btn").forEach(function (btn) {
       if (!btn.dataset.tab) return;
-      btn.addEventListener("click", function () { switchTab(btn.dataset.tab); closeMenu(); closeSpellbookPanel(); });
+      btn.addEventListener("click", function () { switchTab(btn.dataset.tab); closeMenu(); closeSpellbookPanel(); closeDmPanel(); });
     });
 
     // Home tab quick buttons: Board, Dice, Maps, Campaign Log.
@@ -14043,7 +14447,7 @@
     // closes the menu (if open) and jumps to the Dice tab.
     var diceBtn = $("dice-btn");
     if (diceBtn) {
-      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); });
+      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); });
     }
 
     // A smaller floating button to the left of the hamburger button,
@@ -14058,7 +14462,7 @@
       // the campaign view first. Without it, tapping home from the
       // profile view only reloaded the profile view, so the button
       // looked dead. Same pattern the campaign card tap uses.
-      homeBtn.addEventListener("click", function () { setHomeView("campaign"); switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); });
+      homeBtn.addEventListener("click", function () { setHomeView("campaign"); switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); });
     }
 
     // ---------- floating music button ----------
@@ -14088,6 +14492,7 @@
         closeMenu();
         closeAiChatPanel();
         closeSpellbookPanel();
+        closeDmPanel();
         musicPanel.classList.remove("hidden");
         if (menuBackdrop) menuBackdrop.classList.remove("hidden");
         if (musicBtn) {
@@ -14123,6 +14528,7 @@
       closeMenu();
       closeMusicPanel();
       closeSpellbookPanel();
+      closeDmPanel();
       aiChatPanel.classList.remove("hidden");
       if (menuBackdrop) menuBackdrop.classList.remove("hidden");
       loadAiChat();
@@ -14225,6 +14631,7 @@
       closeMenu();
       closeMusicPanel();
       closeAiChatPanel();
+      closeDmPanel();
       spellbookPanel.classList.remove("hidden");
       if (menuBackdrop) menuBackdrop.classList.remove("hidden");
     }
@@ -14239,6 +14646,43 @@
     document.addEventListener("spellbook-changed", function (e) {
       if (e.detail && e.detail.player && spellbookPlayer === e.detail.player) renderSpellbookPanel(e.detail.player);
     });
+
+    // ---------- DM controls panel (v225) ----------
+    // A floating button (DM only) opens the DM bar: re-flash the turn
+    // highlight, fire a saved animation, or build a new one. One popup
+    // at a time, like the other panels.
+    var dmPanel = $("dm-panel");
+    var dmBtn = $("dm-btn");
+    function closeDmPanel() {
+      if (!dmPanel) return;
+      dmPanel.classList.add("hidden");
+      if (dmBtn) dmBtn.setAttribute("aria-expanded", "false");
+      if (menuBackdrop) menuBackdrop.classList.add("hidden");
+    }
+    function openDmPanel() {
+      if (!dmPanel) return;
+      closeMenu();
+      closeMusicPanel();
+      closeAiChatPanel();
+      closeSpellbookPanel();
+      loadDmAnimations();
+      dmPanel.classList.remove("hidden");
+      if (dmBtn) dmBtn.setAttribute("aria-expanded", "true");
+      if (menuBackdrop) menuBackdrop.classList.remove("hidden");
+    }
+    if (dmBtn) {
+      dmBtn.addEventListener("click", function () {
+        if (dmPanel.classList.contains("hidden")) openDmPanel();
+        else closeDmPanel();
+      });
+    }
+    document.querySelectorAll("[data-dm-close]").forEach(function (btn) {
+      btn.addEventListener("click", function () { closeDmPanel(); });
+    });
+    var dmReflashBtn = $("dm-reflash-btn");
+    if (dmReflashBtn) dmReflashBtn.addEventListener("click", function () { reflashTurn(); });
+    var dmSaveBtn = $("dm-anim-save");
+    if (dmSaveBtn) dmSaveBtn.addEventListener("click", function () { saveDmAnimation(); });
 
     // ---------- Pinned buttons ----------
     // A small registry of actions that can live as floating buttons
@@ -14569,6 +15013,7 @@
     $("combatant-name").addEventListener("change", autofillCombatant);
     $("combatant-roll-init-btn").addEventListener("click", rollInitiative);
     $("next-turn-btn").addEventListener("click", nextTurn);
+    $("reflash-turn-btn").addEventListener("click", reflashTurn);
     $("clear-battle-btn").addEventListener("click", clearBattle);
     $("map-view-world").addEventListener("click", function () {
       mapViewOverride = "world";
@@ -14609,6 +15054,7 @@
         closeMusicPanel();
         closeAiChatPanel();
         closeSpellbookPanel();
+        closeDmPanel();
         if (previewMode) exitPreview();
         else enterPreview();
       });

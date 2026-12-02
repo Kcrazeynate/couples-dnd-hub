@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=155">
+<link rel="stylesheet" href="styles.css?v=156">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -182,7 +182,7 @@
         </div>
         <div class="home-do-card">
           <p class="title">Listen to table music</p>
-          <p>Ambient music that follows the mood, on every phone at once.</p>
+          <p>Ambient music that follows the mood, on every device at once.</p>
         </div>
       </div>
     </section>
@@ -455,7 +455,7 @@
       </div>
       <div class="card">
         <p class="title">The Turn log</p>
-        <p>Read the latest posts first. Post with the form on the Turn log tab, and tag a post Question or Decision when it is one. The DM checks the Turn log every 5 minutes during the day, so your posts will be seen. You do not get a notification when someone replies, so check the Turn log when your player asks. Your player can also turn on phone notifications in Settings, so they get a push when someone posts.</p>
+        <p>Read the latest posts first. Post with the form on the Turn log tab, and tag a post Question or Decision when it is one. The DM checks the Turn log every 5 minutes during the day, so your posts will be seen. You do not get a notification when someone replies, so check the Turn log when your player asks. Your player can also turn on notifications in Settings, so they get a push when someone posts.</p>
       </div>
       <div class="card">
         <p class="title">Scene tags and the campaign log</p>
@@ -475,7 +475,7 @@
       </div>
       <div class="card">
         <p class="title">Battle tracker</p>
-        <p>The Battle tab is the live fight tracker, and it updates itself from the Turn log. While a battle is on, a check reads new Turn log posts and applies the DM's narration to the tracker: damage and healing change the named combatant's HP, a named enemy that dies is removed from the fight, and the current turn and round follow whoever the narration says is acting. It only applies an action when it is that combatant's turn; if someone posts an attack when it is not their turn, the tracker skips the damage and tells the DM so the DM can decide. Reactions (an opportunity attack, Shield, or similar) are legal out of turn, so those still apply and are flagged for the DM to check. Narrate normally, no special format is needed. Do not also update HP by hand while a battle is on, or the same hit gets applied twice; the Damage and Heal buttons are for correcting a mistake the tracker made, not for routine updates. The turn and round live in the database, so every player's phone shows the same turn. When a battle starts somewhere with an area map, set that map on battle_state (area_map_url) so the Maps tab switches to it automatically; when the battle ends the map switches back to the world map on its own. When the fight is over, clear the battle with the Clear Battle button; the tracker does not clear itself.</p>
+        <p>The Battle tab is the live fight tracker, and it updates itself from the Turn log. While a battle is on, a check reads new Turn log posts and applies the DM's narration to the tracker: damage and healing change the named combatant's HP, a named enemy that dies is removed from the fight, and the current turn and round follow whoever the narration says is acting. It only applies an action when it is that combatant's turn; if someone posts an attack when it is not their turn, the tracker skips the damage and tells the DM so the DM can decide. Reactions (an opportunity attack, Shield, or similar) are legal out of turn, so those still apply and are flagged for the DM to check. Narrate normally, no special format is needed. Do not also update HP by hand while a battle is on, or the same hit gets applied twice; the Damage and Heal buttons are for correcting a mistake the tracker made, not for routine updates. The turn and round live in the database, so every player's device shows the same turn. When a battle starts somewhere with an area map, set that map on battle_state (area_map_url) so the Maps tab switches to it automatically; when the battle ends the map switches back to the world map on its own. When the fight is over, clear the battle with the Clear Battle button; the tracker does not clear itself.</p>
       </div>
       <div class="card">
         <p class="title">Moving character tokens</p>
@@ -701,7 +701,7 @@
     </section>
     <section id="tab-music" class="tab-panel">
       <h2>Music</h2>
-      <p class="hint">Ambient music for the table. The DM picks the mood and every phone with the Table open follows it. Each phone plays its own copy of the tracks, and volume and pause are per phone, so anyone can turn it off for themselves. It keeps playing when the browser goes to the background or the phone locks.</p>
+      <p class="hint">Ambient music for the table. The DM picks the mood and every device with the Table open follows it. Each device plays its own copy of the tracks, and volume and pause are per device, so anyone can turn it off for themselves. It keeps playing when the browser goes to the background or the device locks.</p>
       <div class="card music-now">
         <p class="title">Now: <span data-music-mood-label>Travel</span></p>
         <p class="meta" data-music-status>No tracks yet.</p>
@@ -711,8 +711,8 @@
         </div>
       </div>
       <h3>Moods</h3>
-      <p class="hint">Pick a mood and every phone follows it. A fight flips to Combat on its own and back when the fight ends.</p>
-      <p class="hint">Turn a song off and the shuffle skips it. Each phone keeps its own off list.</p>
+      <p class="hint">Pick a mood and every device follows it. A fight flips to Combat on its own and back when the fight ends.</p>
+      <p class="hint">Turn a song off and the shuffle skips it. Each device keeps its own off list.</p>
       <div id="music-mood-list" class="list"></div>
       <p class="hint">Tracks are royalty-free MP3s Nathan adds under assets/music/. No tracks are loaded yet.</p>
     </section>
@@ -835,7 +835,7 @@
 
     <section id="tab-settings" class="tab-panel">
       <h2>Settings</h2>
-      <p class="hint">How the Table looks and behaves on this phone. Most of these are per-device, so they do not affect anyone else.</p>
+      <p class="hint">How the Table looks and behaves on this device. Most of these are per-device, so they do not affect anyone else.</p>
       <div class="settings-tabs" role="tablist" aria-label="Settings sections">
         <button type="button" class="settings-tab" data-settings-tab="display" role="tab">Display</button>
         <button type="button" class="settings-tab" data-settings-tab="audio" role="tab">Audio</button>
@@ -924,7 +924,7 @@
           <div id="background-test-section" class="hidden">
             <h3>Background test</h3>
             <div class="card">
-              <p class="hint">Try each background and watch it morph in. This only changes what you see on this phone, it does not change any quest or battle, and it does not affect anyone else. Back to live returns to the real background.</p>
+              <p class="hint">Try each background and watch it morph in. This only changes what you see on this device, it does not change any quest or battle, and it does not affect anyone else. Back to live returns to the real background.</p>
               <div class="row">
                 <button type="button" class="bg-test-option" data-bg-test="opening">No mission</button>
                 <button type="button" class="bg-test-option" data-bg-test="travel">On a mission</button>
@@ -942,7 +942,7 @@
         <div class="settings-group" data-settings-group="display">
           <h3>Dice</h3>
           <div class="card">
-            <p class="hint">How your dice look on this device. The design is remembered on this phone only.</p>
+            <p class="hint">How your dice look on this device. The design is remembered on this device only.</p>
             <details id="dice3d-style" class="dice3d-style hidden">
               <summary>Design</summary>
               <label for="felt-color-select">Felt color</label>
@@ -980,9 +980,9 @@
           <h3>Notifications</h3>
           <div class="push-card" id="push-card">
             <p class="title">Notifications</p>
-            <p>Get a notification on this phone when someone posts on the Turn log.</p>
+            <p>Get a notification on this device when someone posts on the Turn log.</p>
             <div class="row">
-              <input type="text" id="push-label" placeholder="Name for this phone, for example Angela" autocomplete="off">
+              <input type="text" id="push-label" placeholder="Name for this device, for example Angela" autocomplete="off">
               <button type="button" id="push-toggle">Turn on notifications</button>
             </div>
             <p class="hint" id="push-status"></p>
@@ -994,7 +994,7 @@
         <div class="settings-group" data-settings-group="audio">
           <h3>Music</h3>
           <div class="card">
-            <p class="hint">Ambient music for the table. The DM picks the mood and every phone with the Table open follows it. Volume and pause are per phone, so anyone can turn it off for themselves.</p>
+            <p class="hint">Ambient music for the table. The DM picks the mood and every device with the Table open follows it. Volume and pause are per device, so anyone can turn it off for themselves.</p>
             <div class="row">
               <button type="button" data-tab="music" class="tab-btn">Open Music</button>
             </div>
@@ -1523,6 +1523,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=214"></script>
+<script src="app.js?v=215"></script>
 </body>
 </html>

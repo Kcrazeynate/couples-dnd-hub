@@ -13019,6 +13019,22 @@
       btn.addEventListener("click", function () { showSettingsTab(btn.dataset.settingsTab); });
     });
 
+    // Tab rows on a PC (fix-batch #48): the rows scroll by swipe
+    // on a phone, but a mouse wheel scrolls the page vertically
+    // instead of moving the row sideways, and the scrollbar was
+    // hidden, so the last tab could not be reached. A vertical
+    // wheel over either tab row moves that row sideways. Delegated
+    // on the document because the Story Creator tabs are rebuilt
+    // on every editor render. Only when the row actually overflows,
+    // so a wheel over a row that fits still scrolls the page.
+    document.addEventListener("wheel", function (e) {
+      if (!e.deltaY || e.deltaX) return;
+      var row = e.target && e.target.closest ? e.target.closest(".settings-tabs, .story-tabs") : null;
+      if (!row || row.scrollWidth <= row.clientWidth) return;
+      e.preventDefault();
+      row.scrollLeft += e.deltaY;
+    }, { passive: false });
+
     // ---------- hub modes: View / Interact / Dungeon Master ----------
     // View hides every input (anything tagged data-mode). Interact shows
     // the player inputs. Dungeon Master adds the Map and NPC management

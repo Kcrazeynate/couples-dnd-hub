@@ -4107,9 +4107,6 @@
         return;
       }
     }
-    // Switching tabs closes the floating panels (v223: the spellbook
-    // joins the AI Chat and music panels here).
-    closeSpellbookPanel();
     document.querySelectorAll(".tab-btn").forEach(function (b) {
       b.classList.toggle("active", b.dataset.tab === name);
     });
@@ -9548,6 +9545,32 @@
     if (key === "ranger") return SPELLS_KNOWN_RANGER[lvl - 1];
     return null;
   }
+  // The counter's label matches how the class gets its spells (v223,
+  // Nathan's call: keep the D&D rule, make the card clearer). Known
+  // casters (bard, sorcerer, warlock, ranger) learn a fixed list, so
+  // it reads "Spells Known"; prepared casters (cleric, druid, wizard,
+  // paladin) choose each day, so it reads "Prepared". That is the
+  // spells she knows; the slot line is how many casts she has left.
+  function preparedLabel(c) {
+    var key = classKey(c.class);
+    if (key === "bard" || key === "sorcerer" || key === "warlock" || key === "ranger") return "Spells Known";
+    if (key === "cleric" || key === "druid" || key === "wizard" || key === "paladin") return "Prepared";
+    return null;
+  }
+  // Slot pips (v224, Nathan): the slots a character has left show as
+  // squares, filled light blue while the slot is there, emptying out
+  // as she casts. The reverse of death saves, which fill in as they
+  // happen; these start full and drain. Display only, not a button:
+  // spending a slot still goes through the Cast picker, so it is logged.
+  function slotPipsHtml(lvl, total, used) {
+    var left = Math.max(0, total - (used || 0));
+    var pips = "";
+    for (var i = 1; i <= total; i++) {
+      var filled = i <= left;
+      pips += '<span class="slot-pip' + (filled ? ' filled' : '') + '" title="' + ordinal(lvl) + ' level: ' + left + ' of ' + total + ' slots left">' + (filled ? "■" : "□") + '</span>';
+    }
+    return ordinal(lvl) + " " + pips;
+  }
   // How many leveled spells are equipped right now (cantrips excluded).
   function preparedCount(c) {
     var parsed = parseSpellLines(textLines(c.spells));
@@ -9807,8 +9830,9 @@
     loadCharacters();
     loadHomeParty();
     // v223: the popup re-renders too, so the Equip/Unequip button
-    // flips and the Prepared count updates in place.
-    if (spellbookPlayer === player) renderSpellbookPanel(player);
+    // flips and the Prepared count updates in place. It dispatches
+    // an event (the panel lives in initApp, out of scope here).
+    document.dispatchEvent(new CustomEvent("spellbook-changed", { detail: { player: player } }));
   }
 
   // Remove one instance of an inventory line: "2x Potion" becomes
@@ -10184,9 +10208,9 @@
     var slotsHtml = "";
     if (totals) {
       var slotParts = Object.keys(totals).map(function (lvl) {
-        return ordinal(lvl) + " " + (used[lvl] || 0) + "/" + totals[lvl];
+        return slotPipsHtml(lvl, totals[lvl], used[lvl] || 0);
       });
-      slotsHtml = '<p class="meta">Spell slots: ' + slotParts.join(" · ") + '</p>';
+      slotsHtml = '<p class="meta slot-pips">Spell slots: ' + slotParts.join(" · ") + '</p>';
     }
     var spellsHtml = "";
     // A caster is anyone with slots, equipped spells, or a book:
@@ -10257,12 +10281,14 @@
         }
         spellGroupHtml += '<div class="spell-row">' + castBtn + ' <span>' + escapeHtml(line) + '</span>' + picker + '</div>';
       });
-      // Prepared counter (v222): equipped leveled spells out of the
-      // max the character may have ready. Cantrips do not count.
+      // Counter (v222, label v223): equipped leveled spells out of
+      // the max the character may have ready. Cantrips do not count.
+      // The label says what the number is (known vs prepared), so it
+      // reads apart from the slot line, which is casts left today.
       var maxPrep = preparedMax(c);
       var prepN = preparedCount(c);
       var prepHtml = maxPrep !== null
-        ? '<p class="meta">Prepared ' + prepN + '/' + maxPrep + '</p>'
+        ? '<p class="meta">' + (preparedLabel(c) || "Prepared") + ' ' + prepN + '/' + maxPrep + '</p>'
         : '';
       // Spellbook button (v223): the book opens in a floating panel
       // over the card, not inline, so the card stays uncluttered.
@@ -10480,9 +10506,11 @@
       });
     });
     // v223: Spellbook button on the card opens the floating panel.
+    // It dispatches an event (the panel lives in initApp, out of
+    // scope here); initApp listens and opens it.
     root.querySelectorAll("[data-spellbook-open]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        openSpellbookPanel(btn.dataset.player);
+        document.dispatchEvent(new CustomEvent("open-spellbook", { detail: { player: btn.dataset.player } }));
       });
     });
     root.querySelectorAll("[data-use-item]").forEach(function (btn) {
@@ -13989,7 +14017,7 @@
     // below; they are not tabs.
     document.querySelectorAll(".tab-btn").forEach(function (btn) {
       if (!btn.dataset.tab) return;
-      btn.addEventListener("click", function () { switchTab(btn.dataset.tab); closeMenu(); });
+      btn.addEventListener("click", function () { switchTab(btn.dataset.tab); closeMenu(); closeSpellbookPanel(); });
     });
 
     // Home tab quick buttons: Board, Dice, Maps, Campaign Log.
@@ -14015,7 +14043,7 @@
     // closes the menu (if open) and jumps to the Dice tab.
     var diceBtn = $("dice-btn");
     if (diceBtn) {
-      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
+      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); });
     }
 
     // A smaller floating button to the left of the hamburger button,
@@ -14030,7 +14058,7 @@
       // the campaign view first. Without it, tapping home from the
       // profile view only reloaded the profile view, so the button
       // looked dead. Same pattern the campaign card tap uses.
-      homeBtn.addEventListener("click", function () { setHomeView("campaign"); switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); });
+      homeBtn.addEventListener("click", function () { setHomeView("campaign"); switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); });
     }
 
     // ---------- floating music button ----------
@@ -14166,7 +14194,7 @@
       var sub = spellbookPanel.querySelector("[data-spellbook-sub]");
       var body = spellbookPanel.querySelector("[data-spellbook-body]");
       if (title) title.textContent = (c.name || playerLabel(player)) + "'s Spellbook";
-      if (sub) sub.textContent = (maxPrep !== null ? "Prepared " + prepN + "/" + maxPrep : "") + (inCombat ? (maxPrep !== null ? " · " : "") + "Swapping paused while in combat." : "");
+      if (sub) sub.textContent = (maxPrep !== null ? (preparedLabel(c) || "Prepared") + " " + prepN + "/" + maxPrep : "") + (inCombat ? (maxPrep !== null ? " · " : "") + "Swapping paused while in combat." : "");
       if (body) {
         body.innerHTML = spellbookRowsHtml(c, p, inCombat);
         bindSpellbookPanel(body);
@@ -14202,6 +14230,14 @@
     }
     document.querySelectorAll("[data-spellbook-close]").forEach(function (btn) {
       btn.addEventListener("click", function () { closeSpellbookPanel(); });
+    });
+    // The card button and the equip flow live outside initApp, so
+    // they reach the panel through events, not direct calls.
+    document.addEventListener("open-spellbook", function (e) {
+      if (e.detail && e.detail.player) openSpellbookPanel(e.detail.player);
+    });
+    document.addEventListener("spellbook-changed", function (e) {
+      if (e.detail && e.detail.player && spellbookPlayer === e.detail.player) renderSpellbookPanel(e.detail.player);
     });
 
     // ---------- Pinned buttons ----------
@@ -14572,6 +14608,7 @@
         closeMenu();
         closeMusicPanel();
         closeAiChatPanel();
+        closeSpellbookPanel();
         if (previewMode) exitPreview();
         else enterPreview();
       });

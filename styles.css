@@ -2840,6 +2840,51 @@ header {
   font-size: 0.85rem;
 }
 
+/* Step 3 (v220): in-combat marker, spell slots and Cast picker, and
+   the recent-changes log on character cards. */
+.in-combat-tag {
+  color: #d9a441;
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.spell-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.15rem;
+}
+
+.slot-picker {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  margin: 0.15rem 0 0.35rem;
+}
+
+.slot-picker button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.change-log {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.change-log-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.2rem;
+}
+
+.change-log-row .meta {
+  font-size: 0.8rem;
+}
+
 .death-saves {
   display: flex;
   align-items: center;

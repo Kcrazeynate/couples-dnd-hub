@@ -5014,3 +5014,57 @@ body.light .settings-page {
   background: #fffdf6;
   border-color: #cbb98e;
 }
+.story-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 0.25rem;
+  padding: 0 0.25rem;
+  align-items: flex-end;
+  margin: 0.75rem 0 -1px;
+  position: relative;
+  z-index: 1;
+}
+.story-tabs::-webkit-scrollbar {
+  display: none;
+}
+.story-tab {
+  flex: none;
+  margin-top: 6px;
+  padding: 0.45rem 0.8rem;
+  font-size: 0.95rem;
+  color: #b3a284;
+  background: #211910;
+  border: 1px solid #57503f;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  cursor: pointer;
+}
+.story-tab.active {
+  margin-top: 0;
+  color: #f2e9d5;
+  background: #342f27;
+}
+.story-page {
+  background: #342f27;
+  border: 1px solid #57503f;
+  border-radius: 0 12px 12px 12px;
+  padding: 1rem;
+}
+.story-page .story-tab-panel h3:first-child {
+  margin-top: 0;
+}
+body.light .story-tab {
+  color: #4a3413;
+  background: #e8dcc0;
+  border-color: #cbb98e;
+}
+body.light .story-tab.active {
+  color: #2b2113;
+  background: #fffdf6;
+}
+body.light .story-page {
+  background: #fffdf6;
+  border-color: #cbb98e;
+}

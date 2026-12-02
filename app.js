@@ -3913,10 +3913,35 @@
     settings: loadSettings
   };
 
+  // Settings tabs (fix-batch #40): seven folder tabs grouping the
+  // fourteen sections. Display is the default; the last tab is
+  // remembered per device in localStorage as hub-settings-tab.
+  var SETTINGS_TABS = ["display", "audio", "controls", "table", "story", "help", "account"];
+  function readSettingsTabPref() {
+    var saved = null;
+    try { saved = window.localStorage.getItem("hub-settings-tab"); } catch (e) {}
+    return SETTINGS_TABS.indexOf(saved) !== -1 ? saved : "display";
+  }
+  function showSettingsTab(name) {
+    if (SETTINGS_TABS.indexOf(name) === -1) name = "display";
+    var panel = $("tab-settings");
+    if (!panel) return;
+    panel.querySelectorAll(".settings-tab").forEach(function (btn) {
+      var on = btn.dataset.settingsTab === name;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    panel.querySelectorAll(".settings-group").forEach(function (group) {
+      group.classList.toggle("hidden", group.dataset.settingsGroup !== name);
+    });
+    try { window.localStorage.setItem("hub-settings-tab", name); } catch (e) {}
+  }
+
   // Settings has no list to load, but the Background test card is
   // DM/owner only, so its visibility is set when the page opens,
   // and the Account line shows who is signed in.
   function loadSettings() {
+    showSettingsTab(readSettingsTabPref());
     loadBackgroundTestSection();
     refreshPushDevices();
     refreshAiKeySection();
@@ -5535,7 +5560,7 @@
         '<option value="private" selected>Private: only the party can see it, needs the join code</option>' +
         '<option value="public">Public: listed on the Mission Board, anyone with the link can join</option>' +
         '</select></label></p>';
-      var hasKey = !!getGeminiApiKey();
+      var hasKey = aiKeyAvailable();
       if (hasKey) {
         html += "<p>Your connected AI will run this campaign from the story framework. Nothing else to set up.</p>";
       } else {
@@ -5745,7 +5770,7 @@
           storyStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("") +
           "</select></label></p>";
       }
-      var hasKey = !!getGeminiApiKey();
+      var hasKey = aiKeyAvailable();
       if (hasKey) {
         html += "<p>Your connected AI will run this campaign from the story framework. Nothing else to set up.</p>";
       } else {
@@ -5829,7 +5854,7 @@
     storyClearDirty();
     setActiveCampaign(newCampaignId);
     await switchCampaignInPlace(newCampaignId);
-    if (getGeminiApiKey()) {
+    if (aiKeyAvailable()) {
       storyShowStartDone();
     } else {
       sharedStoryShowStartNoKey();
@@ -5877,28 +5902,37 @@
   // ---------- Site-wide AI connection (Stage 2) ----------
   //
   // One API connection for the whole site, not one per feature
-  // (DM-STORY-CREATOR-DESIGN.md, Stage 2 call path). A paying
-  // member connects their AI once, with a Gemini API key in
-  // Settings, and the same connection is used everywhere the site
-  // needs AI: the story creator drafting here and the campaign AI.
-  // The creator never asks for its own key. The key is stored
-  // once, account-level, in the ai_connections table: a base or
-  // free player joining a paid host's campaign needs no AI of
-  // their own, because the host's connected AI covers the whole
-  // campaign. The key is never logged and is sent nowhere except
-  // generativelanguage.googleapis.com. If the table does not exist
-  // yet (migration not run) the drafting actions fall back to the
+  // Story Creator AI (DM-STORY-CREATOR-DESIGN.md, Stage 2 call path).
+  // One API connection for the whole site: a paying member connects
+  // their AI once, with a Gemini API key in Settings, and the same
+  // connection is used everywhere the site needs AI: the story
+  // creator drafting here and the campaign AI. The creator never
+  // asks for its own key. The key lives in Supabase Vault; the
+  // ai_connections table keeps only the Vault secret id. Drafting
+  // calls the gemini-ai Edge Function (supabase/functions/gemini-ai),
+  // which checks the caller, the enabled flag, and the paid-host
+  // rule, loads the key with the service role, and calls Gemini.
+  // The browser never reads the key. Until a key is re-saved in
+  // Settings (the cutover), the function reads the old plaintext
+  // copy in ai_connections instead, so a saved key keeps working.
+  // The app change must ship together with the function deploy:
+  // deploying the app first would point drafting at a function
+  // that does not exist yet. If the table does not exist yet
+  // (migration not run) the drafting actions fall back to the
   // manual paste option instead of crashing.
   var GEMINI_MODEL = "gemini-3.5-flash-lite";
   var GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/" + GEMINI_MODEL + ":generateContent";
   var storyAiBusy = false;
   var storyAiFallbackAnswer = "";
 
-  // The signed-in user's AI key, read once from ai_connections
-  // and cached for the session. The Settings section and the
-  // drafting actions all read this cache; Save and Clear keep it
-  // in step with the table.
-  var aiConnectionKey = "";
+  // Whether the signed-in user has an AI key saved, and whether
+  // the connection is switched on. The key itself never reaches
+  // the browser: it lives in Supabase Vault, and the Edge Function
+  // is the only path that loads it. The app only ever learns "a
+  // key is saved" from the function's status action. The Settings
+  // section and the drafting actions all read this cache; Save and
+  // Clear go through the function and keep it in step.
+  var aiConnectionHasKey = false;
   var aiConnectionEnabled = true;
   var aiConnectionLoaded = false;
   var aiConnectionTableMissing = false;
@@ -5907,22 +5941,29 @@
   // When the host turns it off, drafting and the campaign AI
   // fall back as if no key were saved, so nobody can use the
   // host's allotment.
-  function getGeminiApiKey() {
-    return (aiConnectionEnabled && aiConnectionKey) || "";
+  function aiKeyAvailable() {
+    return !!(aiConnectionEnabled && aiConnectionHasKey);
   }
 
-  // Loads the signed-in user's key row. A missing table (the
+  // Loads the signed-in user's AI connection. A missing table (the
   // host-ai-connection migration has not run yet) is not an
   // error: the key is treated as absent and the drafting actions
   // fall back to the paste option. Same missing-table handling
-  // pattern as loadStories.
+  // pattern as loadStories. The enabled flag is the only column
+  // the browser reads: the key itself lives in Vault. Whether a
+  // key is saved comes from the Edge Function's status action,
+  // which reads the row with the service role, so a key saved
+  // before the Vault cutover still counts. If the function is not
+  // deployed yet the status call fails and the key is treated as
+  // absent, so drafting falls back to the paste option instead of
+  // crashing.
   async function loadAiConnection(force) {
     if (aiConnectionLoaded && !force) return;
     aiConnectionLoaded = true;
-    aiConnectionKey = "";
+    aiConnectionHasKey = false;
     aiConnectionEnabled = true;
     if (!currentUser) return;
-    var res = await db.from("ai_connections").select("api_key, enabled").eq("owner_id", currentUser.id).limit(1);
+    var res = await db.from("ai_connections").select("enabled").eq("owner_id", currentUser.id).limit(1);
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
       if (res.error.code === "42P01" || msg.indexOf("does not exist") !== -1 || msg.indexOf("relation") !== -1) {
@@ -5932,8 +5973,15 @@
     }
     aiConnectionTableMissing = false;
     var row = (res.data && res.data[0]) || null;
-    aiConnectionKey = row ? (row.api_key || "") : "";
     aiConnectionEnabled = row ? row.enabled !== false : true;
+    if (!row) return;
+    try {
+      var st = await db.functions.invoke("gemini-ai", { body: { action: "status" } });
+      if (st.data && st.data.ok) {
+        aiConnectionHasKey = !!st.data.has_key;
+        if (typeof st.data.enabled === "boolean") aiConnectionEnabled = st.data.enabled;
+      }
+    } catch (e) {}
   }
 
   var STORY_CHECKLIST_DEFS = [
@@ -5948,8 +5996,10 @@
   // The "Your AI" card in Settings. The key itself is never shown
   // back, only whether one is saved on this account. Save validates
   // with one small test call first, so a bad key is caught here
-  // and never stored. Save writes the signed-in user's row
-  // (one row per account, upsert on owner_id); Clear deletes it.
+  // and never stored, then hands the key to the Edge Function,
+  // which stores it in Supabase Vault and clears the old plaintext
+  // copy. Clear goes through the function too, so the Vault secret
+  // is deleted with the row instead of orphaned.
   function refreshAiKeySection() {
     var input = $("ai-key-input");
     var saveBtn = $("ai-key-save");
@@ -5960,14 +6010,14 @@
     input.value = "";
     function aiKeyStatusText() {
       if (aiConnectionTableMissing) return "The AI connection is not set up yet. The host-ai-connection migration has not been run in the database.";
-      if (!aiConnectionKey) return "No key saved on your account.";
+      if (!aiConnectionHasKey) return "No key saved on your account.";
       if (!aiConnectionEnabled) return "A key is saved on your account, but the AI is off.";
       return "A key is saved on your account.";
     }
     function syncAiKeyToggle() {
       if (!toggle) return;
       toggle.checked = aiConnectionEnabled;
-      toggle.disabled = aiConnectionTableMissing || !aiConnectionKey;
+      toggle.disabled = aiConnectionTableMissing || !aiConnectionHasKey;
     }
     if (status) {
       status.className = "hint";
@@ -5989,7 +6039,7 @@
       }
       var want = toggle.checked;
       if (status) { status.className = "hint"; status.textContent = want ? "Turning the AI on..." : "Turning the AI off..."; }
-      var up = await db.from("ai_connections").update({ enabled: want, updated_at: new Date().toISOString() }).eq("owner_id", currentUser.id);
+      var up = await db.from("ai_connections").update({ enabled: want }).eq("owner_id", currentUser.id);
       if (up.error) {
         toggle.checked = aiConnectionEnabled;
         if (status) { status.className = "error"; status.textContent = "Could not change the AI setting. Check the connection and try again."; }
@@ -6021,12 +6071,12 @@
         if (status) { status.className = "error"; status.textContent = "The AI connection is not set up yet. The host-ai-connection migration has not been run in the database."; }
         return;
       }
-      var up = await db.from("ai_connections").upsert({ owner_id: currentUser.id, provider: "gemini", api_key: key, enabled: aiConnectionEnabled !== false, updated_at: new Date().toISOString() }, { onConflict: "owner_id" }).select("id").single();
-      if (up.error) {
-        if (status) { status.className = "error"; status.textContent = "Could not save the key. Check the connection and try again."; }
+      var saved = await db.functions.invoke("gemini-ai", { body: { action: "save_key", api_key: key } });
+      if (saved.error || !saved.data || !saved.data.ok) {
+        if (status) { status.className = "error"; status.textContent = (saved.data && saved.data.message) || "Could not save the key. Check the connection and try again."; }
         return;
       }
-      aiConnectionKey = key;
+      aiConnectionHasKey = true;
       input.value = "";
       syncAiKeyToggle();
       if (status) { status.className = "hint"; status.textContent = "Key saved. The story creator and the campaign AI use this connection."; }
@@ -6036,12 +6086,14 @@
         if (status) { status.className = "error"; status.textContent = "Sign in to clear the key."; }
         return;
       }
-      var del = await db.from("ai_connections").delete().eq("owner_id", currentUser.id);
-      if (del.error) {
-        if (status) { status.className = "error"; status.textContent = "Could not clear the key. Check the connection and try again."; }
+      // Clear goes through the Edge Function too, so the Vault
+      // secret is deleted with the row instead of orphaned.
+      var cleared = await db.functions.invoke("gemini-ai", { body: { action: "clear_key" } });
+      if (cleared.error || !cleared.data || !cleared.data.ok) {
+        if (status) { status.className = "error"; status.textContent = (cleared.data && cleared.data.message) || "Could not clear the key. Check the connection and try again."; }
         return;
       }
-      aiConnectionKey = "";
+      aiConnectionHasKey = false;
       aiConnectionEnabled = true;
       input.value = "";
       syncAiKeyToggle();
@@ -6049,9 +6101,14 @@
     };
   }
 
-  // One Gemini call. Retries once on a 503 (model unavailable),
-  // never loops on a 429 (rate limit). Returns { ok, text } or
-  // { ok: false, message } with a plain message for the editor.
+  // One Gemini call, direct from the browser. Used only to
+  // validate a freshly typed key in Settings before it is handed
+  // to the Edge Function: the typed key is the user's own, pasted
+  // a moment ago. Story drafting never calls this; it goes through
+  // the function (callGeminiJson). Retries once on a 503 (model
+  // unavailable), never loops on a 429 (rate limit). Returns
+  // { ok, text } or { ok: false, message } with a plain message
+  // for the editor.
   async function geminiGenerate(promptText, useJson, key, retried) {
     var body = { contents: [{ parts: [{ text: promptText }] }] };
     if (useJson) body.generationConfig = { responseMimeType: "application/json" };
@@ -6110,12 +6167,23 @@
     return null;
   }
 
+  // Story drafting goes through the gemini-ai Edge Function,
+  // which loads the host's key from Vault and calls Gemini. The
+  // browser never sees the key. A missing function (not deployed
+  // yet) is a plain message, not a crash, and the editor falls
+  // back to the paste option through the no-key guard above it.
   async function callGeminiJson(promptText) {
-    var key = getGeminiApiKey();
-    if (!key) return { ok: false, message: "No AI key is saved on your account. Save one in Settings, or use the copy and paste option below." };
-    var r = await geminiGenerate(promptText, true, key, false);
-    if (!r.ok) return r;
-    var data = parseAiJson(r.text);
+    if (!aiKeyAvailable()) return { ok: false, message: "No AI key is saved on your account. Save one in Settings, or use the copy and paste option below." };
+    var invoked;
+    try {
+      invoked = await db.functions.invoke("gemini-ai", { body: { action: "generate", prompt: promptText, json: true } });
+    } catch (e) {
+      return { ok: false, message: "The AI connection is not set up yet. The Edge Function has not been deployed. Use the copy and paste option below." };
+    }
+    if (invoked.error || !invoked.data || !invoked.data.ok) {
+      return { ok: false, message: (invoked.data && invoked.data.message) || "The AI could not be reached. Check the connection and try again." };
+    }
+    var data = parseAiJson(invoked.data.text);
     if (!data) return { ok: false, message: "The AI sent back something that was not JSON. Try again." };
     return { ok: true, data: data };
   }
@@ -6289,7 +6357,7 @@
     }
     var prompt = storyAiDraftPrompt(premise, villain, setting, currentStory.level_min, currentStory.level_max, currentStory.party_size);
     await loadAiConnection();
-    if (!getGeminiApiKey()) {
+    if (!aiKeyAvailable()) {
       storyAiShowFallback("draft", prompt);
       renderStoryEditor();
       return;
@@ -6321,7 +6389,7 @@
     }
     var prompt = storyAiParsePrompt(text);
     await loadAiConnection();
-    if (!getGeminiApiKey()) {
+    if (!aiKeyAvailable()) {
       storyAiShowFallback("parse", prompt);
       renderStoryEditor();
       return;
@@ -6345,7 +6413,7 @@
     if (storyAiBusy || !currentStory) return;
     collectStoryForm();
     await loadAiConnection();
-    if (!getGeminiApiKey()) {
+    if (!aiKeyAvailable()) {
       storyAiSetNote("No AI key is saved on your account, so tick the boxes by hand. Save a key in Settings to check with AI.", true);
       renderStoryEditor();
       return;
@@ -6405,7 +6473,7 @@
   // the import box keep their values in module state, so adding a
   // row or changing a map does not wipe what the DM typed.
   function storyAiPanelHtml() {
-    var hasKey = !!getGeminiApiKey();
+    var hasKey = aiKeyAvailable();
     var html = '<h3>AI drafting</h3><div class="card">';
     html += '<p class="hint">Give the AI a few lines, or paste a whole adventure, and it drafts the fields below. You check every field before saving.</p>';
     if (!hasKey) html += '<p class="hint">No AI key is saved on your account. Drafting and parsing show a prompt you can copy into your own AI instead. Save a key in Settings to do it in the app.</p>';
@@ -9035,8 +9103,8 @@
         hpBtns +
         '<button type="button" class="npc-toggle' + (open ? ' active' : '') + '" data-npc-toggle="' + p.player + '">' + (open ? 'Hide full sheet' : 'Full sheet') + '</button>' +
         '</div>' +
-        '<div class="sheet-scores">' + scoresHtml + '</div>' +
-        '<div class="npc-details' + (open ? '' : ' hidden') + '" data-npc-details="' + p.player + '">' + inner + '</div>' +
+        '<div class="npc-details' + (open ? '' : ' hidden') + '" data-npc-details="' + p.player + '">' +
+        '<div class="sheet-scores">' + scoresHtml + '</div>' + inner + '</div>' +
         '</div>';
     }
     var picHtml = c.image_url
@@ -12830,6 +12898,13 @@
     });
     handPref = readHandPref();
     applyHandedness();
+
+    // Settings tabs (fix-batch #40): the seven folder tabs on the
+    // Settings page. Tapping one shows only its sections; the
+    // choice is remembered per device.
+    document.querySelectorAll(".settings-tab").forEach(function (btn) {
+      btn.addEventListener("click", function () { showSettingsTab(btn.dataset.settingsTab); });
+    });
 
     // ---------- hub modes: View / Interact / Dungeon Master ----------
     // View hides every input (anything tagged data-mode). Interact shows

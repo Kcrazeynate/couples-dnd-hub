@@ -2118,7 +2118,8 @@ body.hand-left .preview-float-btn {
 
 body.hand-left .music-float-btn,
 body.hand-left .music-panel,
-body.hand-left .aichat-panel {
+body.hand-left .aichat-panel,
+body.hand-left .spellbook-panel {
   left: calc(var(--float-left) + 56px);
   right: auto;
 }
@@ -2161,7 +2162,8 @@ body.hand-left .back-to-top {
   }
 
   body.hand-left .music-panel,
-  body.hand-left .aichat-panel {
+  body.hand-left .aichat-panel,
+  body.hand-left .spellbook-panel {
     left: calc(max(14px, env(safe-area-inset-left)) + 50px);
     right: auto;
   }
@@ -3337,6 +3339,38 @@ body.light .npc-toggle.active { background: #d9a441; border-color: #d9a441; colo
   max-height: 38vh;
 }
 
+/* Spellbook popup (v223): the same floating panel as AI Chat, so the
+   book opens over the card instead of living inline on it. */
+.spellbook-panel {
+  position: fixed;
+  right: calc(var(--float-right) + 56px);
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 44px + 12px + 36px + 12px);
+  z-index: 40;
+  width: min(420px, calc(100vw - 28px));
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  background: rgba(52, 47, 39, 0.8);
+  border: 1px solid #7a6238;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  padding: 0.75rem 1rem;
+}
+
+.spellbook-panel-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spellbook-panel-top h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: #f0c96a;
+  font-family: Georgia, "Palatino Linotype", "Book Antiqua", serif;
+  font-size: 1rem;
+}
+
 /* On phones the popup panels must fit the screen instead of sitting
    56px in from the floating buttons: that offset plus the panel width
    pushed the AI Chat panel off the left edge (and the hand-left one
@@ -3346,8 +3380,10 @@ body.light .npc-toggle.active { background: #d9a441; border-color: #d9a441; colo
 @media (max-width: 760px) {
   .aichat-panel,
   .music-panel,
+  .spellbook-panel,
   body.hand-left .aichat-panel,
-  body.hand-left .music-panel {
+  body.hand-left .music-panel,
+  body.hand-left .spellbook-panel {
     left: max(14px, env(safe-area-inset-left));
     right: max(14px, env(safe-area-inset-right));
     width: auto;
@@ -4137,6 +4173,17 @@ body.light .aichat-panel {
   border-color: #e3d6b8;
   box-shadow: 0 12px 32px rgba(60, 40, 10, 0.25);
   color: #2b2113;
+}
+
+body.light .spellbook-panel {
+  background: rgba(255, 253, 246, 0.96);
+  border-color: #e3d6b8;
+  box-shadow: 0 12px 32px rgba(60, 40, 10, 0.25);
+  color: #2b2113;
+}
+
+body.light .spellbook-panel-top h2 {
+  color: #7a5a1e;
 }
 
 body.light .card .title {

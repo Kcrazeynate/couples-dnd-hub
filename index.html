@@ -1235,6 +1235,21 @@
     <p class="hint" id="story-start-note"></p>
   </div>
 </div>
+<!-- Starter start (Phase 5, step 2): the party pick or a fresh
+     party, the AI status, and the premise to copy. Mirrors the
+     story start modal; the Go button reads Start campaign, or Done
+     once the campaign has started. -->
+<div id="starter-start-modal" class="modal story-modal hidden">
+  <div class="modal-box">
+    <h2 id="starter-start-title">Start this starter</h2>
+    <div id="starter-start-body"></div>
+    <div class="row">
+      <button type="button" id="starter-start-go-btn">Start campaign</button>
+      <button type="button" id="starter-start-cancel-btn">Cancel</button>
+    </div>
+    <p class="hint" id="starter-start-note"></p>
+  </div>
+</div>
 <div id="char-modal" class="modal hidden" data-mode="interact">
   <div class="modal-box">
     <h2 id="char-modal-title">Edit character</h2>
@@ -1523,6 +1538,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=216"></script>
+<script src="app.js?v=217"></script>
 </body>
 </html>

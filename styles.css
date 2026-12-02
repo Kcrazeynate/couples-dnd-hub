@@ -3007,6 +3007,316 @@ body.light .slot-pip.filled {
   color: #3d9bd6;
 }
 
+/* DM controls animation overlay (v225). A centered banner over the
+   page, never taking taps. Each effect is a short keyframe on the
+   inner banner: the text is the message, the effect is the visual.
+   The turn highlight is a green edge glow across the whole screen. */
+.dm-anim-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dm-anim-overlay.hidden {
+  display: none;
+}
+
+.dm-anim-inner {
+  max-width: min(88vw, 520px);
+  text-align: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #f5e9c8;
+  background: rgba(33, 25, 16, 0.88);
+  border: 2px solid #7a6238;
+  border-radius: 12px;
+  padding: 0.9rem 1.4rem;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+
+body.light .dm-anim-inner {
+  color: #2b2113;
+  background: rgba(255, 253, 246, 0.94);
+  border-color: #e3d6b8;
+}
+
+.dm-anim-inner.dm-anim-gold {
+  border-color: #f0c96a;
+  animation: dm-anim-gold 2.8s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-damage {
+  border-color: #c0392b;
+  animation: dm-anim-damage 2.8s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-heal {
+  border-color: #2ecc71;
+  animation: dm-anim-heal 2.8s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-levelup {
+  border-color: #f0c96a;
+  animation: dm-anim-levelup 3.4s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-slot {
+  border-color: #8ecdf5;
+  animation: dm-anim-slot 2.8s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-item {
+  border-color: #b388eb;
+  animation: dm-anim-item 2.8s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-down {
+  border-color: #7a1f1f;
+  animation: dm-anim-down 3.4s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-xp {
+  border-color: #8ecdf5;
+  animation: dm-anim-xp 2.8s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-sparkle {
+  border-color: #f0c96a;
+  animation: dm-anim-sparkle 2.8s ease-out forwards;
+}
+
+.dm-anim-inner.dm-anim-turn {
+  border-color: #2ecc71;
+  animation: dm-anim-turn 3.6s ease-out forwards;
+}
+
+@keyframes dm-anim-gold {
+  0% { transform: scale(0.85); opacity: 0; box-shadow: 0 0 0 rgba(240, 201, 106, 0); }
+  15% { transform: scale(1.05); opacity: 1; box-shadow: 0 0 28px rgba(240, 201, 106, 0.75); }
+  30% { transform: scale(1); box-shadow: 0 0 12px rgba(240, 201, 106, 0.4); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+@keyframes dm-anim-damage {
+  0% { transform: scale(0.9); opacity: 0; box-shadow: 0 0 0 rgba(192, 57, 43, 0); }
+  12% { transform: scale(1.08); opacity: 1; box-shadow: 0 0 32px rgba(192, 57, 43, 0.8); }
+  25% { transform: scale(1); box-shadow: 0 0 12px rgba(192, 57, 43, 0.4); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-heal {
+  0% { transform: scale(0.9); opacity: 0; box-shadow: 0 0 0 rgba(46, 204, 113, 0); }
+  15% { transform: scale(1.05); opacity: 1; box-shadow: 0 0 28px rgba(46, 204, 113, 0.7); }
+  30% { transform: scale(1); box-shadow: 0 0 12px rgba(46, 204, 113, 0.35); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-levelup {
+  0% { transform: scale(0.7); opacity: 0; box-shadow: 0 0 0 rgba(240, 201, 106, 0); }
+  15% { transform: scale(1.12); opacity: 1; box-shadow: 0 0 44px rgba(240, 201, 106, 0.9); }
+  30% { transform: scale(1); box-shadow: 0 0 18px rgba(240, 201, 106, 0.5); }
+  55% { box-shadow: 0 0 34px rgba(240, 201, 106, 0.75); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-slot {
+  0% { transform: scale(0.9); opacity: 0; box-shadow: 0 0 0 rgba(142, 205, 245, 0); }
+  15% { transform: scale(1.05); opacity: 1; box-shadow: 0 0 28px rgba(142, 205, 245, 0.7); }
+  30% { transform: scale(1); box-shadow: 0 0 12px rgba(142, 205, 245, 0.35); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-item {
+  0% { transform: scale(0.9); opacity: 0; box-shadow: 0 0 0 rgba(179, 136, 235, 0); }
+  15% { transform: scale(1.05); opacity: 1; box-shadow: 0 0 28px rgba(179, 136, 235, 0.7); }
+  30% { transform: scale(1); box-shadow: 0 0 12px rgba(179, 136, 235, 0.35); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-down {
+  0% { transform: scale(0.95); opacity: 0; box-shadow: 0 0 0 rgba(122, 31, 31, 0); }
+  12% { transform: scale(1.04); opacity: 1; box-shadow: 0 0 36px rgba(122, 31, 31, 0.85); }
+  30% { transform: scale(1); box-shadow: 0 0 14px rgba(122, 31, 31, 0.45); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-xp {
+  0% { transform: scale(0.9); opacity: 0; box-shadow: 0 0 0 rgba(142, 205, 245, 0); }
+  15% { transform: scale(1.05); opacity: 1; box-shadow: 0 0 28px rgba(142, 205, 245, 0.7); }
+  30% { transform: scale(1); box-shadow: 0 0 12px rgba(142, 205, 245, 0.35); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-sparkle {
+  0% { transform: scale(0.85) rotate(-2deg); opacity: 0; box-shadow: 0 0 0 rgba(240, 201, 106, 0); }
+  15% { transform: scale(1.06) rotate(1deg); opacity: 1; box-shadow: 0 0 30px rgba(240, 201, 106, 0.8); }
+  30% { transform: scale(1) rotate(0deg); box-shadow: 0 0 12px rgba(240, 201, 106, 0.4); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes dm-anim-turn {
+  0% { transform: scale(0.9); opacity: 0; box-shadow: 0 0 0 rgba(46, 204, 113, 0), inset 0 0 0 rgba(46, 204, 113, 0); }
+  12% { transform: scale(1.06); opacity: 1; box-shadow: 0 0 40px rgba(46, 204, 113, 0.85); }
+  25% { transform: scale(1); box-shadow: 0 0 16px rgba(46, 204, 113, 0.45); }
+  50% { box-shadow: 0 0 30px rgba(46, 204, 113, 0.7); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* DM controls floating button and panel (v225). The button is DM-only
+   (hidden unless isDm) and sits left of the preview button; the panel
+   follows the music/AI Chat/spellbook panel shape. */
+.dm-float-btn {
+  position: fixed;
+  right: calc(var(--float-right) + 56px + 12px + 44px + 12px + 44px + 12px);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 41;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #342f27;
+  border: 1px solid #d9a441;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.dm-float-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.dm-float-btn:hover {
+  background: #342f27;
+  border-color: #f0c96a;
+}
+
+.dm-float-btn:focus-visible {
+  outline: 3px solid #d9a441;
+  outline-offset: 3px;
+}
+
+.dm-float-btn[aria-expanded="true"] {
+  background: #4a3d24;
+  border-color: #f0c96a;
+}
+
+.dm-panel {
+  position: fixed;
+  right: calc(var(--float-right) + 56px);
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px);
+  z-index: 40;
+  width: min(340px, calc(100vw - 28px));
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  background: rgba(52, 47, 39, 0.8);
+  border: 1px solid #7a6238;
+  border-radius: 12px;
+  padding: 1rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+}
+
+.dm-panel.hidden {
+  display: none;
+}
+
+.dm-panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dm-panel-top h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.dm-panel h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+.dm-panel .field {
+  margin-bottom: 0.6rem;
+}
+
+.dm-panel .field label {
+  display: block;
+  font-size: 0.85rem;
+  margin-bottom: 0.2rem;
+}
+
+.dm-panel .field input,
+.dm-panel .field select {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.dm-anim-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.dm-anim-row .dm-anim-fire {
+  flex: 1;
+  text-align: left;
+}
+
+body.light .dm-panel {
+  background: rgba(255, 253, 246, 0.96);
+  border-color: #e3d6b8;
+  color: #2b2113;
+}
+
+body.light .dm-panel-top h2 {
+  color: #7a5a1e;
+}
+
+@media (max-width: 760px) {
+  .dm-panel {
+    left: 14px;
+    right: 14px;
+    width: auto;
+  }
+}
+
+body.hand-left .dm-panel {
+  right: auto;
+  left: calc(var(--float-left) + 56px);
+}
+
+body.hand-left .dm-float-btn {
+  right: auto;
+  left: calc(var(--float-left) + 56px + 12px + 44px + 12px + 44px + 12px);
+}
+
+@media (max-width: 760px) {
+  body.hand-left .dm-panel {
+    left: 14px;
+    right: 14px;
+  }
+}
+
 /* Floating back to top button, same pattern as the ED guide */
 .back-to-top {
   position: fixed;

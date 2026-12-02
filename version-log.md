@@ -1,0 +1,42 @@
+# The Quest Table — Version Log
+
+Newest version at the top, one entry per version. An entry is added when a version deploys and is live-verified. Live site: https://kcrazeynate.github.io/the-quest-table/ — version is the app.js?v=N query in index.html (styles.css?v=M rides alongside).
+
+- **v219 (2026-12-01, uploading now):** header subtitle names the tab you are on (Home keeps the campaign name, Settings just says Settings); space under the Back to profile button so it stops crowding the campaign name. Fix-batch item 49.
+- **v218 (2026-12-01):** starter Start button works (party pick or "Fresh party, just me", campaign starts with the starter recorded) plus starter ratings (averages on starter cards, 1-5 stars in the detail modal gated by can_rate_starter; the hosting DM counts). Phase 5 step 2 app side; the migration ran the same evening. Fix-batch item 42.
+- **v217 (2026-12-01):** PC tab-row scroll fix, Story Creator and Settings tabs reachable by mouse wheel and scrollbar. Item 48.
+- **v216 (2026-12-01):** phone-to-device text sweep, 23 spots. Item 47.
+- **v215 (2026-12-01):** dice Design fix, the Dice section in Settings Display now shows its controls. Item 46.
+- **v214 (2026-12-01):** Story Creator folder tabs (Basics, Story, Places and people, Encounters, Secrets and quests, Endings, Checklist). Item 45.
+- **v213 (2026-12-01):** painted light Travel background.
+- **v212 (2026-12-01):** painted light Opening, Camp, Town, Dungeon backgrounds; all 24 mood halves converted to WebP, 87 percent smaller.
+- **v211 (2026-12-01):** Nathan's color-corrected dark dungeon background halves.
+- **v210 (2026-12-01):** Edge Function app calls (drafting, save, clear through the gemini-ai function); character-card collapse fix; Settings folder tabs. Items 44 and 40.
+- **v209 (2026-12-01):** dice roller and form submit fix (the haptic overlay was swallowing submit taps). Item 43.
+- **v208 (2026-12-01):** all 22 light-mode text fixes. Item 41.
+- **v207 (2026-12-01):** button rule applied everywhere; home sheet with my character's full card first and open by default; floating home button jumps to the campaign view. Items 35, 36, 37.
+- **v206 (2026-12-01):** tap tick (haptic) on buttons. Item 38.
+- **v205 (2026-12-01):** Start review "Who can join" select, default Private; Campaign Log and Mission Board light-mode text fix. Items 32, 33.
+- **v204 (2026-12-01):** "Start as a campaign" button on every story card. Item 31.
+- **v203 (2026-12-01):** duplicate Save story button removed. Item 30.
+- **v201 and v202 (2026-12-01):** image upload hardening (kind checks, strict allowlist helper, fail-closed hidden test, owner-only delete).
+- **v200 (2026-12-01):** image uploads (story cover, NPC portraits, enemy images; two buckets). Items 19 and 29.
+- **v199 (2026-12-01):** Stage 5 security fix (copy requires a campaign the caller owns; sharing only through the Share button; display name not account UUID; hidden items out; snapshot DM cannot rate).
+- **v198 (2026-12-01):** share a Ready story to the Mission Board; start a campaign from a shared story; played-it-only ratings.
+- **v197 (2026-12-01):** Start as a campaign with the checklist warning, never a hard gate.
+- **v196 (2026-11-30):** per-section Save and unsaved-work reminder. Item 27.
+- **v195 (2026-11-30):** popup overflow fixes. Item 26.
+- **v194 (2026-11-30):** mobile layout and save confirmation. Items 23, 24, 25.
+- **v193 (2026-11-30):** "?" help per field and map labels. Items 20, 21, 22.
+- **v192 (2026-11-30):** Stage 2 site-wide AI connection in Settings ("Your AI").
+- **v191 (2026-11-30):** Story Creator Stage 1 (data model, 25 fields, list editors, map picker).
+- **v190 (2026-11-30):** Supabase link recovery flow for password reset. Item 18.
+- **v189 (2026-11-30):** fix-batch items 16 and 17 (AI Chat popup background; music resync while paused).
+- **v188 (2026-11-30):** notifications by owner on the app side.
+- **v187 (2026-11-30):** pinnable custom buttons mechanism (max four, paywall note, AI Chat first); Notifications device list. Item 25.
+- **v186 (2026-11-30):** AI Chat floating popup panel, not a tab; Handedness setting.
+- **v185 (2026-11-30):** floating chat button became the floating home button; gamer-tag uniqueness app checks; music DM mode selector. Items 11, 12, 13.
+- **v184 (2026-11-29):** mood label under the song title; landing hero back to the Icespire Peak dragon; phone music starts inside the tap; switch resync rule. Items 6, 8, 9, 10.
+- **v183 (2026-11-29):** vote-to-skip counts by character ownership; threshold is a majority, not unanimous. Item 5.
+- **v182 (2026-11-29):** vote-to-skip works in a solo campaign; background pop on switch fixed; music resumes on switch. Items 1, 2, 3.
+- **v160 to v181 (November 2026):** rename to The Quest Table, profiles and gamer tags, Mission Board, parties, campaign switching, and the music vote groundwork.

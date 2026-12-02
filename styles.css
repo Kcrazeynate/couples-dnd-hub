@@ -5068,3 +5068,33 @@ body.light .story-page {
   background: #fffdf6;
   border-color: #cbb98e;
 }
+/* Tab rows on a PC (fix-batch #48): the rows scroll by swipe on a
+   phone, but a PC has no touch and the scrollbar was hidden, so
+   the last tab could not be reached at all. On a device with a
+   mouse, show a thin scrollbar on both tab rows instead of
+   hiding it; touch devices keep the hidden scrollbar and swipe. */
+@media (hover: hover) and (pointer: fine) {
+  .settings-tabs,
+  .story-tabs {
+    scrollbar-width: thin;
+    scrollbar-color: #57503f transparent;
+  }
+  .settings-tabs::-webkit-scrollbar,
+  .story-tabs::-webkit-scrollbar {
+    display: block;
+    height: 6px;
+  }
+  .settings-tabs::-webkit-scrollbar-thumb,
+  .story-tabs::-webkit-scrollbar-thumb {
+    background: #57503f;
+    border-radius: 3px;
+  }
+  body.light .settings-tabs,
+  body.light .story-tabs {
+    scrollbar-color: #cbb98e transparent;
+  }
+  body.light .settings-tabs::-webkit-scrollbar-thumb,
+  body.light .story-tabs::-webkit-scrollbar-thumb {
+    background: #cbb98e;
+  }
+}

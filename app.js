@@ -3690,7 +3690,7 @@
       btn.addEventListener("click", async function () {
         var n = parseInt(btn.dataset.rate, 10);
         if (!n || n < 1 || n > 5) return;
-        var res = await db.from("campaign_ratings").upsert({ campaign_id: c.id, user_id: currentUser.id, rating: n }, { onConflict: "campaign_id,user_id" });
+        var res = await db.rpc("rate_campaign", { p_campaign_id: c.id, p_rating: n });
         if (res.error) {
           var noteEl = box.querySelector(".board-rate-note");
           if (noteEl) noteEl.textContent = "Could not save your rating. Check the connection and try again.";
@@ -3758,7 +3758,7 @@
       btn.addEventListener("click", async function () {
         var n = parseInt(btn.dataset.rate, 10);
         if (!n || n < 1 || n > 5) return;
-        var res = await db.from("starter_ratings").upsert({ starter_id: starter.id, user_id: currentUser.id, rating: n }, { onConflict: "starter_id,user_id" });
+        var res = await db.rpc("rate_starter", { p_starter_id: starter.id, p_rating: n });
         if (res.error) {
           var noteEl = box.querySelector(".board-rate-note");
           if (noteEl) noteEl.textContent = "Could not save your rating. Check the connection and try again.";
@@ -3905,7 +3905,7 @@
       btn.addEventListener("click", async function () {
         var n = parseInt(btn.dataset.rate, 10);
         if (!n || n < 1 || n > 5) return;
-        var res = await db.from("story_ratings").upsert({ story_id: s.id, user_id: currentUser.id, rating: n }, { onConflict: "story_id,user_id" });
+        var res = await db.rpc("rate_story", { p_story_id: s.id, p_rating: n });
         if (res.error) {
           var noteEl = box.querySelector(".board-rate-note");
           if (noteEl) noteEl.textContent = "Could not save your rating. Check the connection and try again.";

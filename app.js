@@ -679,6 +679,10 @@
     // Character-change poll (v230): same reset as the dm_events poll.
     charChangeSeenIds = {};
     charChangeLastSeen = null;
+    // Battle-state poll (v231): a new campaign has its own turn, so
+    // forget the old key and let the next poll record the new one
+    // silently instead of flashing for it.
+    battleStatePollKey = null;
     musicSkipVoter = null;
     musicSkipVotes = [];
     musicSkipTrack = null;
@@ -9619,6 +9623,14 @@
   var charChangeSeenIds = {};
   var charChangeLastSeen = null;
 
+  // Battle-state poll key (v231): the current combatant + round the
+  // poll last saw. A change means the turn moved, so the tracker
+  // reloads (which re-renders and runs maybeFlashTurn). Recorded
+  // silently on the first poll, so opening the app never flashes for
+  // the turn that is already current. Reset on campaign switch, next
+  // to the other poll state.
+  var battleStatePollKey = null;
+
   // Sound effects (v227, fix-batch item 52). One short code-generated
   // sound per animation effect, in assets/sfx/<effect>.mp3. The toggle
   // and volume live in Settings under Audio and are kept per device
@@ -9955,7 +9967,7 @@
       .eq("campaign_id", cid)
       .gte("created_at", charChangeLastSeen)
       .order("created_at", { ascending: true })
-      .limit(10);
+      .limit(25);
     if (res.error || !res.data) return;
     var fresh = false;
     res.data.forEach(function (row) {
@@ -9963,6 +9975,32 @@
       if (playCharChangeRow(row)) fresh = true;
     });
     if (fresh) { loadCharacters(); loadHomeParty(); }
+  }
+
+  // Battle-state poll (v231). The turn highlight has no live-feed
+  // fallback: when the DM advances the turn on one screen, the other
+  // screens only learn it through Realtime (onBattleState), which
+  // stays silent, so they never see the turn move. Check every few
+  // seconds; when the current combatant or the round changes, reload
+  // the tracker, which re-renders and runs maybeFlashTurn. Only the
+  // turn fields are compared, so an unrelated battle_state touch does
+  // not reload anything. The key is recorded silently on the first
+  // poll, so opening the app never flashes for the turn that is
+  // already current.
+  async function pollBattleState() {
+    if (!configured || !db) return;
+    var cid = campaignId();
+    if (!cid) return;
+    var res = await db.from("battle_state")
+      .select("current_combatant_id, round")
+      .eq("campaign_id", cid)
+      .single();
+    if (res.error || !res.data) return;
+    var key = (res.data.current_combatant_id || "none") + "|" + (res.data.round || 1);
+    if (battleStatePollKey === null) { battleStatePollKey = key; return; }
+    if (key === battleStatePollKey) return;
+    battleStatePollKey = key;
+    loadCombatants();
   }
 
   // My character's row id in this campaign, or null. The targeted
@@ -12475,6 +12513,13 @@
     battleState.current_combatant_id = combatants[currentTurn].id;
     await saveBattleState();
     renderCombatants();
+    // v231: the turn highlight fires here, not only when the tracker
+    // reloads. nextTurn used to just re-render, so advancing the turn
+    // never showed the "Your turn!" banner on the DM's own tab; the
+    // other tabs only learned it through the live feed, which stays
+    // silent. maybeFlashTurn is guarded by lastTurnKey, so a later
+    // loadCombatants for the same turn does not flash twice.
+    maybeFlashTurn();
   }
 
   async function clearBattle() {
@@ -15717,6 +15762,21 @@
     // character_changes on some clients too, so the automatic
     // animations need the same 3-second fallback.
     setInterval(pollCharacterChanges, 3000);
+    // Battle-state poll (v231): the turn highlight needs the same
+    // fallback. Without it, a turn advanced on one screen never
+    // reaches the others, because the live feed stays silent.
+    setInterval(pollBattleState, 3000);
+    // A background tab's 3-second timers are throttled by the browser
+    // to about once a minute, so a tab that sat in the background
+    // while changes happened would only catch up a minute late (and a
+    // backlog of queued animations would push the newest ones further
+    // out). The moment the tab becomes visible again, run all three
+    // polls at once so it catches up immediately instead of waiting
+    // for the throttled interval.
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) { pollDmEvents(); pollCharacterChanges(); pollBattleState(); }
+    });
+    window.addEventListener("focus", function () { pollDmEvents(); pollCharacterChanges(); pollBattleState(); });
     loadCombatants();
     loadMusicState();
     document.querySelectorAll("[data-music-toggle]").forEach(function (btn) {

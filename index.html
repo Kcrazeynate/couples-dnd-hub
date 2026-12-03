@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=169">
+<link rel="stylesheet" href="styles.css?v=170">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -1109,6 +1109,31 @@
             <p class="hint" id="ai-chat-hours-status"></p>
           </div>
         </div>
+        <div class="settings-group" data-settings-group="story">
+          <h3>AI usage</h3>
+          <div class="card">
+            <!-- AI usage: the daily cap on the host's AI key, and
+                 whether players may use it for pictures. The cap is
+                 one overall number for the whole site, set by the
+                 site admin (default 500, seeded by migrations/
+                 site-settings-ai-cap.sql). There is no ceiling in
+                 the code: a host with a large AI subscription can
+                 set a high cap and run multiple campaigns. The
+                 Edge Function reads the cap from site_settings on
+                 every call. The AI is chat only unless the admin
+                 allows pictures. Only a site admin can change
+                 these. -->
+            <p class="hint">How much of the host's AI key players can use in a day. The cap is one overall number for the whole site. The AI is chat only unless you allow pictures.</p>
+            <p class="hint" id="ai-usage-count"></p>
+            <label for="ai-daily-cap">Daily cap (calls)</label>
+            <input type="number" id="ai-daily-cap" value="500" min="1" step="1" inputmode="numeric">
+            <label><input type="checkbox" id="ai-allow-images"> Allow pictures (image generation)</label>
+            <div class="row">
+              <button type="button" id="ai-usage-save">Save usage</button>
+            </div>
+            <p class="hint" id="ai-usage-status"></p>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -1683,6 +1708,6 @@
 
 <script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=246"></script>
+<script src="app.js?v=247"></script>
 </body>
 </html>

@@ -930,23 +930,30 @@
 
   // Leave one campaign that is not in a party. Characters in it go
   // back to the vault. A party campaign is left by leaving the
-  // party instead. When the owner is the only member, leaving
-  // deletes the campaign (Nathan, 2026-12-03: a character is
-  // never stuck in a campaign), so the confirm warns about the
-  // delete in that case.
+  // party instead. When the owner leaves, the campaign drops to
+  // another player if there is one; when the owner is the only
+  // member, leaving deletes the campaign (Nathan, 2026-12-03:
+  // a character is never stuck in a campaign), so the confirm
+  // warns about the delete or the handover in those cases.
   async function leaveCampaignFlow(campaignId) {
     var c = null;
     myCampaigns.forEach(function (x) { if (x.id === campaignId) c = x; });
     if (!c) return;
     if (c.party_id) { await leavePartyFlow(c.party_id); return; }
     var soleOwner = false;
+    var ownerWithOthers = false;
     if (c.owner_id && currentUser && c.owner_id === currentUser.id) {
       var mc = await db.from("campaign_members").select("user_id", { count: "exact", head: true }).eq("campaign_id", campaignId);
-      if (!mc.error && typeof mc.count === "number" && mc.count <= 1) soleOwner = true;
+      if (!mc.error && typeof mc.count === "number") {
+        if (mc.count <= 1) soleOwner = true;
+        else ownerWithOthers = true;
+      }
     }
     var confirmText = soleOwner
       ? "Leave " + c.name + "? You are the only member, so the campaign will be deleted and your characters in it go back to your vault."
-      : "Leave " + c.name + "? Your characters in it go back to your vault.";
+      : ownerWithOthers
+        ? "Leave " + c.name + "? Another player will become the owner and the campaign stays. Your characters in it go back to your vault."
+        : "Leave " + c.name + "? Your characters in it go back to your vault.";
     if (!(await appConfirm(confirmText))) return;
     var res;
     try { res = await db.rpc("leave_campaign", { p_campaign_id: campaignId }); } catch (e) { res = { error: e }; }

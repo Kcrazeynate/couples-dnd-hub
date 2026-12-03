@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=164">
+<link rel="stylesheet" href="styles.css?v=165">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -1000,6 +1000,12 @@
               <button type="button" data-tab="music" class="tab-btn">Open Music</button>
             </div>
           </div>
+          <h3>Sound effects</h3>
+          <div class="card">
+            <p class="hint">Short sounds when the table animates: healing, damage, your turn, and the rest. One sound per effect, made for the Table. Sounds play after your first tap on the page.</p>
+            <label><input type="checkbox" data-sfx-enabled checked> Sound effects on</label>
+            <label class="music-vol-label">Volume <input type="range" min="0" max="100" value="70" data-sfx-volume aria-label="Sound effects volume"></label>
+          </div>
       
         </div>
         <div class="settings-group" data-settings-group="table">
@@ -1190,8 +1196,16 @@
        by showDmAnimation and hidden again after a few seconds. It never
        takes taps (pointer-events none) so it cannot block the card. -->
   <div id="dm-anim-overlay" class="dm-anim-overlay hidden" aria-live="polite">
+    <div class="dm-anim-edge hidden" data-dm-anim-edge></div>
+    <div class="dm-anim-particles" data-dm-anim-particles></div>
     <div class="dm-anim-inner" data-dm-anim-inner></div>
   </div>
+  <!-- DM controls (v227): the turn edge vignette (fix-batch item 51).
+       Shown by runDmAnimationQueue when the effect is "turn": the edge
+       of the turn holder's screen flashes green 2-3 times, then fades
+       out, alongside the center banner. Same z-order idea as the
+       overlay, but below it and below the popups. -->
+  <div id="turn-vignette" class="turn-vignette hidden" aria-hidden="true"></div>
   <!-- DM controls (v225): the DM bar. A floating button (DM only) opens
        this panel: re-flash the turn highlight, fire a saved animation,
        or build a new one. -->
@@ -1602,6 +1616,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=225"></script>
+<script src="app.js?v=226"></script>
 </body>
 </html>

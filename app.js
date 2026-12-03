@@ -1223,18 +1223,44 @@
   // (user_metadata), so it survives the email confirmation step and
   // works on any device. On sign-in it fills the profile's display
   // name, but only when the profile has none yet: a name the player
-  // later sets on their Profile tab is never overwritten.
+  // later sets on their Profile tab is never overwritten. It also
+  // makes sure the profiles row itself exists, even when there is no
+  // tag to fill in (an account made outside the sign-up form): the
+  // row is what the board and member lists read for a display name.
   async function saveSignupGamerTag() {
     if (!currentUser) return;
     var tag = currentUser.user_metadata && currentUser.user_metadata.display_name;
     tag = (tag || "").trim();
-    if (!tag) return;
     try {
       var res = await db.from("profiles").select("display_name").eq("user_id", currentUser.id);
-      var existing = !res.error && res.data && res.data[0] && res.data[0].display_name;
-      if (existing) return;
-      await db.from("profiles").upsert({ user_id: currentUser.id, display_name: tag, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+      var row = !res.error && res.data && res.data[0];
+      if (row && row.display_name) return;
+      // No profile row, or a row with no display name yet. Make sure
+      // the row exists, and set the display name from the sign-up
+      // gamer tag when there is one.
+      var patch = { user_id: currentUser.id, updated_at: new Date().toISOString() };
+      if (tag) patch.display_name = tag;
+      await db.from("profiles").upsert(patch, { onConflict: "user_id" });
     } catch (e) { /* the profile save can wait for the Profile tab */ }
+  }
+
+  // Before a story or campaign is created, make sure the player has
+  // a profile to save it under. A display name is what the board and
+  // member lists show, so a missing one means their work goes out
+  // with no name on it. Returns true when they have one; otherwise
+  // offers the Profile tab and returns false, so the caller does not
+  // create anything yet.
+  async function ensureProfileForCreate(what) {
+    if (!currentUser) return false;
+    var name = null;
+    try {
+      var res = await db.from("profiles").select("display_name").eq("user_id", currentUser.id).single();
+      if (!res.error && res.data) name = (res.data.display_name || "").trim();
+    } catch (e) {}
+    if (name) return true;
+    var go = confirm("You can create a " + what + ", but to save it you need a profile to save it under. Set up your profile first?");
+    if (go) switchTab("profile");
+    return false;
   }
 
   async function afterSignIn() {
@@ -1726,6 +1752,7 @@
       showJoinError("Give the campaign a name.");
       return;
     }
+    if (!(await ensureProfileForCreate("campaign"))) return;
     var id = await createCampaign(name, $("new-campaign-visibility").value || "private", $("new-campaign-password").value || "");
     if (!id) {
       showJoinError("Could not create the campaign. Check the connection and try again.");
@@ -1839,6 +1866,10 @@
 
     if (session && session.user) {
       currentUser = session.user;
+      // The email-link and returning-session path never went through
+      // afterSignIn, so make sure the profiles row exists here too
+      // (item 66: it used to be created only on password sign-in).
+      await saveSignupGamerTag();
       var ok = await loadMyMemberships();
       if (!ok) {
         showGate("signin");
@@ -4389,7 +4420,7 @@
     var newBtn = $("story-new-btn");
     if (newBtn) {
       newBtn.classList.remove("hidden");
-      newBtn.onclick = function () { openStoryEditor(blankStory()); };
+      newBtn.onclick = async function () { if (!(await ensureProfileForCreate("story"))) return; openStoryEditor(blankStory()); };
     }
     if (!configured) {
       list.innerHTML = '<p class="empty">Setup is not finished yet. See README.md.</p>';

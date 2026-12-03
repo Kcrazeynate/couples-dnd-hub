@@ -9631,15 +9631,21 @@
   // to the other poll state.
   var battleStatePollKey = null;
 
-  // Sound effects (v227, fix-batch item 52). One short code-generated
-  // sound per animation effect, in assets/sfx/<effect>.mp3. The toggle
-  // and volume live in Settings under Audio and are kept per device
-  // (hub-sfx-enabled, hub-sfx-volume). iPhone ignores an audio
-  // element's `volume`, so SFX route through their own GainNode, the
-  // same trick the music player uses. The context is created on the
-  // first user gesture (pointerdown), because an AudioContext created
-  // before any gesture stays suspended, and an animation arriving over
-  // Realtime or the poll is not a gesture.
+  // Sound effects (v227, fix-batch item 52; playback reworked in v234,
+  // fix-batch item 60). One short code-generated sound per animation
+  // effect, in assets/sfx/<effect>.mp3. The toggle and volume live in
+  // Settings under Audio and are kept per device (hub-sfx-enabled,
+  // hub-sfx-volume). iPhone ignores an audio element's `volume`, so SFX
+  // route through their own GainNode, the same trick the music player
+  // uses. v234: the sounds are decoded once and played through Web
+  // Audio (fetch -> decodeAudioData -> AudioBufferSourceNode). The old
+  // path created a fresh Audio element per banner and called play()
+  // from a poll callback, which Safari's playback policy would not let
+  // start, and the empty catch hid the rejection. Buffer playback needs
+  // no HTMLMediaElement.play() at all, so a poll can schedule it once
+  // the context is running. The context is started only from a real
+  // click (the Test sound button or the music Play tap), because a
+  // resume outside a gesture does not stick on iOS.
   var sfxEnabled = true;
   var sfxVolume = 0.7;
   var sfxAudioCtx = null;
@@ -9653,24 +9659,49 @@
     var v = Math.max(0, Math.min(1, sfxVolume));
     return 0.05 + 0.95 * v * v;
   }
-  function sfxUnlock() {
+  // Cache one decode promise per effect, not one playback node.
+  var sfxBuffers = new Map();
+  async function sfxUnlock() {
     try {
       if (navigator.audioSession) navigator.audioSession.type = "playback";
     } catch (e) { /* unsupported browser, ignore */ }
-    try {
-      if (!sfxAudioCtx) {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        sfxAudioCtx = new AC();
-        sfxGain = sfxAudioCtx.createGain();
-        sfxGain.gain.value = sfxSliderGain();
-        sfxGain.connect(sfxAudioCtx.destination);
-      }
-      if (sfxAudioCtx && sfxAudioCtx.state !== "running") {
-        var rp = sfxAudioCtx.resume();
-        if (rp && rp.catch) rp.catch(function () {});
-      }
-    } catch (e) { sfxAudioCtx = null; sfxGain = null; }
+    if (!sfxAudioCtx || sfxAudioCtx.state === "closed") {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) throw new Error("Web Audio unavailable");
+      var ctx = new AC();
+      var gain = ctx.createGain();
+      gain.gain.value = sfxSliderGain();
+      gain.connect(ctx.destination);
+      sfxAudioCtx = ctx;
+      sfxGain = gain;
+      ctx.addEventListener("statechange", function () {
+        console.debug("[SFX] context:", ctx.state);
+      });
+    }
+    // This call happens before any await. Invoke sfxUnlock from the click.
+    if (sfxAudioCtx.state !== "running") await sfxAudioCtx.resume();
+    // Preload all ten effect buffers so the first banner has no fetch delay.
+    ["heal", "damage", "down", "levelup", "xp", "gold", "slot", "item", "turn", "sparkle"].forEach(function (eff) {
+      sfxLoad(eff, sfxAudioCtx);
+    });
+  }
+  function sfxLoad(effect, ctx) {
+    if (!sfxBuffers.has(effect)) {
+      var url = "assets/sfx/" + effect + ".mp3";
+      sfxBuffers.set(effect, fetch(url)
+        .then(function (res) {
+          if (!res.ok) throw new Error(url + ": HTTP " + res.status);
+          return res.arrayBuffer();
+        })
+        .then(function (bytes) {
+          return ctx.decodeAudioData(bytes);
+        })
+        .catch(function (err) {
+          sfxBuffers.delete(effect); // Let the next attempt retry.
+          throw err;
+        }));
+    }
+    return sfxBuffers.get(effect);
   }
   function sfxSetEnabled(on) {
     sfxEnabled = !!on;
@@ -9681,24 +9712,32 @@
     try { localStorage.setItem("hub-sfx-volume", String(sfxVolume)); } catch (e) {}
     if (sfxGain) { try { sfxGain.gain.value = sfxSliderGain(); } catch (e) {} }
   }
-  function playDmSound(effect) {
+  async function playDmSound(effect) {
     if (!sfxEnabled || !effect) return;
+    var ctx = sfxAudioCtx;
+    if (!ctx || ctx.state !== "running") {
+      console.warn("[SFX] skipped:", effect, ctx ? ctx.state : "not unlocked");
+      return;
+    }
     try {
-      sfxUnlock();
-      var el = new Audio("assets/sfx/" + effect + ".mp3");
-      el.preload = "auto";
-      if (sfxAudioCtx && sfxGain) {
-        try {
-          var src = sfxAudioCtx.createMediaElementSource(el);
-          src.connect(sfxGain);
-        } catch (e) { el.volume = sfxSliderGain(); }
-      } else {
-        el.volume = sfxSliderGain();
-      }
-      el.addEventListener("ended", function () { try { el.src = ""; } catch (e) {} });
-      var p = el.play();
-      if (p && p.catch) p.catch(function () {});
-    } catch (e) { /* audio unavailable: the animation still shows */ }
+      var buffer = await sfxLoad(effect, ctx);
+      if (!sfxEnabled || ctx !== sfxAudioCtx || ctx.state !== "running") return;
+      var source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(sfxGain);
+      source.onended = function () { source.disconnect(); };
+      source.start();
+    } catch (err) {
+      console.warn("[SFX] playback failed:", effect, err);
+    }
+  }
+  async function onTestSoundClick() {
+    try {
+      await sfxUnlock();
+      await playDmSound("heal");
+    } catch (err) {
+      console.warn("[SFX] could not start audio:", err);
+    }
   }
 
   // Particles (v227, fix-batch item 52). One real visual per trigger:
@@ -13401,6 +13440,11 @@
   }
   async function musicStart() {
     musicSetAudioSession();
+    // v234: start the SFX context from this same tap, so effect sounds
+    // can play later from a poll. Fire and forget: the resume inside
+    // sfxUnlock runs synchronously in this gesture, before any await.
+    var sfxP = sfxUnlock();
+    if (sfxP && sfxP.catch) sfxP.catch(function () {});
     // Resume the AudioContext inside this tap (the user gesture), before
     // the fresh-read await below, so the resume is not lost to the
     // gesture expiring while the network fetch runs. Resume from any
@@ -15833,11 +15877,16 @@
       el.addEventListener("input", function () { sfxSetVolume(parseInt(el.value, 10) / 100); });
       el.addEventListener("change", function () { sfxSetVolume(parseInt(el.value, 10) / 100); });
     });
-    // SFX audio unlock (v227): a first user gesture lets the page play
-    // sound. The music player needs the same gesture for its own
-    // AudioContext; this one covers the effects, which arrive over
-    // Realtime or the poll and are never themselves a gesture.
-    document.addEventListener("pointerdown", sfxUnlock, { once: true });
+    // Test sound button (v234, fix-batch item 60): a real click that
+    // starts the SFX context and plays the heal sound, so the user can
+    // hear the effects work and restore audio after an interruption.
+    // The old one-shot pointerdown unlock is gone: it fired once even
+    // if the context never started, and a poll-driven sound is never
+    // itself a gesture. The music Play tap also starts the SFX context
+    // (see musicStart).
+    document.querySelectorAll("[data-sfx-test]").forEach(function (btn) {
+      btn.addEventListener("click", function () { onTestSoundClick(); });
+    });
     document.querySelectorAll("[data-music-mode-select]").forEach(function (sel) {
       sel.addEventListener("change", function () { musicSetManualMood(sel.value); });
     });

@@ -6833,6 +6833,10 @@
         if (status) { status.className = "error"; status.textContent = "Pick a start and an end time first."; }
         return;
       }
+      if (start === end) {
+        if (status) { status.className = "error"; status.textContent = "Start and end cannot be the same. Pick different times; for most of the day, use a wide window like 00:00 to 23:59."; }
+        return;
+      }
       if (status) { status.className = "hint"; status.textContent = "Saving the hours..."; }
       // The migration may have been run while the app was open, so
       // re-check the table before giving up on it.

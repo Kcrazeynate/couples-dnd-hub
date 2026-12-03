@@ -9724,9 +9724,17 @@
     box.innerHTML = "";
     var cfg = DM_PARTICLES[effect];
     if (!cfg) return;
-    for (var i = 0; i < cfg.count; i++) {
+    // v233, fix-batch item 61: two-size mix. The current count spawns
+    // as big particles (8-16px), plus half that count again as small
+    // particles (4-10px), so both sizes are in the mix, fewer small
+    // than big, and the screen fills up more. Heal: 18 big + 9 small.
+    var bigCount = cfg.count;
+    var smallCount = Math.floor(cfg.count / 2);
+    for (var i = 0; i < bigCount + smallCount; i++) {
       var s = document.createElement("span");
-      var size = 4 + Math.floor(Math.random() * 7);
+      var size = i < bigCount
+        ? 8 + Math.floor(Math.random() * 9)
+        : 4 + Math.floor(Math.random() * 7);
       var color = cfg.colors[i % cfg.colors.length];
       s.className = "dm-particle dm-p-" + cfg.motion;
       s.style.width = size + "px";

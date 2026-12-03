@@ -1671,7 +1671,10 @@ function buildPickers() {
         img.onload = function () {
           processCustomDesign(img, function (dataUrl) {
             if (!saveCustomDesign(dataUrl)) {
-              alert("That image is too large to save on this device. Try a smaller one.");
+              // v242: the styled app dialog when the app has loaded,
+              // native alert only if it has not.
+              if (window.appAlert) window.appAlert("That image is too large to save on this device. Try a smaller one.");
+              else alert("That image is too large to save on this device. Try a smaller one.");
               return;
             }
             var m = new Image();

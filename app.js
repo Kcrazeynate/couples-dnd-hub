@@ -13452,9 +13452,12 @@
   // opening), so a mood stuck on combat does not stay stuck.
   function musicSetManualMood(value) {
     if (value === "auto") {
-      var target = deriveAutoMood();
+      // v229: clear the pick BEFORE deriving, or deriveAutoMood sees
+      // the old manual pick and returns it (a hand-picked "combat"
+      // made Auto a no-op and the mood stayed stuck on combat).
       musicMoodManual = null;
       try { localStorage.removeItem("hub-music-manual-mood"); } catch (e) {}
+      var target = deriveAutoMood();
       setMusicMood(target);
       return;
     }

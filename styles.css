@@ -1238,12 +1238,20 @@ button.danger:hover {
 }
 
 .ai-chat-hours-field {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 0 0 auto;
 }
 
 .ai-chat-hours-field label {
   display: block;
+}
+
+/* The time boxes hug the numbers: just wide enough for HH:MM
+   plus the input padding, instead of stretching to half the
+   card. */
+#ai-chat-start,
+#ai-chat-end {
+  width: 6em;
+  text-align: center;
 }
 
 /* Lists and cards */

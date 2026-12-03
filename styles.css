@@ -2560,6 +2560,19 @@ body.hand-left .back-to-top {
   z-index: 60;
 }
 
+/* Generic app dialog (v242, fix-batch #70): the message keeps the
+   line breaks a native alert showed, and the prompt input spans
+   the box. */
+#app-dialog-text {
+  white-space: pre-line;
+}
+
+#app-dialog-input {
+  width: 100%;
+  margin-top: 0.5rem;
+  box-sizing: border-box;
+}
+
 @media (min-width: 600px) {
   .scores {
     grid-template-columns: repeat(6, 1fr);

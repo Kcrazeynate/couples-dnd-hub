@@ -1308,7 +1308,7 @@
       if (!cn.error && cn.data && cn.data.name) oldName = cn.data.name;
       var onlyName = only.name || "your character";
       var moveChoice = await askCharacterChoice(
-        "You have no character in this campaign yet. " + rule + "Your only character, " + onlyName + ", is in " + oldName + ". Moving them here takes them out of " + oldName + " and you lose your progress there. The only way to keep it is to leave them there.",
+        "You have no character in this campaign yet. " + rule + "Your only character, " + onlyName + ", is in " + oldName + ". Moving them here takes them out of " + oldName + ". They will no longer be part of that story, and their story progress there will be left behind. Their XP, gold, and items stay with them. The only way to keep them in that story is to leave them there.",
         [
           { label: "Make a new character", value: { action: "new" } },
           { label: "Move " + onlyName + " here instead", value: { action: "move" } }
@@ -1320,7 +1320,7 @@
         return;
       }
       if (moveChoice && moveChoice.action === "move") {
-        await offerCharacterMove(only, "Are you sure you want to take " + onlyName + " out of " + oldName + "? You will lose your progress in " + oldName + ". The only way to keep it is to leave them there.");
+        await offerCharacterMove(only, "Are you sure you want to take " + onlyName + " out of " + oldName + "? They will no longer be part of that story, and their story progress there will be left behind. Their XP, gold, and items stay with them. The only way to keep them in that story is to leave them there.");
         return;
       }
       return;
@@ -1363,8 +1363,8 @@
     }
     var label = char.name ? char.name + " (" + playerLabel(char.player) + ")" : playerLabel(char.player);
     var ask = confirmText || (sameParty
-      ? "You have " + label + " in " + oldName + ". Move it here? It leaves " + oldName + " and joins this campaign. You stay in the party. The DM will approve it."
-      : "You have " + label + " in " + oldName + ". Move it here? This leaves your party in " + oldName + ". The new DM will approve it.");
+      ? "You have " + label + " in " + oldName + ". Move it here? It will no longer be part of that story, and its story progress there will be left behind. Its XP, gold, and items stay with it. You stay in the party. The DM will approve it."
+      : "You have " + label + " in " + oldName + ". Move it here? It will no longer be part of that story, and its story progress there will be left behind. Its XP, gold, and items stay with it. This leaves your party in " + oldName + ". The new DM will approve it.");
     if (!confirm(ask)) return;
     var res = await db.rpc("move_character", { p_character_id: char.id, p_target_campaign_id: campaignId() });
     if (res.error) {
@@ -1914,9 +1914,10 @@
       btn.setAttribute("aria-pressed", previewMode ? "true" : "false");
     }
     // DM controls (v225): the DM bar button shows only for a signed-in
-    // DM, same as the preview toggle.
+    // DM in DM mode (item 50). The mode lives on the body class, so
+    // this also stays right when the mode changes.
     var dmBtn = $("dm-btn");
-    if (dmBtn) dmBtn.classList.toggle("hidden", !currentUser || !isDm());
+    if (dmBtn) dmBtn.classList.toggle("hidden", !currentUser || !isDm() || !document.body.classList.contains("mode-dm"));
   }
 
   function enterPreview() {
@@ -12592,11 +12593,41 @@
     maybeFlashTurn();
   }
 
+  // Clear Battle arms on the first tap and clears on the second, so
+  // the DM still confirms but there is no native confirm() dialog.
+  // The dialog was the bug (item 55): in headless and automated
+  // browsers it is auto-dismissed and returns false, so the tap did
+  // nothing at all except tick the haptic switch inside the button.
+  // The inline two-tap confirm works everywhere. The arm resets
+  // after 5 s.
+  var clearBattleArmed = false;
+  var clearBattleArmTimer = null;
+  function setClearBattleLabel(text) {
+    var btn = $("clear-battle-btn");
+    if (!btn) return;
+    // Setting textContent would destroy the v206 haptic overlay
+    // label inside the button, so keep it and put it back.
+    var hapticLabel = btn.querySelector("label.haptic-tick");
+    btn.textContent = text;
+    if (hapticLabel) btn.appendChild(hapticLabel);
+  }
   async function clearBattle() {
     if (!configured) return setupNeeded();
     if (!isDm()) return; // combat state is DM-only
     if (!combatants.length) return;
-    if (!confirm("Clear the whole battle?")) return;
+    if (!clearBattleArmed) {
+      clearBattleArmed = true;
+      setClearBattleLabel("Tap again to clear");
+      if (clearBattleArmTimer) clearTimeout(clearBattleArmTimer);
+      clearBattleArmTimer = setTimeout(function () {
+        clearBattleArmed = false;
+        setClearBattleLabel("Clear Battle");
+      }, 5000);
+      return;
+    }
+    clearBattleArmed = false;
+    if (clearBattleArmTimer) { clearTimeout(clearBattleArmTimer); clearBattleArmTimer = null; }
+    setClearBattleLabel("Clear Battle");
     // Step 3: write the fighters' HP back to their sheets first. If
     // a write-back cannot be resolved, the combatants stay put.
     var ok = await writeBackBattle();
@@ -15308,6 +15339,9 @@
       });
       // A character sheet being edited must not stay open in View mode.
       if (mode === "view") closeCharModal();
+      // The DM bar button only shows in DM mode (item 50), so a mode
+      // change re-runs the visibility check.
+      updatePreviewNote();
     }
     function setHubMode(mode) {
       if (mode === "dm" && !isDm()) return;

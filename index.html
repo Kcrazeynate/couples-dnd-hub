@@ -1002,9 +1002,12 @@
           </div>
           <h3>Sound effects</h3>
           <div class="card">
-            <p class="hint">Short sounds when the table animates: healing, damage, your turn, and the rest. One sound per effect, made for the Table. Sounds play after your first tap on the page.</p>
+            <p class="hint">Short sounds when the table animates: healing, damage, your turn, and the rest. One sound per effect, made for the Table. Sounds play once audio is started: tap Test sound below, or start the music.</p>
             <label><input type="checkbox" data-sfx-enabled checked> Sound effects on</label>
             <label class="music-vol-label">Volume <input type="range" min="0" max="100" value="70" data-sfx-volume aria-label="Sound effects volume"></label>
+            <div class="row">
+              <button type="button" class="tab-btn" data-sfx-test>Test sound</button>
+            </div>
           </div>
       
         </div>
@@ -1616,6 +1619,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=232"></script>
+<script src="app.js?v=233"></script>
 </body>
 </html>

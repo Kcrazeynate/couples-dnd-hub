@@ -1579,6 +1579,23 @@
     location.reload();
   }
 
+  // Kick a character out of the current campaign (owner only,
+  // Nathan 2026-12-03). The kicked character goes back to its
+  // owner's vault, not deleted. The kicked player stays a member,
+  // so they can bring in another character.
+  async function kickCharacter(charId, charName) {
+    if (!charId || !currentCampaign) return;
+    var label = charName || "this character";
+    if (!(await appConfirm("Kick " + label + " out of " + currentCampaign.name + "? They go back to their vault."))) return;
+    var res = await db.rpc("kick_character", { p_character_id: charId });
+    if (res.error) {
+      appAlert("Could not kick out " + label + ": " + (res.error.message || "try again."));
+      return;
+    }
+    await appAlert(label + " is out of " + currentCampaign.name + " and back in their vault.");
+    location.reload();
+  }
+
   // Gamer tag uniqueness check (v185): "taken" when another account
   // already uses the tag, "free" when it is available, "missing" when
   // the check function is not in the database yet (the migration has
@@ -11595,7 +11612,7 @@
       (isNpc ? '' : '<p>Gold: ' + (c.gold === null || c.gold === undefined ? "-" : c.gold) + '</p>') +
       '<p><strong>Inventory</strong></p>' + invHtml + changesHtml +
       (c.notes ? '<p><strong>Notes</strong></p><p>' + escapeHtml(c.notes) + '</p>' : '') +
-      (canEdit ? '<div class="actions"><button type="button" data-mode="interact" data-edit="' + p.player + '">Edit</button></div>' : '');
+      (canEdit ? '<div class="actions"><button type="button" data-mode="interact" data-edit="' + p.player + '">Edit</button>' + (isDm() && !isNpc ? ' <button type="button" data-mode="interact" data-kick-character="' + c.id + '" data-kick-name="' + escapeHtml(c.name || "this character") + '">Kick out</button>' : '') + '</div>' : '');
     if (!isNpc) {
       var picHtml = c.image_url
         ? '<img class="npc-pic" src="' + escapeHtml(c.image_url) + '" alt="">'
@@ -11671,6 +11688,9 @@
     });
     root.querySelectorAll("[data-edit]").forEach(function (btn) {
       btn.addEventListener("click", function () { openCharModal(btn.dataset.edit, null); });
+    });
+    root.querySelectorAll("[data-kick-character]").forEach(function (btn) {
+      btn.addEventListener("click", function () { kickCharacter(btn.dataset.kickCharacter, btn.dataset.kickName); });
     });
     root.querySelectorAll("[data-hp-delta]").forEach(function (btn) {
       btn.addEventListener("click", function () {

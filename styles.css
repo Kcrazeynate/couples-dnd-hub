@@ -4569,13 +4569,24 @@ body.light #tab-home h2 {
   text-shadow: none;
 }
 
+/* Wash-sitting text (item 14): the hints, empty states, subtitles,
+   and metas that sit directly on the light wash, not inside a card,
+   render at the body's 400 and look thin against the line art
+   showing through. They get a slightly bolder 500. Colour is
+   unchanged; the ask is weight, not darkness. */
 body.light .hint,
 body.light .empty,
 body.light .subtitle,
-body.light .meta,
+body.light .meta {
+  color: #4a3413;
+  font-weight: 500;
+}
 body.light .card .meta,
 body.light .aichat-bubble .meta {
   color: #4a3413;
+}
+body.light .log-intro p {
+  font-weight: 500;
 }
 
 body.light header {

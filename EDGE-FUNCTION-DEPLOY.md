@@ -218,3 +218,63 @@ to the paying subscriber; a free account cannot attach a key.
 The check starts **open (allow)** until subscriptions exist, so
 Nathan's own key keeps working. It enforces once subscriptions
 exist.
+
+## More than one AI (bring your own AI) — added 2026-12-03 (Nathan)
+
+The design is provider-neutral. Today only Gemini is wired in,
+but the shape already supports more providers. The rule is:
+**everything the app already does must keep working with any
+provider a host connects.**
+
+How it fits together:
+
+- One connection per host, stored in `ai_connections` (Vault).
+  The host connects once; that key serves story drafting and
+  campaign AI; players ride on the host's key.
+- The Edge Function is the only path that loads a key. Adding a
+  provider means adding one adapter in the function (each
+  provider has a different endpoint and request/response shape).
+  The app keeps calling the same actions (`status` /
+  `save_key` / `clear_key` / `generate`) with a provider field.
+  No rebuild of the app or the key storage.
+- A provider fits when it has a simple API key, JSON/structured
+  output (the story creator needs it), fast responses (campaign
+  chat), and a cost per call the host can carry for a whole
+  table.
+
+Providers, in the order to add them:
+
+- **Gemini (live now, gemini-3.5-flash-lite): the default.**
+  Fast, JSON mode, and basically free on Google's tier. Best
+  for cost.
+- **Claude (Anthropic, Sonnet / Haiku): best for story.** If
+  you want better writing, better DM narration, better prose,
+  this is the pick. Sonnet is the sweet spot; Haiku is the
+  cheap/fast one.
+- **OpenAI (GPT-4o mini / GPT-4o): the key most people
+  already have**, so the easiest for a new host to connect.
+  Cheap and reliable JSON mode.
+- **DeepSeek: very cheap, solid quality**, less well known.
+- **Muse Wonder (Meta Model API, `muse-wonder-1.0`): the Muse
+  option.** Pay-as-you-go, $4 per million input tokens, $0.20
+  cached input, $20 output (Standard mode, verified
+  2026-12-03 on dev.meta.ai). 1M token context. Good at
+  long-running, agentic work — keeping track of a whole
+  campaign over many turns and remembering context — which is
+  the campaign AI's real job. For pure story prose, Claude is
+  still the better writer. Pricier on output than Claude
+  Sonnet. Notes: a Muse consumer subscription does NOT include
+  API credits; the API is separate pay-as-you-go billing with a
+  card. Muse Wonder Full is not on the public API at all (only
+  via Muse Code $50/$200 plans). The model is still labeled
+  preview, so limits and behavior can change.
+
+Recommendations (for the Settings → Your AI screen, once more
+than one provider exists):
+
+- Want the best story and DM narration? Use Claude.
+- Want the cheapest way to run a table? Use Gemini.
+- Already have an OpenAI key? Use that, it just works.
+- Want the AI to remember a long campaign and keep the threads
+  straight? Muse Wonder is built for that kind of long-horizon
+  work, but it costs more per word out.

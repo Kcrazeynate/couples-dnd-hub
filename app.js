@@ -4300,6 +4300,7 @@
     loadBackgroundTestSection();
     refreshPushDevices();
     refreshAiKeySection();
+    loadAiChatHours();
     var saveReminderSel = $("story-save-reminder-select");
     if (saveReminderSel) saveReminderSel.value = readStorySaveReminderPref();
     var account = $("settings-account");
@@ -6749,6 +6750,110 @@
       input.value = "";
       syncAiKeyToggle();
       if (status) { status.className = "hint"; status.textContent = "Key cleared from your account."; }
+    };
+  }
+
+  // The "AI Chat hours" card in Settings. The hours live in the
+  // site_settings table so the watcher hook, which runs outside
+  // the app, can read them. Only a site admin can change them;
+  // the table's RLS enforces that, and the card disables its
+  // controls for anyone who is not an admin. Times are "HH:MM"
+  // in Pacific time. If the table is missing (the site-settings
+  // migration has not run), the card says so instead of failing.
+  var aiChatHoursTableMissing = false;
+  var aiChatHoursLoaded = false;
+  async function loadAiChatHours() {
+    var startInput = $("ai-chat-start");
+    var endInput = $("ai-chat-end");
+    var saveBtn = $("ai-chat-hours-save");
+    var status = $("ai-chat-hours-status");
+    if (!startInput || !endInput || !saveBtn) return;
+    function aiChatHoursStatusText() {
+      if (aiChatHoursTableMissing) return "The AI Chat hours setting is not set up yet. The site-settings migration has not been run in the database.";
+      return "Rick replies in AI Chat inside these hours, Pacific time.";
+    }
+    function setAiChatHoursEditable(canEdit) {
+      startInput.disabled = !canEdit;
+      endInput.disabled = !canEdit;
+      saveBtn.disabled = !canEdit;
+      if (status && !canEdit && !aiChatHoursTableMissing) {
+        status.className = "hint";
+        status.textContent = "Only the site admin can change these hours.";
+      }
+    }
+    if (status) {
+      status.className = "hint";
+      status.textContent = aiChatHoursStatusText();
+    }
+    setAiChatHoursEditable(false);
+    if (!currentUser) {
+      if (status) { status.className = "error"; status.textContent = "Sign in to change the AI Chat hours."; }
+      return;
+    }
+    // Admin check first: the RLS on site_settings only lets an
+    // admin write, so a non-admin gets read-only controls.
+    var adminRes = await db.rpc("is_admin");
+    var isAdmin = !adminRes.error && adminRes.data === true;
+    var res = await db.from("site_settings").select("key,value").in("key", ["ai_chat_start", "ai_chat_end"]);
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (res.error.code === "42P01" || msg.indexOf("does not exist") !== -1 || msg.indexOf("relation") !== -1) {
+        aiChatHoursTableMissing = true;
+      }
+      if (status) {
+        status.className = "hint";
+        status.textContent = aiChatHoursStatusText();
+      }
+      return;
+    }
+    aiChatHoursTableMissing = false;
+    aiChatHoursLoaded = true;
+    var rows = res.data || [];
+    var startVal = "09:00";
+    var endVal = "23:30";
+    rows.forEach(function (row) {
+      if (row.key === "ai_chat_start" && /^\d{2}:\d{2}$/.test(row.value)) startVal = row.value;
+      if (row.key === "ai_chat_end" && /^\d{2}:\d{2}$/.test(row.value)) endVal = row.value;
+    });
+    startInput.value = startVal;
+    endInput.value = endVal;
+    setAiChatHoursEditable(isAdmin);
+    if (status && isAdmin) {
+      status.className = "hint";
+      status.textContent = aiChatHoursStatusText();
+    }
+    saveBtn.onclick = async function () {
+      if (!currentUser) {
+        if (status) { status.className = "error"; status.textContent = "Sign in to save the hours."; }
+        return;
+      }
+      var start = startInput.value;
+      var end = endInput.value;
+      if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) {
+        if (status) { status.className = "error"; status.textContent = "Pick a start and an end time first."; }
+        return;
+      }
+      if (status) { status.className = "hint"; status.textContent = "Saving the hours..."; }
+      // The migration may have been run while the app was open, so
+      // re-check the table before giving up on it.
+      if (aiChatHoursTableMissing) {
+        var recheck = await db.from("site_settings").select("key").limit(1);
+        if (!recheck.error) aiChatHoursTableMissing = false;
+      }
+      if (aiChatHoursTableMissing) {
+        if (status) { status.className = "error"; status.textContent = "The AI Chat hours setting is not set up yet. The site-settings migration has not been run in the database."; }
+        return;
+      }
+      var now = new Date().toISOString();
+      var up = await db.from("site_settings").upsert([
+        { key: "ai_chat_start", value: start, updated_at: now },
+        { key: "ai_chat_end", value: end, updated_at: now }
+      ], { onConflict: "key" });
+      if (up.error) {
+        if (status) { status.className = "error"; status.textContent = "Could not save the hours. Check the connection and try again."; }
+        return;
+      }
+      if (status) { status.className = "hint"; status.textContent = "Hours saved. Rick replies in AI Chat from " + start + " to " + end + ", Pacific time."; }
     };
   }
 

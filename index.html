@@ -1082,6 +1082,27 @@
             <p class="hint" id="ai-key-status"></p>
           </div>
         </div>
+        <div class="settings-group" data-settings-group="story">
+          <h3>AI Chat hours</h3>
+          <div class="card">
+            <!-- AI Chat hours: when Rick replies in AI Chat. The
+                 watcher hook that wakes Rick only runs inside this
+                 window, in Pacific time. The hours live in the
+                 site_settings table (see migrations/
+                 site-settings.sql) so the hook, which runs outside
+                 the app, can read them. Only a site admin can
+                 change them. -->
+            <p class="hint">When Rick replies in AI Chat. Outside these hours, player messages wait until the window opens. Times are Pacific.</p>
+            <label for="ai-chat-start">From</label>
+            <input type="time" id="ai-chat-start" value="09:00">
+            <label for="ai-chat-end">To</label>
+            <input type="time" id="ai-chat-end" value="23:30">
+            <div class="row">
+              <button type="button" id="ai-chat-hours-save">Save hours</button>
+            </div>
+            <p class="hint" id="ai-chat-hours-status"></p>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -1656,6 +1677,6 @@
 
 <script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=242"></script>
+<script src="app.js?v=243"></script>
 </body>
 </html>

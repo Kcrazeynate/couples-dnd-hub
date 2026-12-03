@@ -1172,6 +1172,10 @@ input, select, textarea {
   color: #f2e9d5;
 }
 
+input[type="checkbox"] {
+  width: auto;
+}
+
 textarea {
   resize: vertical;
 }

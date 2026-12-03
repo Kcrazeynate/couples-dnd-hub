@@ -9854,7 +9854,7 @@
     }
     playDmSound(next.effect || "gold");
     // The keyframe fades the banner out; hide the overlay just after.
-    var ms = (next.effect === "levelup" || next.effect === "down" || next.effect === "turn") ? 3600 : 3000;
+    var ms = (next.effect === "levelup" || next.effect === "down" || next.effect === "turn") ? 6000 : 5000;
     if (dmAnimTimer) clearTimeout(dmAnimTimer);
     dmAnimTimer = setTimeout(function () {
       overlay.classList.add("hidden");

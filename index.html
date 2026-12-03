@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=168">
+<link rel="stylesheet" href="styles.css?v=169">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -1092,11 +1092,17 @@
                  site-settings.sql) so the hook, which runs outside
                  the app, can read them. Only a site admin can
                  change them. -->
-            <p class="hint">When Rick replies in AI Chat. Outside these hours, player messages wait until the window opens. Times are Pacific.</p>
-            <label for="ai-chat-start">From</label>
-            <input type="time" id="ai-chat-start" value="09:00">
-            <label for="ai-chat-end">To</label>
-            <input type="time" id="ai-chat-end" value="23:30">
+            <p class="hint">When the DM replies in AI Chat. Outside these hours, player messages wait until the window opens. Times are Pacific.</p>
+            <div class="ai-chat-hours-row">
+              <div class="ai-chat-hours-field">
+                <label for="ai-chat-start">From</label>
+                <input type="time" id="ai-chat-start" value="09:00">
+              </div>
+              <div class="ai-chat-hours-field">
+                <label for="ai-chat-end">To</label>
+                <input type="time" id="ai-chat-end" value="23:30">
+              </div>
+            </div>
             <div class="row">
               <button type="button" id="ai-chat-hours-save">Save hours</button>
             </div>
@@ -1677,6 +1683,6 @@
 
 <script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=244"></script>
+<script src="app.js?v=245"></script>
 </body>
 </html>

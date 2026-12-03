@@ -134,6 +134,7 @@
         <p class="hint">The campaign password is recorded as the host's intent. It is not enforced yet: anyone who can sign in can join for now, until the membership rules land.</p>
         <button type="button" id="create-campaign-btn">Create campaign</button>
       </div>
+      <p class="hint"><button type="button" id="gate-explore-btn" class="link-btn">Not now, explore the Table first</button></p>
     </div>
     <p class="hint"><button type="button" id="gate-back-btn" class="link-btn hidden">Back to browsing</button></p>
   </div>
@@ -1520,6 +1521,23 @@
   </div>
 </div>
 
+<!-- Profile prompt (v241, fix-batch #69): shown when a user with no
+     display name tries to create a campaign or a story. A styled
+     in-app modal, not a native browser confirm, so it looks like
+     part of the Table. It carries story-modal for the z-index, so it
+     sits above the floating buttons, like the other modals that must
+     not hide behind a panel. -->
+<div id="profile-prompt-modal" class="modal story-modal hidden" role="dialog" aria-modal="true" aria-labelledby="profile-prompt-title">
+  <div class="modal-box">
+    <h2 id="profile-prompt-title">Set up your profile</h2>
+    <p id="profile-prompt-text"></p>
+    <div class="row">
+      <button type="button" id="profile-prompt-go">Set up profile</button>
+      <button type="button" id="profile-prompt-cancel">Not now</button>
+    </div>
+  </div>
+</div>
+
 <!-- Board filter: the same four category groups as the profile
      checklist, so a player filters by the same options they picked
      in their profile. No selection in a group means any option in
@@ -1621,6 +1639,6 @@
 
 <script type="module" src="dice3d.js?v=47"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=239"></script>
+<script src="app.js?v=240"></script>
 </body>
 </html>

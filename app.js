@@ -12099,14 +12099,24 @@
       // HP conflict. The snapshot clears when the battle ends.
       if (!wasActive && battleActive) {
         await snapshotBattleBaseline();
-        musicPreCombatMood = musicMood;
+        // Only remember a pre-fight mood worth returning to. If the
+        // mood is already combat (stuck from an earlier fight, or the
+        // DM picked it), there is nothing to remember; the fight-end
+        // fallback (or the manual pick, which wins explicitly below)
+        // covers it.
+        musicPreCombatMood = (musicMood === "combat") ? null : musicMood;
         setMusicMood("combat");
       } else if (wasActive && !battleActive) {
         battleBaseline = {};
-        if (musicMood === "combat") {
+        // The DM's manual pick wins outright (even if the pick is
+        // combat itself). Otherwise go back to the mood from before
+        // the fight, or opening if nothing was remembered.
+        if (musicMoodManual) {
+          setMusicMood(musicMoodManual);
+        } else if (musicMood === "combat") {
           setMusicMood(musicPreCombatMood || "opening");
-          musicPreCombatMood = null;
         }
+        musicPreCombatMood = null;
       }
     }
     applyBackground();
@@ -13422,18 +13432,30 @@
       musicAdvance();
     }
   }
+  // Auto means "follow the live state right now": a fight forces
+  // combat; otherwise go back to the mood from before the last fight,
+  // or the DM's manual pick if one is set, or opening as the last
+  // fallback. (v228: Auto re-derives the mood on tap instead of just
+  // clearing the pick and waiting for the next automatic change,
+  // which left a stuck combat mood stuck.)
+  function deriveAutoMood() {
+    if (typeof battleActive !== "undefined" && battleActive) return "combat";
+    if (musicPreCombatMood) return musicPreCombatMood;
+    if (musicMoodManual) return musicMoodManual;
+    return "opening";
+  }
   // DM mode selector in the music pop-out: pick a mood by hand, or
   // Auto to hand control back to the automatic logic. A picked mood
   // switches the shared mood now, so both phones hear it. Auto clears
-  // the pick; if a fight is on, the mood follows the automatic rule
-  // straight to combat, otherwise the mood stays where it is until
-  // the next automatic change.
+  // the pick and re-derives the mood from the live state right now
+  // (fight -> combat, else the mood from before the last fight, else
+  // opening), so a mood stuck on combat does not stay stuck.
   function musicSetManualMood(value) {
     if (value === "auto") {
+      var target = deriveAutoMood();
       musicMoodManual = null;
       try { localStorage.removeItem("hub-music-manual-mood"); } catch (e) {}
-      if (typeof battleActive !== "undefined" && battleActive) setMusicMood("combat");
-      else musicUpdateUI();
+      setMusicMood(target);
       return;
     }
     if (!MUSIC_TRACKS.hasOwnProperty(value)) return;

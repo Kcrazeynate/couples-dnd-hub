@@ -7783,7 +7783,7 @@
       return '<div class="row push-device-row"><span>' + escapeHtml(d.label) + (mine ? ' <span class="hint">(this device)</span>' : '') + '</span>' +
         '<button type="button" class="push-switch" data-push-id="' + escapeHtml(String(d.id)) + '" aria-pressed="' + on + '"' + (pushEnabledColumn ? '' : ' disabled') + '><span class="push-switch-knob"></span><span class="push-switch-label">' + (on ? "On" : "Off") + '</span></button></div>';
     }).join("");
-    if (note) note.textContent = pushEnabledColumn ? "" : "Device toggles need a small database update first. Ask Rick for the migration file.";
+    if (note) note.textContent = pushEnabledColumn ? "" : "Device toggles need a small database update first. Ask the site admin for the migration file.";
     list.querySelectorAll("[data-push-id]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         var turningOn = btn.getAttribute("aria-pressed") !== "true";

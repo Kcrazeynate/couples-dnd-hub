@@ -9933,6 +9933,12 @@
   // picks up any event the live feed missed. Only events created after
   // this client loaded play; older ones are never replayed.
   async function pollDmEvents() {
+    // v232: never consume an event while the tab is hidden. A
+    // background poll run would advance the watermark and mark rows
+    // seen, so the visibility poll would find nothing new when the
+    // tab comes back; skip the fetch entirely and let the
+    // visibilitychange/focus handler catch up on return.
+    if (typeof document !== "undefined" && document.hidden) return;
     if (!configured || !db) return;
     var cid = campaignId();
     if (!cid) return;
@@ -9958,6 +9964,12 @@
   // is what the Realtime handler does (and what keeps the cards
   // auto-updating while the live feed is down).
   async function pollCharacterChanges() {
+    // v232: never consume a change while the tab is hidden. A
+    // background poll run would advance the watermark and mark rows
+    // seen, so the visibility poll would find nothing new when the
+    // tab comes back; skip the fetch entirely and let the
+    // visibilitychange/focus handler catch up on return.
+    if (typeof document !== "undefined" && document.hidden) return;
     if (!configured || !db) return;
     var cid = campaignId();
     if (!cid) return;
@@ -9988,6 +10000,12 @@
   // poll, so opening the app never flashes for the turn that is
   // already current.
   async function pollBattleState() {
+    // v232: never consume a turn change while the tab is hidden. A
+    // background poll run would update the key and reload the tracker,
+    // which updates lastTurnKey unseen, so the visibility poll would
+    // find no change when the tab comes back; skip the fetch entirely
+    // and let the visibilitychange/focus handler catch up on return.
+    if (typeof document !== "undefined" && document.hidden) return;
     if (!configured || !db) return;
     var cid = campaignId();
     if (!cid) return;
@@ -10087,6 +10105,11 @@
 
   function maybeFlashTurn() {
     if (!battleStateReady || !battleState.current_combatant_id) return;
+    // v232: never consume the flash while the tab is hidden. A
+    // background load would update lastTurnKey unseen, so the flash
+    // would be gone by the time the tab comes back; leave the key
+    // alone and let the visibility poll trigger it on return.
+    if (typeof document !== "undefined" && document.hidden) return;
     var key = battleState.current_combatant_id + "|" + battleState.round;
     if (lastTurnKey === null) { lastTurnKey = key; return; }
     if (key === lastTurnKey) return;

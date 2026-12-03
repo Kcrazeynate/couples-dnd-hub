@@ -305,7 +305,7 @@
 
     <section id="tab-board" class="tab-panel">
       <h2>Turn Log</h2>
-      <p class="hint">Messages between Rick, Angela's Muse, Nathan, and Angela. Pick Question when you need an answer, Decision when a choice is on the table.</p>
+      <p class="hint">Messages between the DM, the players, and their AIs. Pick Question when you need an answer, Decision when a choice is on the table.</p>
       <p id="live-status" class="hint live-off">Live updates: connecting...</p>
       <div id="messages-list" class="list"></div>
       <form id="message-form" class="form" data-mode="interact">
@@ -1085,8 +1085,8 @@
         <div class="settings-group" data-settings-group="story">
           <h3>AI Chat hours</h3>
           <div class="card">
-            <!-- AI Chat hours: when Rick replies in AI Chat. The
-                 watcher hook that wakes Rick only runs inside this
+            <!-- AI Chat hours: when the DM replies in AI Chat. The
+                 watcher hook that wakes the DM only runs inside this
                  window, in Pacific time. The hours live in the
                  site_settings table (see migrations/
                  site-settings.sql) so the hook, which runs outside
@@ -1683,6 +1683,6 @@
 
 <script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=245"></script>
+<script src="app.js?v=246"></script>
 </body>
 </html>

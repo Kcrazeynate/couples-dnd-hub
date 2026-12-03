@@ -1241,7 +1241,14 @@
       // gamer tag when there is one.
       var patch = { user_id: currentUser.id, updated_at: new Date().toISOString() };
       if (tag) patch.display_name = tag;
-      await db.from("profiles").upsert(patch, { onConflict: "user_id" });
+      var up = await db.from("profiles").upsert(patch, { onConflict: "user_id" });
+      // Item 68: the unique index is the backstop for the pre-check
+      // race (two sign-ups picking the same tag at once). A 23505
+      // here means someone else took the tag first; tell the player
+      // to pick another one instead of failing silently.
+      if (up.error && up.error.code === "23505") {
+        appAlert("That gamer tag is already taken. Pick another one.");
+      }
     } catch (e) { /* the profile save can wait for the Profile tab */ }
   }
 
@@ -2999,6 +3006,13 @@
     };
     var res = await db.from("profiles").upsert(row, { onConflict: "user_id" });
     if (res.error) {
+      // Item 68: the unique index is the backstop for the pre-check
+      // race. A 23505 here means another account took the tag after
+      // the check passed; say so plainly instead of the generic error.
+      if (res.error.code === "23505") {
+        if (status) status.textContent = "That gamer tag is already taken. Pick another one.";
+        return;
+      }
       if (status) status.textContent = "Could not save the profile. " + PROFILE_UNAVAILABLE;
       return;
     }

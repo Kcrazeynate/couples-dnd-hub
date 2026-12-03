@@ -3010,7 +3010,10 @@ body.light .slot-pip.filled {
 /* DM controls animation overlay (v225). A centered banner over the
    page, never taking taps. Each effect is a short keyframe on the
    inner banner: the text is the message, the effect is the visual.
-   The turn highlight is a green edge glow across the whole screen. */
+   v227: the turn highlight is now a real green edge glow, the
+   #turn-vignette element below, flashing 2-3 times beside the banner;
+   other effects get particles in .dm-anim-particles and an edge flash
+   in .dm-anim-edge, plus their own sound. */
 .dm-anim-overlay {
   position: fixed;
   inset: 0;
@@ -3175,6 +3178,149 @@ body.light .dm-anim-inner {
   50% { box-shadow: 0 0 30px rgba(46, 204, 113, 0.7); }
   80% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+/* Turn edge vignette (v227, fix-batch item 51). A fixed full-screen
+   green inset glow that flashes 2-3 times when the turn starts, then
+   fades out, alongside the center banner. z-index 30: above page
+   content, below the popups (40) and the banner overlay (60), so it
+   never covers a panel or the banner text. Never takes taps. */
+.turn-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: inset 0 0 60px 24px rgba(46, 204, 113, 0.55), inset 0 0 90px rgba(46, 204, 113, 0.35);
+}
+
+.turn-vignette.hidden {
+  display: none;
+}
+
+.turn-vignette.playing {
+  animation: dm-turn-vignette 3.6s ease-out forwards;
+}
+
+@keyframes dm-turn-vignette {
+  0% { opacity: 0; box-shadow: inset 0 0 0 rgba(46, 204, 113, 0), inset 0 0 0 rgba(46, 204, 113, 0); }
+  8% { opacity: 1; box-shadow: inset 0 0 60px 24px rgba(46, 204, 113, 0.55), inset 0 0 90px rgba(46, 204, 113, 0.35); }
+  16% { opacity: 0.15; box-shadow: inset 0 0 30px 10px rgba(46, 204, 113, 0.2), inset 0 0 40px rgba(46, 204, 113, 0.12); }
+  24% { opacity: 1; box-shadow: inset 0 0 60px 24px rgba(46, 204, 113, 0.55), inset 0 0 90px rgba(46, 204, 113, 0.35); }
+  32% { opacity: 0.15; box-shadow: inset 0 0 30px 10px rgba(46, 204, 113, 0.2), inset 0 0 40px rgba(46, 204, 113, 0.12); }
+  40% { opacity: 1; box-shadow: inset 0 0 60px 24px rgba(46, 204, 113, 0.55), inset 0 0 90px rgba(46, 204, 113, 0.35); }
+  55% { opacity: 0.7; box-shadow: inset 0 0 50px 18px rgba(46, 204, 113, 0.4), inset 0 0 70px rgba(46, 204, 113, 0.25); }
+  80% { opacity: 0.35; box-shadow: inset 0 0 40px 12px rgba(46, 204, 113, 0.25), inset 0 0 50px rgba(46, 204, 113, 0.15); }
+  100% { opacity: 0; box-shadow: inset 0 0 0 rgba(46, 204, 113, 0), inset 0 0 0 rgba(46, 204, 113, 0); }
+}
+
+/* DM animation particles (v227, fix-batch item 52). A few dozen
+   spans at most, spawned by showDmAnimation and removed when the
+   banner hides, so nothing runs when idle. Each particle gets its
+   position, size, color, and delay inline from JS; the class only
+   picks the motion. */
+.dm-anim-particles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dm-particle {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.dm-particle.dm-p-rise {
+  animation: dm-p-rise 2.8s ease-out forwards;
+}
+
+.dm-particle.dm-p-fall {
+  animation: dm-p-fall 2.8s ease-in forwards;
+}
+
+.dm-particle.dm-p-burst {
+  animation: dm-p-burst 2.6s ease-out forwards;
+}
+
+.dm-particle.dm-p-twinkle {
+  animation: dm-p-twinkle 2.8s ease-in-out forwards;
+}
+
+.dm-particle.dm-p-shimmer {
+  animation: dm-p-shimmer 2.8s ease-in-out forwards;
+}
+
+@keyframes dm-p-rise {
+  0% { transform: translateY(0) scale(0.6); opacity: 0; }
+  15% { opacity: 0.95; }
+  100% { transform: translateY(-38vh) scale(1.1); opacity: 0; }
+}
+
+@keyframes dm-p-fall {
+  0% { transform: translateY(-6vh) scale(0.8); opacity: 0; }
+  12% { opacity: 0.95; }
+  100% { transform: translateY(42vh) scale(1); opacity: 0; }
+}
+
+@keyframes dm-p-burst {
+  0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  12% { opacity: 1; transform: translate(calc(var(--dx, 0px) * 0.15), calc(var(--dy, 0px) * 0.15)) scale(1.15); }
+  100% { transform: translate(var(--dx, 0px), var(--dy, 0px)) scale(0.4); opacity: 0; }
+}
+
+@keyframes dm-p-twinkle {
+  0% { transform: scale(0.4); opacity: 0; }
+  20% { opacity: 1; transform: scale(1.15); }
+  40% { opacity: 0.35; transform: scale(0.7); }
+  60% { opacity: 1; transform: scale(1.1); }
+  100% { opacity: 0; transform: scale(0.5); }
+}
+
+@keyframes dm-p-shimmer {
+  0% { transform: translateY(0) scale(0.7); opacity: 0; }
+  20% { opacity: 0.8; }
+  45% { opacity: 0.25; }
+  70% { opacity: 0.8; }
+  100% { transform: translateY(-22vh) scale(1); opacity: 0; }
+}
+
+/* DM animation edge flash (v227). A full-screen inset glow inside
+   the overlay for effects that hit the whole screen: damage is a red
+   edge hit, down is a dark red vignette closing in. */
+.dm-anim-edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.dm-anim-edge.hidden {
+  display: none;
+}
+
+.dm-anim-edge.dm-edge-damage {
+  animation: dm-edge-damage 2.8s ease-out forwards;
+}
+
+.dm-anim-edge.dm-edge-down {
+  animation: dm-edge-down 3.4s ease-out forwards;
+}
+
+@keyframes dm-edge-damage {
+  0% { opacity: 0; box-shadow: inset 0 0 0 rgba(192, 57, 43, 0); }
+  10% { opacity: 1; box-shadow: inset 0 0 70px 30px rgba(192, 57, 43, 0.55), inset 0 0 110px rgba(192, 57, 43, 0.35); }
+  30% { opacity: 0.5; box-shadow: inset 0 0 50px 18px rgba(192, 57, 43, 0.35), inset 0 0 70px rgba(192, 57, 43, 0.2); }
+  100% { opacity: 0; box-shadow: inset 0 0 0 rgba(192, 57, 43, 0); }
+}
+
+@keyframes dm-edge-down {
+  0% { opacity: 0; box-shadow: inset 0 0 40px rgba(122, 31, 31, 0); }
+  25% { opacity: 1; box-shadow: inset 0 0 120px 60px rgba(122, 31, 31, 0.6), inset 0 0 160px rgba(122, 31, 31, 0.4); }
+  70% { opacity: 0.85; box-shadow: inset 0 0 140px 80px rgba(122, 31, 31, 0.55), inset 0 0 180px rgba(122, 31, 31, 0.35); }
+  100% { opacity: 0; box-shadow: inset 0 0 160px 90px rgba(122, 31, 31, 0); }
 }
 
 /* DM controls floating button and panel (v225). The button is DM-only

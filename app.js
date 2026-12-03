@@ -35,6 +35,7 @@
   var myCampaigns = [];         // campaigns rows for myMemberships
   var currentCampaign = null;   // the active campaign row { id, name }
   var currentRole = null;       // 'owner' | 'dm' | 'player' | null
+  var appStarted = false;       // true once initApp has run (v241: enterApp is now called from the gate too, so guard against binding the app handlers twice)
 
   // ---------- parties (Phase 4) ----------
   //
@@ -1250,6 +1251,52 @@
   // with no name on it. Returns true when they have one; otherwise
   // offers the Profile tab and returns false, so the caller does not
   // create anything yet.
+  // v241 (fix-batch #69): the profile prompt is a styled in-app modal
+  // now, not a native browser confirm, so it looks like part of the
+  // Table. It resolves true when the user picks "Set up profile" and
+  // false on "Not now" or Escape. The gate behavior is unchanged:
+  // a no (or no display name) returns false, so nothing is created.
+  function askProfileSetup(what) {
+    return new Promise(function (resolve) {
+      var modal = $("profile-prompt-modal");
+      var text = $("profile-prompt-text");
+      var goBtn = $("profile-prompt-go");
+      var cancelBtn = $("profile-prompt-cancel");
+      if (!modal || !goBtn || !cancelBtn) { resolve(false); return; }
+      if (text) text.textContent = "You can create a " + what + ", but to save it you need a profile to save it under. Set up your profile first?";
+      var done = false;
+      function finish(value) {
+        if (done) return;
+        done = true;
+        modal.classList.add("hidden");
+        goBtn.removeEventListener("click", onGo);
+        cancelBtn.removeEventListener("click", onCancel);
+        document.removeEventListener("keydown", onKey);
+        resolve(value);
+      }
+      function onGo() { finish(true); }
+      function onCancel() { finish(false); }
+      function onKey(e) { if (e.key === "Escape") finish(false); }
+      goBtn.addEventListener("click", onGo);
+      cancelBtn.addEventListener("click", onCancel);
+      document.addEventListener("keydown", onKey);
+      modal.classList.remove("hidden");
+    });
+  }
+
+  // v241: take the user to profile creation. The Profile lives inside
+  // the Home tab (#home-profile-view), not a tab of its own, so the old
+  // switchTab("profile") did nothing visible. Enter the app first when
+  // the gate is showing (a new user with no campaigns never ran
+  // initApp, so Home is not reachable yet), then show the profile view
+  // of Home, which loads the profile form.
+  function goToProfileSetup() {
+    var gate = $("gate");
+    if (gate && !gate.classList.contains("hidden")) enterApp();
+    setHomeView("profile");
+    switchTab("home");
+  }
+
   async function ensureProfileForCreate(what) {
     if (!currentUser) return false;
     var name = null;
@@ -1258,8 +1305,8 @@
       if (!res.error && res.data) name = (res.data.display_name || "").trim();
     } catch (e) {}
     if (name) return true;
-    var go = confirm("You can create a " + what + ", but to save it you need a profile to save it under. Set up your profile first?");
-    if (go) switchTab("profile");
+    var go = await askProfileSetup(what);
+    if (go) goToProfileSetup();
     return false;
   }
 
@@ -1769,7 +1816,10 @@
     document.body.classList.remove("store");
     $("app").classList.remove("hidden");
     updateHeaderSubtitle("home");
-    initApp();
+    // v241: enterApp is now also called from the gate (explore first,
+    // profile prompt, home button), so only run initApp once. Sign-out
+    // reloads the page, so the flag resets with the session.
+    if (!appStarted) { appStarted = true; initApp(); }
   }
 
   async function initGate() {
@@ -1826,6 +1876,28 @@
     });
     $("join-couples-btn").addEventListener("click", joinCouplesCampaign);
     $("create-campaign-btn").addEventListener("click", createCampaignFromGate);
+    // v241 (fix-batch #69): a new user does not have to create a
+    // campaign right away. "Not now, explore the Table first" enters
+    // the app with no campaign, so they can set up their profile or
+    // build a character in the vault first. With no campaigns the Home
+    // tab opens on the profile view, and the vault needs no campaign.
+    var exploreBtn = $("gate-explore-btn");
+    if (exploreBtn) exploreBtn.addEventListener("click", function () { enterApp(); });
+    // v241 (fix-batch #67): the floating buttons are visible on the
+    // gate, but their handlers live in initApp, which never runs for
+    // a user with no campaigns, so they look dead. Bind gate-aware
+    // handlers here: while the gate is showing, tapping one enters the
+    // app, and once in the app these do nothing and the initApp
+    // handlers take over. A handler bound by initApp during enterApp
+    // does not fire for the tap that triggered it, so there is no
+    // double action on the first tap.
+    ["home-btn", "menu-btn", "dice-btn", "music-btn"].forEach(function (id) {
+      var b = $(id);
+      if (b) b.addEventListener("click", function () {
+        var gate = $("gate");
+        if (gate && !gate.classList.contains("hidden")) enterApp();
+      });
+    });
     // Store window buttons: sign up or sign in opens the gate, and
     // the gate has a way back to browsing for a visitor.
     [$("home-signup-btn"), $("home-signup-btn-bottom")].forEach(function (b) {

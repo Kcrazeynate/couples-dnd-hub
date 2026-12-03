@@ -10,8 +10,12 @@
 -- passes). SECURITY DEFINER so it can read profiles. Granted to anon
 -- (the sign-up check runs before sign-in) and authenticated.
 -- Chunk 2: unique index on lower(btrim(display_name)), the backstop
--- that stops two accounts ever holding the same tag. Only one
--- profiles row exists today (Kcrazeynate), so no duplicates can
+-- that stops two accounts ever holding the same tag. Partial index
+-- (where btrim(display_name) <> ''), so blank names never collide:
+-- NULLs are distinct, but '' and whitespace-only both become '' and
+-- would collide. REVISED 2026-12-03 per the Perplexity verdict.
+-- Verified 2026-12-03: live table holds only Djmom, Kcrazeynate,
+-- Rick, all distinct and non-blank, so no existing duplicates
 -- block it.
 
 -- Chunk 1
@@ -35,5 +39,13 @@ commit;
 
 -- Chunk 2
 begin;
-create unique index profiles_display_name_unique on public.profiles (lower(btrim(display_name)));
+create unique index if not exists profiles_display_name_unique
+  on public.profiles (lower(btrim(display_name)))
+  where btrim(display_name) <> '';
 commit;
+
+-- Duplicate check (run before chunk 2; must return zero rows):
+-- select lower(btrim(display_name)) as n, count(*), array_agg(user_id)
+-- from public.profiles
+-- where btrim(display_name) <> ''
+-- group by 1 having count(*) > 1;

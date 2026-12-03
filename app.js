@@ -676,6 +676,9 @@
     // forget the old seen list and start the clock again.
     dmEventSeenIds = {};
     dmEventLastSeen = null;
+    // Character-change poll (v230): same reset as the dm_events poll.
+    charChangeSeenIds = {};
+    charChangeLastSeen = null;
     musicSkipVoter = null;
     musicSkipVotes = [];
     musicSkipTrack = null;
@@ -9605,6 +9608,17 @@
   var dmEventSeenIds = {};
   var dmEventLastSeen = null;
 
+  // Character-change poll fallback (v230): same story as dm_events —
+  // Realtime stays silent for character_changes on some clients, and
+  // the automatic animations (damage, heal, XP, gold, item, downed,
+  // level up) are driven only by that Realtime handler, so they never
+  // fired. The poll picks up new rows the same way pollDmEvents does.
+  // Played IDs are remembered so a change that arrives both ways only
+  // animates once. lastSeen starts at app load, so old changes never
+  // replay.
+  var charChangeSeenIds = {};
+  var charChangeLastSeen = null;
+
   // Sound effects (v227, fix-batch item 52). One short code-generated
   // sound per animation effect, in assets/sfx/<effect>.mp3. The toggle
   // and volume live in Settings under Audio and are kept per device
@@ -9799,8 +9813,7 @@
     loadCharacters();
     loadHomeParty();
     if (!payload || payload.eventType !== "INSERT" || !payload.new) return;
-    var anim = characterChangeAnimation(payload.new);
-    if (anim) showDmAnimation(anim);
+    playCharChangeRow(payload.new);
   }
 
   function charNameById(id) {
@@ -9851,6 +9864,20 @@
     }
     if (!text) return null;
     return { text: text, effect: effect };
+  }
+
+  // Play one character_changes row, once. Shared by the Realtime handler
+  // and the poll fallback (v230), mirroring playDmEventRow: a change
+  // that arrives both ways only animates once. Returns true when the row
+  // is new (unseen), whether or not it mapped to an animation, so the
+  // poll knows the cards need a reload.
+  function playCharChangeRow(row) {
+    if (!row || !row.id) return false;
+    if (charChangeSeenIds[row.id]) return false;
+    charChangeSeenIds[row.id] = true;
+    var anim = characterChangeAnimation(row);
+    if (anim) showDmAnimation(anim);
+    return true;
   }
 
   // Play one dm_events row, once, if it is for this client. Shared by
@@ -9909,6 +9936,33 @@
       if (row.created_at && row.created_at > dmEventLastSeen) dmEventLastSeen = row.created_at;
       playDmEventRow(row);
     });
+  }
+
+  // Poll fallback for character_changes (v230). Runs every few seconds
+  // and picks up any change the live feed missed, so the automatic
+  // animations fire even when Realtime stays silent. Only changes
+  // created after this client loaded play; older ones are never
+  // replayed. When a fresh change arrives the cards reload too, which
+  // is what the Realtime handler does (and what keeps the cards
+  // auto-updating while the live feed is down).
+  async function pollCharacterChanges() {
+    if (!configured || !db) return;
+    var cid = campaignId();
+    if (!cid) return;
+    if (!charChangeLastSeen) charChangeLastSeen = new Date().toISOString();
+    var res = await db.from("character_changes")
+      .select("id,character_id,kind,amount,detail,meta,created_at")
+      .eq("campaign_id", cid)
+      .gte("created_at", charChangeLastSeen)
+      .order("created_at", { ascending: true })
+      .limit(10);
+    if (res.error || !res.data) return;
+    var fresh = false;
+    res.data.forEach(function (row) {
+      if (row.created_at && row.created_at > charChangeLastSeen) charChangeLastSeen = row.created_at;
+      if (playCharChangeRow(row)) fresh = true;
+    });
+    if (fresh) { loadCharacters(); loadHomeParty(); }
   }
 
   // My character's row id in this campaign, or null. The targeted
@@ -15659,6 +15713,10 @@
     // on some clients, so check for new ones every 3 seconds. The
     // dedup set keeps an event that arrives both ways from playing twice.
     setInterval(pollDmEvents, 3000);
+    // Character-change poll (v230): the live feed stays silent for
+    // character_changes on some clients too, so the automatic
+    // animations need the same 3-second fallback.
+    setInterval(pollCharacterChanges, 3000);
     loadCombatants();
     loadMusicState();
     document.querySelectorAll("[data-music-toggle]").forEach(function (btn) {

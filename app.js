@@ -529,8 +529,22 @@
     $("gate-join").classList.remove("hidden");
     var err = $("gate-join-error");
     if (err) err.classList.add("hidden");
-    var btn = $("join-couples-btn");
-    if (btn) btn.focus();
+    // The "Join Nathan & Angela" button only shows when the player
+    // arrived with a join link for the couples campaign. A brand-new
+    // player with no join link sees only "start a new campaign".
+    var couples = $("gate-join-couples");
+    var showCouples = joinIntentCampaignId === COUPLES_CAMPAIGN_ID;
+    if (couples) {
+      if (showCouples) couples.classList.remove("hidden");
+      else couples.classList.add("hidden");
+    }
+    if (showCouples) {
+      var btn = $("join-couples-btn");
+      if (btn) btn.focus();
+    } else {
+      var nameInput = $("new-campaign-name");
+      if (nameInput) nameInput.focus();
+    }
   }
 
   function showJoinError(msg) {
@@ -1870,6 +1884,15 @@
 
   var JOIN_INTENT_KEY = "hub-join-intent";
 
+  // The campaign id from the most recent join link (?join=) or stored
+  // join intent, remembered so the join box can decide whether to
+  // offer "Join Nathan & Angela". It is set when a join link is read
+  // (readJoinParam) and when a stored intent is consumed
+  // (tryPendingJoin). The couples button only shows when this is the
+  // couples campaign id; a brand-new player with no join link never
+  // sees it.
+  var joinIntentCampaignId = null;
+
   function showStore() {
     $("gate").classList.add("hidden");
     $("app").classList.add("hidden");
@@ -1971,6 +1994,7 @@
     var id = null;
     try { id = localStorage.getItem(JOIN_INTENT_KEY); } catch (e) {}
     if (!id) return "none";
+    joinIntentCampaignId = id;
     try { localStorage.removeItem(JOIN_INTENT_KEY); } catch (e) {}
     var res = await joinWithCode(id);
     if (res === "cancelled") return "none";
@@ -2048,6 +2072,7 @@
       id = params.get("join");
     } catch (e) { id = null; }
     if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+    joinIntentCampaignId = id;
     try { localStorage.setItem(JOIN_INTENT_KEY, id); } catch (e) {}
     try {
       var url = window.location.pathname + window.location.hash;

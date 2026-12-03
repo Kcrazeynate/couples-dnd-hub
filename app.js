@@ -9588,6 +9588,10 @@
   // Automatic animations fire from the character_changes and battle_state
   // Realtime rows; DM-fired ones (custom list, turn re-flash) arrive
   // through dm_events. All of them land here.
+  // v227: the banner text stays, but the visual is the event itself.
+  // runDmAnimationQueue also spawns per-effect particles, flashes the
+  // turn vignette for "turn", an edge hit for damage, a closing dark
+  // vignette for down, and plays the effect's own sound.
   var dmAnimQueue = [];
   var dmAnimShowing = false;
   var dmAnimTimer = null;
@@ -9600,6 +9604,136 @@
   // load, so old events never replay.
   var dmEventSeenIds = {};
   var dmEventLastSeen = null;
+
+  // Sound effects (v227, fix-batch item 52). One short code-generated
+  // sound per animation effect, in assets/sfx/<effect>.mp3. The toggle
+  // and volume live in Settings under Audio and are kept per device
+  // (hub-sfx-enabled, hub-sfx-volume). iPhone ignores an audio
+  // element's `volume`, so SFX route through their own GainNode, the
+  // same trick the music player uses. The context is created on the
+  // first user gesture (pointerdown), because an AudioContext created
+  // before any gesture stays suspended, and an animation arriving over
+  // Realtime or the poll is not a gesture.
+  var sfxEnabled = true;
+  var sfxVolume = 0.7;
+  var sfxAudioCtx = null;
+  var sfxGain = null;
+  try {
+    var sv = parseFloat(localStorage.getItem("hub-sfx-volume"));
+    if (!isNaN(sv) && sv >= 0 && sv <= 1) sfxVolume = sv;
+    if (localStorage.getItem("hub-sfx-enabled") === "0") sfxEnabled = false;
+  } catch (e) { /* storage unavailable: defaults stand */ }
+  function sfxSliderGain() {
+    var v = Math.max(0, Math.min(1, sfxVolume));
+    return 0.05 + 0.95 * v * v;
+  }
+  function sfxUnlock() {
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
+    } catch (e) { /* unsupported browser, ignore */ }
+    try {
+      if (!sfxAudioCtx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        sfxAudioCtx = new AC();
+        sfxGain = sfxAudioCtx.createGain();
+        sfxGain.gain.value = sfxSliderGain();
+        sfxGain.connect(sfxAudioCtx.destination);
+      }
+      if (sfxAudioCtx && sfxAudioCtx.state !== "running") {
+        var rp = sfxAudioCtx.resume();
+        if (rp && rp.catch) rp.catch(function () {});
+      }
+    } catch (e) { sfxAudioCtx = null; sfxGain = null; }
+  }
+  function sfxSetEnabled(on) {
+    sfxEnabled = !!on;
+    try { localStorage.setItem("hub-sfx-enabled", sfxEnabled ? "1" : "0"); } catch (e) {}
+  }
+  function sfxSetVolume(v) {
+    sfxVolume = Math.max(0, Math.min(1, v));
+    try { localStorage.setItem("hub-sfx-volume", String(sfxVolume)); } catch (e) {}
+    if (sfxGain) { try { sfxGain.gain.value = sfxSliderGain(); } catch (e) {} }
+  }
+  function playDmSound(effect) {
+    if (!sfxEnabled || !effect) return;
+    try {
+      sfxUnlock();
+      var el = new Audio("assets/sfx/" + effect + ".mp3");
+      el.preload = "auto";
+      if (sfxAudioCtx && sfxGain) {
+        try {
+          var src = sfxAudioCtx.createMediaElementSource(el);
+          src.connect(sfxGain);
+        } catch (e) { el.volume = sfxSliderGain(); }
+      } else {
+        el.volume = sfxSliderGain();
+      }
+      el.addEventListener("ended", function () { try { el.src = ""; } catch (e) {} });
+      var p = el.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) { /* audio unavailable: the animation still shows */ }
+  }
+
+  // Particles (v227, fix-batch item 52). One real visual per trigger:
+  // the banner text stays, but the motion is the event. Counts are
+  // small (12-24 spans) so phones stay cheap, and the spans are
+  // removed when the banner hides, so nothing runs when idle. Turn has
+  // no particles: its visual is the green edge vignette (item 51).
+  var DM_PARTICLES = {
+    heal:    { count: 18, motion: "rise",    colors: ["#2ecc71", "#f0c96a"] },
+    damage:  { count: 16, motion: "fall",    colors: ["#c0392b", "#ff6b4a"] },
+    down:    { count: 12, motion: "fall",    colors: ["#7a1f1f", "#c0392b"] },
+    levelup: { count: 24, motion: "burst",   colors: ["#f0c96a", "#ffe9a8", "#ffffff"] },
+    xp:      { count: 14, motion: "rise",    colors: ["#8ecdf5", "#bfe6ff"] },
+    gold:    { count: 18, motion: "twinkle", colors: ["#f0c96a", "#ffe9a8"] },
+    slot:    { count: 14, motion: "shimmer", colors: ["#8ecdf5", "#d6efff"] },
+    item:    { count: 14, motion: "twinkle", colors: ["#b388eb", "#d9c2ff"] },
+    sparkle: { count: 18, motion: "twinkle", colors: ["#f0c96a", "#ffffff", "#ffe9a8"] },
+    turn:    null
+  };
+  function spawnDmParticles(effect) {
+    var box = document.querySelector("[data-dm-anim-particles]");
+    if (!box) return;
+    box.innerHTML = "";
+    var cfg = DM_PARTICLES[effect];
+    if (!cfg) return;
+    for (var i = 0; i < cfg.count; i++) {
+      var s = document.createElement("span");
+      var size = 4 + Math.floor(Math.random() * 7);
+      var color = cfg.colors[i % cfg.colors.length];
+      s.className = "dm-particle dm-p-" + cfg.motion;
+      s.style.width = size + "px";
+      s.style.height = size + "px";
+      s.style.background = color;
+      s.style.boxShadow = "0 0 8px " + color;
+      s.style.animationDelay = (Math.random() * 0.6).toFixed(2) + "s";
+      if (cfg.motion === "burst") {
+        s.style.left = "50%";
+        s.style.top = "45%";
+        var ang = Math.random() * Math.PI * 2;
+        var dist = 90 + Math.random() * 180;
+        s.style.setProperty("--dx", Math.round(Math.cos(ang) * dist) + "px");
+        s.style.setProperty("--dy", Math.round(Math.sin(ang) * dist) + "px");
+      } else if (cfg.motion === "rise") {
+        s.style.left = (5 + Math.random() * 90).toFixed(1) + "%";
+        s.style.top = (55 + Math.random() * 35).toFixed(1) + "%";
+      } else if (cfg.motion === "fall") {
+        s.style.left = (5 + Math.random() * 90).toFixed(1) + "%";
+        s.style.top = (Math.random() * 20).toFixed(1) + "%";
+      } else {
+        s.style.left = (5 + Math.random() * 90).toFixed(1) + "%";
+        s.style.top = (10 + Math.random() * 75).toFixed(1) + "%";
+      }
+      box.appendChild(s);
+    }
+  }
+  function clearDmParticles() {
+    var box = document.querySelector("[data-dm-anim-particles]");
+    if (box) box.innerHTML = "";
+    var edge = document.querySelector("[data-dm-anim-edge]");
+    if (edge) edge.className = "dm-anim-edge hidden";
+  }
 
   function showDmAnimation(opts) {
     if (!opts || !opts.text) return;
@@ -9618,11 +9752,41 @@
     inner.textContent = next.text;
     inner.className = "dm-anim-inner dm-anim-" + (next.effect || "gold");
     overlay.classList.remove("hidden");
+    // v227: the visual is the event. Particles per effect, a red edge
+    // hit for damage, a dark red vignette closing in for down, and the
+    // green turn vignette for turn. Each effect also plays its own
+    // short sound (muted by the Settings toggle).
+    spawnDmParticles(next.effect || "gold");
+    var edge = overlay.querySelector("[data-dm-anim-edge]");
+    if (edge) {
+      if (next.effect === "damage" || next.effect === "down") {
+        edge.className = "dm-anim-edge dm-edge-" + next.effect;
+      } else {
+        edge.className = "dm-anim-edge hidden";
+      }
+    }
+    var vig = $("turn-vignette");
+    if (vig) {
+      if (next.effect === "turn") {
+        // Restart the keyframe even if it just played: drop the class,
+        // force a reflow, then add it back.
+        vig.classList.remove("playing");
+        void vig.offsetWidth;
+        vig.classList.remove("hidden");
+        vig.classList.add("playing");
+      } else {
+        vig.classList.add("hidden");
+        vig.classList.remove("playing");
+      }
+    }
+    playDmSound(next.effect || "gold");
     // The keyframe fades the banner out; hide the overlay just after.
     var ms = (next.effect === "levelup" || next.effect === "down" || next.effect === "turn") ? 3600 : 3000;
     if (dmAnimTimer) clearTimeout(dmAnimTimer);
     dmAnimTimer = setTimeout(function () {
       overlay.classList.add("hidden");
+      clearDmParticles();
+      if (vig) { vig.classList.add("hidden"); vig.classList.remove("playing"); }
       dmAnimShowing = false;
       dmAnimTimer = null;
       runDmAnimationQueue();
@@ -15484,6 +15648,22 @@
       // browsers that swallow input events mid-drag.
       el.addEventListener("change", function () { musicSetVolume(parseInt(el.value, 10) / 100); });
     });
+    // Sound effects toggle and volume (v227, Settings under Audio).
+    // Top-level sfx functions; initApp only wires the controls.
+    document.querySelectorAll("[data-sfx-enabled]").forEach(function (el) {
+      el.checked = sfxEnabled;
+      el.addEventListener("change", function () { sfxSetEnabled(el.checked); });
+    });
+    document.querySelectorAll("[data-sfx-volume]").forEach(function (el) {
+      el.value = Math.round(sfxVolume * 100);
+      el.addEventListener("input", function () { sfxSetVolume(parseInt(el.value, 10) / 100); });
+      el.addEventListener("change", function () { sfxSetVolume(parseInt(el.value, 10) / 100); });
+    });
+    // SFX audio unlock (v227): a first user gesture lets the page play
+    // sound. The music player needs the same gesture for its own
+    // AudioContext; this one covers the effects, which arrive over
+    // Realtime or the poll and are never themselves a gesture.
+    document.addEventListener("pointerdown", sfxUnlock, { once: true });
     document.querySelectorAll("[data-music-mode-select]").forEach(function (sel) {
       sel.addEventListener("change", function () { musicSetManualMood(sel.value); });
     });

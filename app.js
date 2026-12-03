@@ -6770,7 +6770,7 @@
     if (!startInput || !endInput || !saveBtn) return;
     function aiChatHoursStatusText() {
       if (aiChatHoursTableMissing) return "The AI Chat hours setting is not set up yet. The site-settings migration has not been run in the database.";
-      return "Rick replies in AI Chat inside these hours, Pacific time.";
+      return "the DM replies in AI Chat inside these hours, Pacific time.";
     }
     function setAiChatHoursEditable(canEdit) {
       startInput.disabled = !canEdit;
@@ -6857,7 +6857,7 @@
         if (status) { status.className = "error"; status.textContent = "Could not save the hours. Check the connection and try again."; }
         return;
       }
-      if (status) { status.className = "hint"; status.textContent = "Hours saved. Rick replies in AI Chat from " + start + " to " + end + ", Pacific time."; }
+      if (status) { status.className = "hint"; status.textContent = "Hours saved. The DM replies in AI Chat from " + start + " to " + end + ", Pacific time."; }
     };
   }
 

@@ -39,20 +39,19 @@ const GEMINI_API_URL =
 // lives here: a story draft, parse, or checklist check is one
 // call each; a DM drafts a handful of times per session, never
 // hundreds, and 30 in a minute stops a runaway loop from
-// hammering the key in seconds. The per-day limit is the host's
-// daily cap, and it does NOT live here: it is set by the site
-// admin in Settings (AI usage) and read from the site_settings
-// table (ai_daily_cap) on every generate call. The default of
-// 500 lives in Settings (seeded by the migration), not in the
-// code, and there is no hardcoded fallback, so a host with a
-// large AI subscription can set a high cap and run multiple
+// hammering the key in seconds. The per-day limit is the key
+// owner's daily cap, and it does NOT live here: it is a column
+// on the owner's ai_connections row (daily_cap, default 500),
+// set by the owner in Settings (AI usage). There is no
+// hardcoded fallback and no ceiling in the code, so a host with
+// a large AI subscription can set a high cap and run multiple
 // campaigns without the code imposing a ceiling of its own. If
-// the setting is missing or not a positive number, no daily cap
-// is enforced. Both are per host (the account that saved the
+// the cap is missing or not a positive number, no daily cap is
+// enforced. Both are per owner (the account that saved the
 // key), rolling windows, counted in the ai_usage_log table.
-// The image flag (ai_allow_images, default false) keeps the
-// host's AI chat only: no image action runs unless the admin
-// has allowed it in Settings.
+// The image flag (allow_images, default false, same row) keeps
+// the key chat only: no image action runs unless the owner has
+// allowed it in Settings.
 const RATE_LIMIT_PER_MINUTE = 30;
 
 // Paid-host rule (Nathan, 2026-12-01): attaching an API key
@@ -171,23 +170,6 @@ async function paidHostAllowed(_userId: string): Promise<boolean> {
   return false;
 }
 
-// Read one site-wide setting. Returns the fallback when the row
-// is missing or unreadable, so a bad or missing setting never
-// blocks the AI entirely.
-async function readSiteSetting(
-  service: any,
-  key: string,
-  fallback: string,
-): Promise<string> {
-  const { data } = await service
-    .from("site_settings")
-    .select("value")
-    .eq("key", key)
-    .limit(1)
-    .maybeSingle();
-  return typeof data?.value === "string" && data.value ? data.value : fallback;
-}
-
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -220,26 +202,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   const action = typeof body.action === "string" ? body.action : "";
 
-  // Image generation is off unless the site admin allows it.
-  // The host's AI is chat only by default, so a key cannot be
-  // spent on pictures without the DM's say-so. No image action
-  // exists yet; this gates one when it is added.
-  if (action === "generate_image") {
-    const allowImages = await readSiteSetting(service, "ai_allow_images", "false");
-    if (allowImages !== "true") {
-      return jsonResponse(403, {
-        ok: false,
-        message: "Image generation is switched off. The host can allow it in Settings, AI usage.",
-      });
-    }
-    return jsonResponse(400, { ok: false, message: "Image generation is not available yet." });
-  }
-
   // The caller's connection row. maybeSingle: no row is a normal
   // answer (no key saved), not an error.
   const { data: row } = await service
     .from("ai_connections")
-    .select("vault_secret_id, api_key, enabled")
+    .select("vault_secret_id, api_key, enabled, daily_cap, allow_images")
     .eq("owner_id", user.id)
     .limit(1)
     .maybeSingle();
@@ -304,6 +271,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse(200, { ok: true });
   }
 
+  // Image generation is off unless the key owner allows it.
+  // The key is chat only by default, so it cannot be spent on
+  // pictures without the DM's say-so. The flag lives on the
+  // owner's ai_connections row (allow_images), checked here
+  // server-side on every image action, never just by hiding the
+  // UI. No image action exists yet; this gates one when it is
+  // added.
+  if (action === "generate_image") {
+    if (!row || row.allow_images !== true) {
+      return jsonResponse(403, {
+        ok: false,
+        message: "Image generation is switched off. The key owner can allow it in Settings, AI usage.",
+      });
+    }
+    return jsonResponse(400, { ok: false, message: "Image generation is not available yet." });
+  }
+
   if (action !== "generate") {
     return jsonResponse(400, { ok: false, message: "Unknown action." });
   }
@@ -356,7 +340,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const useJson = body.json === true;
 
   // Rate limits (the per-minute limit lives in the constants at
-  // the top; the daily cap is read from site_settings below).
+  // the top; the daily cap comes from the owner's ai_connections
+  // row, read below).
   // Reserve this call's slot first, then count including it: a
   // call proceeds only while the count after its own insert is
   // within the limit, so concurrent calls cannot both slip under
@@ -381,15 +366,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       message: "Too many AI calls in the last minute. Wait a little and try again.",
     });
   }
-  // The daily cap comes from site_settings (ai_daily_cap), set
-  // by the site admin in Settings (default 500, seeded by the
-  // migration). There is no hardcoded fallback: if the row is
-  // missing or not a positive number, no daily cap is enforced,
-  // so a host with a large AI subscription can set a high cap
-  // and run as much as they want, and the code never imposes a
-  // ceiling of its own.
-  const capRaw = await readSiteSetting(service, "ai_daily_cap", "");
-  const capParsed = Number.parseInt(capRaw, 10);
+  // The daily cap comes from the owner's ai_connections row
+  // (daily_cap), set by the owner in Settings (default 500).
+  // There is no hardcoded fallback: if the cap is missing or
+  // not a positive number, no daily cap is enforced, so a host
+  // with a large AI subscription can set a high cap and run as
+  // much as they want, and the code never imposes a ceiling of
+  // its own.
+  const capRaw = row.daily_cap;
+  const capParsed = typeof capRaw === "number" ? capRaw : Number.parseInt(String(capRaw ?? ""), 10);
   const dailyCap = Number.isFinite(capParsed) && capParsed > 0 ? capParsed : null;
   const { count: lastDay } = await service
     .from("ai_usage_log")

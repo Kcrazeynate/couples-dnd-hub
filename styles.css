@@ -1226,6 +1226,22 @@ button.danger:hover {
   flex: 0 0 auto;
 }
 
+/* AI Chat hours: the From and To time boxes sit side by side,
+   with the Save button on its own row underneath. */
+.ai-chat-hours-row {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.ai-chat-hours-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ai-chat-hours-field label {
+  display: block;
+}
+
 /* Lists and cards */
 
 .list {

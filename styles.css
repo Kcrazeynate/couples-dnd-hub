@@ -3050,52 +3050,52 @@ body.light .dm-anim-inner {
 
 .dm-anim-inner.dm-anim-gold {
   border-color: #f0c96a;
-  animation: dm-anim-gold 2.8s ease-out forwards;
+  animation: dm-anim-gold 5s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-damage {
   border-color: #c0392b;
-  animation: dm-anim-damage 2.8s ease-out forwards;
+  animation: dm-anim-damage 5s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-heal {
   border-color: #2ecc71;
-  animation: dm-anim-heal 2.8s ease-out forwards;
+  animation: dm-anim-heal 5s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-levelup {
   border-color: #f0c96a;
-  animation: dm-anim-levelup 3.4s ease-out forwards;
+  animation: dm-anim-levelup 6s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-slot {
   border-color: #8ecdf5;
-  animation: dm-anim-slot 2.8s ease-out forwards;
+  animation: dm-anim-slot 5s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-item {
   border-color: #b388eb;
-  animation: dm-anim-item 2.8s ease-out forwards;
+  animation: dm-anim-item 5s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-down {
   border-color: #7a1f1f;
-  animation: dm-anim-down 3.4s ease-out forwards;
+  animation: dm-anim-down 6s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-xp {
   border-color: #8ecdf5;
-  animation: dm-anim-xp 2.8s ease-out forwards;
+  animation: dm-anim-xp 5s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-sparkle {
   border-color: #f0c96a;
-  animation: dm-anim-sparkle 2.8s ease-out forwards;
+  animation: dm-anim-sparkle 5s ease-out forwards;
 }
 
 .dm-anim-inner.dm-anim-turn {
   border-color: #2ecc71;
-  animation: dm-anim-turn 3.6s ease-out forwards;
+  animation: dm-anim-turn 6s ease-out forwards;
 }
 
 @keyframes dm-anim-gold {

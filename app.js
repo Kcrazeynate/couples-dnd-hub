@@ -4301,6 +4301,7 @@
     refreshPushDevices();
     refreshAiKeySection();
     loadAiChatHours();
+    loadAiUsage();
     var saveReminderSel = $("story-save-reminder-select");
     if (saveReminderSel) saveReminderSel.value = readStorySaveReminderPref();
     var account = $("settings-account");
@@ -6762,6 +6763,9 @@
   // migration has not run), the card says so instead of failing.
   var aiChatHoursTableMissing = false;
   var aiChatHoursLoaded = false;
+  var aiUsageTableMissing = false;
+  var aiUsageLoaded = false;
+  var aiUsageCap = 500;
   async function loadAiChatHours() {
     var startInput = $("ai-chat-start");
     var endInput = $("ai-chat-end");
@@ -6858,6 +6862,131 @@
         return;
       }
       if (status) { status.className = "hint"; status.textContent = "Hours saved. The DM replies in AI Chat from " + start + " to " + end + ", Pacific time."; }
+    };
+  }
+
+  // AI usage cap (fix-batch item 28, step 7 part 2). One overall
+  // daily cap on the host's AI key, set by the site admin, plus
+  // the pictures switch. The cap lives in site_settings
+  // (ai_daily_cap, default 500 seeded by the migration); the
+  // Edge Function reads it on every call, and there is no
+  // ceiling in the code, so a host with a large AI subscription
+  // can set a high cap. The pictures flag (ai_allow_images) keeps
+  // the key chat only unless the admin allows image generation.
+  // The count line shows today's usage from ai_usage_today(),
+  // the same rolling 24-hour window the Edge Function enforces.
+  async function loadAiUsage() {
+    var capInput = $("ai-daily-cap");
+    var imagesInput = $("ai-allow-images");
+    var saveBtn = $("ai-usage-save");
+    var status = $("ai-usage-status");
+    var countEl = $("ai-usage-count");
+    if (!capInput || !imagesInput || !saveBtn) return;
+    function aiUsageStatusText() {
+      if (aiUsageTableMissing) return "The AI usage setting is not set up yet. The site-settings-ai-cap migration has not been run in the database.";
+      return "One overall daily cap for the whole site. No ceiling in the code; set it as high as your AI subscription allows.";
+    }
+    function setAiUsageEditable(canEdit) {
+      capInput.disabled = !canEdit;
+      imagesInput.disabled = !canEdit;
+      saveBtn.disabled = !canEdit;
+      if (status && !canEdit && !aiUsageTableMissing) {
+        status.className = "hint";
+        status.textContent = "Only the site admin can change the AI usage cap.";
+      }
+    }
+    async function refreshAiUsageCount() {
+      if (!countEl) return;
+      var used = await db.rpc("ai_usage_today");
+      if (used.error || typeof used.data !== "number") {
+        countEl.textContent = "";
+        return;
+      }
+      if (aiUsageCap > 0) {
+        countEl.textContent = used.data + " of " + aiUsageCap + " used in the last 24 hours.";
+      } else {
+        countEl.textContent = used.data + " used in the last 24 hours.";
+      }
+    }
+    if (status) {
+      status.className = "hint";
+      status.textContent = aiUsageStatusText();
+    }
+    setAiUsageEditable(false);
+    if (!currentUser) {
+      if (status) { status.className = "error"; status.textContent = "Sign in to change the AI usage cap."; }
+      return;
+    }
+    // Admin check first: the RLS on site_settings only lets an
+    // admin write, so a non-admin gets read-only controls.
+    var adminRes = await db.rpc("is_admin");
+    var isAdmin = !adminRes.error && adminRes.data === true;
+    var res = await db.from("site_settings").select("key,value").in("key", ["ai_daily_cap", "ai_allow_images"]);
+    if (res.error) {
+      var msg = String((res.error && res.error.message) || "");
+      if (res.error.code === "42P01" || msg.indexOf("does not exist") !== -1 || msg.indexOf("relation") !== -1) {
+        aiUsageTableMissing = true;
+      }
+      if (status) {
+        status.className = "hint";
+        status.textContent = aiUsageStatusText();
+      }
+      return;
+    }
+    aiUsageTableMissing = false;
+    aiUsageLoaded = true;
+    var rows = res.data || [];
+    var capVal = "500";
+    var imagesVal = false;
+    rows.forEach(function (row) {
+      if (row.key === "ai_daily_cap" && /^[1-9][0-9]*$/.test(row.value)) capVal = row.value;
+      if (row.key === "ai_allow_images") imagesVal = row.value === "true";
+    });
+    aiUsageCap = Number.parseInt(capVal, 10);
+    capInput.value = capVal;
+    imagesInput.checked = imagesVal;
+    setAiUsageEditable(isAdmin);
+    if (status && isAdmin) {
+      status.className = "hint";
+      status.textContent = aiUsageStatusText();
+    }
+    refreshAiUsageCount();
+    saveBtn.onclick = async function () {
+      if (!currentUser) {
+        if (status) { status.className = "error"; status.textContent = "Sign in to save the AI usage cap."; }
+        return;
+      }
+      var cap = String(capInput.value).trim();
+      if (!/^[1-9][0-9]*$/.test(cap)) {
+        if (status) { status.className = "error"; status.textContent = "The daily cap must be a whole number of 1 or more."; }
+        return;
+      }
+      if (status) { status.className = "hint"; status.textContent = "Saving the AI usage settings..."; }
+      // The migration may have been run while the app was open, so
+      // re-check the table before giving up on it.
+      if (aiUsageTableMissing) {
+        var recheck = await db.from("site_settings").select("key").limit(1);
+        if (!recheck.error) aiUsageTableMissing = false;
+      }
+      if (aiUsageTableMissing) {
+        if (status) { status.className = "error"; status.textContent = "The AI usage setting is not set up yet. The site-settings-ai-cap migration has not been run in the database."; }
+        return;
+      }
+      var now = new Date().toISOString();
+      var up = await db.from("site_settings").upsert([
+        { key: "ai_daily_cap", value: cap, updated_at: now },
+        { key: "ai_allow_images", value: imagesInput.checked ? "true" : "false", updated_at: now }
+      ], { onConflict: "key" });
+      if (up.error) {
+        if (status) { status.className = "error"; status.textContent = "Could not save the AI usage settings. Check the connection and try again."; }
+        return;
+      }
+      aiUsageCap = Number.parseInt(cap, 10);
+      refreshAiUsageCount();
+      if (status) {
+        status.className = "hint";
+        status.textContent = "Usage saved. Daily cap " + cap + " calls; pictures " + (imagesInput.checked ? "allowed" : "off") + ".";
+      }
     };
   }
 

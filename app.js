@@ -156,7 +156,7 @@
   }
 
   function setupNeeded() {
-    alert("Setup is not finished yet. Fill in config.js first. See README.md.");
+    appAlert("Setup is not finished yet. Fill in config.js first. See README.md.");
   }
 
   // ---------- campaign select (in the Quests tab) ----------
@@ -812,7 +812,7 @@
   // active campaign is still going, the DM picks end or save first;
   // the new campaign does not start until they do.
   async function switchPartyCampaign(partyId, newCampaignId) {
-    if (!partiesAvailable) { alert(PARTY_UNAVAILABLE); return; }
+    if (!partiesAvailable) { appAlert(PARTY_UNAVAILABLE); return; }
     var party = partyById(partyId);
     if (!party) return;
     var oldId = party.active_campaign_id;
@@ -824,7 +824,7 @@
         if (!choice) return;
         var res = await db.rpc("set_party_active_campaign", { p_party_id: partyId, p_campaign_id: newCampaignId, p_old_action: choice });
         if (res.error) {
-          alert("Could not switch the campaign: " + (res.error.message || "try again."));
+          appAlert("Could not switch the campaign: " + (res.error.message || "try again."));
           return;
         }
         setActiveCampaign(newCampaignId);
@@ -834,7 +834,7 @@
     }
     var res2 = await db.rpc("set_party_active_campaign", { p_party_id: partyId, p_campaign_id: newCampaignId, p_old_action: null });
     if (res2.error) {
-      alert("Could not switch the campaign: " + (res2.error.message || "try again."));
+      appAlert("Could not switch the campaign: " + (res2.error.message || "try again."));
       return;
     }
     setActiveCampaign(newCampaignId);
@@ -847,7 +847,7 @@
   // current campaign still going, the DM picks end or save for it
   // first, the same as switching.
   async function createPartyCampaign(partyId, name) {
-    if (!partiesAvailable) { alert(PARTY_UNAVAILABLE); return; }
+    if (!partiesAvailable) { appAlert(PARTY_UNAVAILABLE); return; }
     var party = partyById(partyId);
     if (!party || !isPartyDm(partyId)) return;
     var oldAction = null;
@@ -866,8 +866,8 @@
     } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) alert("Could not start the campaign. " + PARTY_UNAVAILABLE);
-      else alert("Could not start the campaign: " + msg);
+      if (/could not find the function/i.test(msg)) appAlert("Could not start the campaign. " + PARTY_UNAVAILABLE);
+      else appAlert("Could not start the campaign: " + msg);
       return;
     }
     setActiveCampaign(res.data);
@@ -882,8 +882,8 @@
     } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) alert("Could not create the party. " + PARTY_UNAVAILABLE);
-      else alert("Could not create the party: " + msg);
+      if (/could not find the function/i.test(msg)) appAlert("Could not create the party. " + PARTY_UNAVAILABLE);
+      else appAlert("Could not create the party: " + msg);
       return;
     }
     await loadMyParties();
@@ -899,12 +899,12 @@
     } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) { alert("Could not join the party. " + PARTY_UNAVAILABLE); return; }
-      alert("Could not join the party: " + msg);
+      if (/could not find the function/i.test(msg)) { appAlert("Could not join the party. " + PARTY_UNAVAILABLE); return; }
+      appAlert("Could not join the party: " + msg);
       return;
     }
     try { localStorage.removeItem(PARTY_JOIN_INTENT_KEY); } catch (e) {}
-    alert("You joined " + (res.data || "the party") + ".");
+    await appAlert("You joined " + (res.data || "the party") + ".");
     location.reload();
   }
 
@@ -916,13 +916,13 @@
   async function leavePartyFlow(partyId) {
     var party = partyById(partyId);
     if (!party) return;
-    if (!confirm("Leave " + party.name + "? Your characters in its campaigns go back to your vault.")) return;
+    if (!(await appConfirm("Leave " + party.name + "? Your characters in its campaigns go back to your vault."))) return;
     var res;
     try { res = await db.rpc("leave_party", { p_party_id: partyId }); } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) alert("Could not leave the party. " + PARTY_UNAVAILABLE);
-      else alert("Could not leave the party: " + msg);
+      if (/could not find the function/i.test(msg)) appAlert("Could not leave the party. " + PARTY_UNAVAILABLE);
+      else appAlert("Could not leave the party: " + msg);
       return;
     }
     location.reload();
@@ -936,13 +936,13 @@
     myCampaigns.forEach(function (x) { if (x.id === campaignId) c = x; });
     if (!c) return;
     if (c.party_id) { await leavePartyFlow(c.party_id); return; }
-    if (!confirm("Leave " + c.name + "? Your characters in it go back to your vault.")) return;
+    if (!(await appConfirm("Leave " + c.name + "? Your characters in it go back to your vault."))) return;
     var res;
     try { res = await db.rpc("leave_campaign", { p_campaign_id: campaignId }); } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) alert("Could not leave the campaign. " + PARTY_UNAVAILABLE);
-      else alert("Could not leave the campaign: " + msg);
+      if (/could not find the function/i.test(msg)) appAlert("Could not leave the campaign. " + PARTY_UNAVAILABLE);
+      else appAlert("Could not leave the campaign: " + msg);
       return;
     }
     location.reload();
@@ -957,8 +957,8 @@
     try { res = await db.rpc("vote_to_kick", { p_party_id: partyId, p_target_user_id: targetUserId }); } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) alert("Could not vote. " + PARTY_UNAVAILABLE);
-      else alert("Could not vote: " + msg);
+      if (/could not find the function/i.test(msg)) appAlert("Could not vote. " + PARTY_UNAVAILABLE);
+      else appAlert("Could not vote: " + msg);
       return;
     }
     await loadPartiesSection();
@@ -970,13 +970,13 @@
     var party = partyById(partyId);
     if (!party) return;
     var label = profileName(targetUserId);
-    if (!confirm("Kick " + label + " from " + party.name + "? Their characters in the party's campaigns go back to their vault.")) return;
+    if (!(await appConfirm("Kick " + label + " from " + party.name + "? Their characters in the party's campaigns go back to their vault."))) return;
     var res;
     try { res = await db.rpc("remove_party_member", { p_party_id: partyId, p_user_id: targetUserId }); } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) alert("Could not kick that player. " + PARTY_UNAVAILABLE);
-      else alert("Could not kick that player: " + msg);
+      if (/could not find the function/i.test(msg)) appAlert("Could not kick that player. " + PARTY_UNAVAILABLE);
+      else appAlert("Could not kick that player: " + msg);
       return;
     }
     await loadPartiesSection();
@@ -989,13 +989,13 @@
   async function transferPartyDmFlow(partyId, newDmId) {
     var party = partyById(partyId);
     if (!party || !newDmId) return;
-    if (!confirm("Hand the DM role for " + party.name + " to this player? You become a player in the party.")) return;
+    if (!(await appConfirm("Hand the DM role for " + party.name + " to this player? You become a player in the party."))) return;
     var res;
     try { res = await db.rpc("transfer_party_dm", { p_party_id: partyId, p_new_dm_id: newDmId }); } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
-      if (/could not find the function/i.test(msg)) alert("Could not transfer the DM role. " + PARTY_UNAVAILABLE);
-      else alert("Could not transfer the DM role: " + msg);
+      if (/could not find the function/i.test(msg)) appAlert("Could not transfer the DM role. " + PARTY_UNAVAILABLE);
+      else appAlert("Could not transfer the DM role: " + msg);
       return;
     }
     location.reload();
@@ -1191,7 +1191,7 @@
         var pid = btn.dataset.partyNewCampaign;
         var input = list.querySelector('[data-party-new-name="' + pid + '"]');
         var name = input ? (input.value || "").trim() : "";
-        if (!name) { alert("Give the campaign a name."); return; }
+        if (!name) { appAlert("Give the campaign a name."); return; }
         await createPartyCampaign(pid, name);
       });
     });
@@ -1284,6 +1284,97 @@
     });
   }
 
+  // v242 (fix-batch #70): styled dialogs that replace the native
+  // alert()/confirm()/prompt() everywhere. One modal
+  // (#app-dialog-modal) serves all three, so every pop-up looks like
+  // part of the Table, the same .modal/.modal-box pattern as the
+  // profile prompt. appAlert is fire-and-forget: it shows the
+  // message and returns at once, and a queue keeps a second message
+  // from clobbering the first (a native alert blocks, this one does
+  // not, so two in a row would otherwise fight over one modal).
+  // appConfirm and appPrompt return Promises, so callers await them.
+  // The two call sites whose message is followed by a page reload
+  // (joinParty, offerCharacterMove) await appAlert, so the user sees
+  // the message before the reload.
+  var appDialogQueue = [];
+  var appDialogOpen = false;
+
+  function showAppDialog(opts) {
+    return new Promise(function (resolve) {
+      var modal = $("app-dialog-modal");
+      var title = $("app-dialog-title");
+      var text = $("app-dialog-text");
+      var input = $("app-dialog-input");
+      var okBtn = $("app-dialog-ok");
+      var cancelBtn = $("app-dialog-cancel");
+      if (!modal || !title || !text || !input || !okBtn || !cancelBtn) { resolve(opts.cancelValue); return; }
+      if (appDialogOpen) {
+        appDialogQueue.push({ opts: opts, resolve: resolve });
+        return;
+      }
+      appDialogOpen = true;
+      if (title) title.textContent = opts.title || "The Quest Table";
+      if (text) text.textContent = opts.text || "";
+      if (input) {
+        if (opts.showInput) {
+          input.classList.remove("hidden");
+          input.value = (opts.inputValue == null ? "" : String(opts.inputValue));
+        } else {
+          input.classList.add("hidden");
+          input.value = "";
+        }
+      }
+      if (okBtn) okBtn.textContent = opts.okLabel || "OK";
+      if (cancelBtn) {
+        if (opts.showCancel) cancelBtn.classList.remove("hidden");
+        else cancelBtn.classList.add("hidden");
+        cancelBtn.textContent = opts.cancelLabel || "Cancel";
+      }
+      var done = false;
+      function finish(value) {
+        if (done) return;
+        done = true;
+        modal.classList.add("hidden");
+        okBtn.removeEventListener("click", onOk);
+        cancelBtn.removeEventListener("click", onCancel);
+        document.removeEventListener("keydown", onKey);
+        if (input) input.removeEventListener("keydown", onInputKey);
+        appDialogOpen = false;
+        resolve(value);
+        var next = appDialogQueue.shift();
+        if (next) showAppDialog(next.opts).then(next.resolve);
+      }
+      function onOk() { finish(opts.showInput ? (input ? input.value : "") : opts.okValue); }
+      function onCancel() { finish(opts.cancelValue); }
+      function onKey(e) { if (e.key === "Escape") finish(opts.cancelValue); }
+      function onInputKey(e) { if (e.key === "Enter") { e.preventDefault(); onOk(); } }
+      okBtn.addEventListener("click", onOk);
+      cancelBtn.addEventListener("click", onCancel);
+      document.addEventListener("keydown", onKey);
+      if (input && opts.showInput) input.addEventListener("keydown", onInputKey);
+      modal.classList.remove("hidden");
+      if (input && opts.showInput) { input.focus(); input.select(); }
+      else if (okBtn) okBtn.focus();
+    });
+  }
+
+  function appAlert(message) {
+    return showAppDialog({ text: message, showCancel: false, okValue: undefined, cancelValue: undefined });
+  }
+
+  function appConfirm(message, okLabel, cancelLabel) {
+    return showAppDialog({ text: message, showCancel: true, okLabel: okLabel, cancelLabel: cancelLabel, okValue: true, cancelValue: false });
+  }
+
+  function appPrompt(message, defaultValue) {
+    return showAppDialog({ text: message, showCancel: true, showInput: true, inputValue: defaultValue, okValue: null, cancelValue: null });
+  }
+
+  // Bridge for dice3d.js (a separate module, loaded before app.js):
+  // its one alert uses the styled modal when the app has loaded,
+  // and falls back to the native alert if it has not.
+  window.appAlert = appAlert;
+
   // v241: take the user to profile creation. The Profile lives inside
   // the Home tab (#home-profile-view), not a tab of its own, so the old
   // switchTab("profile") did nothing visible. Enter the app first when
@@ -1324,7 +1415,7 @@
       enterApp();
       var invite = await tryInviteJoin();
       if (invite === "wrong-code" || invite === "no-code" || invite === "failed") {
-        alert(inviteMessage(invite));
+        appAlert(inviteMessage(invite));
       }
       promptFirstCharacter();
       return;
@@ -1416,7 +1507,7 @@
     // to make a new character for this campaign.
     var key = firstCharacterKey();
     if (!key) return;
-    if (confirm("You don't have a character in this campaign yet. " + rule + "Make a new character for this campaign?")) {
+    if (await appConfirm("You don't have a character in this campaign yet. " + rule + "Make a new character for this campaign?")) {
       openCharModal(key, null);
     }
   }
@@ -1445,21 +1536,21 @@
     var q = await db.from("quests").select("id").eq("campaign_id", campaignId()).eq("status", "Active").limit(1);
     if (q.error) return;
     if (q.data && q.data.length) {
-      alert("This campaign is in the middle of a mission. You can move " + (char.name || "your character") + " here once they are between missions. Use the Characters tab to move it later.");
+      appAlert("This campaign is in the middle of a mission. You can move " + (char.name || "your character") + " here once they are between missions. Use the Characters tab to move it later.");
       return;
     }
     var label = char.name ? char.name + " (" + playerLabel(char.player) + ")" : playerLabel(char.player);
     var ask = confirmText || (sameParty
       ? "You have " + label + " in " + oldName + ". Move it here? It will no longer be part of that story, and its story progress there will be left behind. Its XP, gold, and items stay with it. You stay in the party. The DM will approve it."
       : "You have " + label + " in " + oldName + ". Move it here? It will no longer be part of that story, and its story progress there will be left behind. Its XP, gold, and items stay with it. This leaves your party in " + oldName + ". The new DM will approve it.");
-    if (!confirm(ask)) return;
+    if (!(await appConfirm(ask))) return;
     var res = await db.rpc("move_character", { p_character_id: char.id, p_target_campaign_id: campaignId() });
     if (res.error) {
-      alert("Could not move your character: " + (res.error.message || "try again."));
+      appAlert("Could not move your character: " + (res.error.message || "try again."));
       return;
     }
     setMyPlayerKey(char.player);
-    alert(label + " moved here. It is pending the DM's approval.");
+    await appAlert(label + " moved here. It is pending the DM's approval.");
     location.reload();
   }
 
@@ -1955,7 +2046,7 @@
         enterApp();
         var invite = await tryInviteJoin();
         if (invite === "wrong-code" || invite === "no-code" || invite === "failed") {
-          alert(inviteMessage(invite));
+          appAlert(inviteMessage(invite));
         }
         return;
       }
@@ -2070,7 +2161,7 @@
     if (!id) return;
     // Preview: joining writes a campaign member row, so it is off.
     if (previewMode) {
-      alert("Preview: joining is turned off. No campaign was joined.");
+      appAlert("Preview: joining is turned off. No campaign was joined.");
       return;
     }
     if (!currentUser) {
@@ -2083,7 +2174,7 @@
     // without its code even when it is listed.
     var res = await joinWithCode(id);
     if (res === "wrong-code" || res === "no-code" || res === "failed") {
-      alert(inviteMessage(res));
+      appAlert(inviteMessage(res));
     }
   }
 
@@ -2996,10 +3087,10 @@
 
   async function deleteVaultCharacter(charId) {
     if (!currentUser) return;
-    if (!confirm("Delete this character from your vault? This cannot be undone.")) return;
+    if (!(await appConfirm("Delete this character from your vault? This cannot be undone."))) return;
     var res = await db.from("characters").delete().eq("id", charId).eq("user_id", currentUser.id);
     if (res.error) {
-      alert("Could not delete the character. Check the connection and try again.");
+      appAlert("Could not delete the character. Check the connection and try again.");
       return;
     }
     loadVaultList();
@@ -3017,9 +3108,9 @@
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
       if (/could not find the function/i.test(msg)) {
-        alert("Could not bring the character in. " + PROFILE_UNAVAILABLE);
+        appAlert("Could not bring the character in. " + PROFILE_UNAVAILABLE);
       } else {
-        alert("Could not bring the character in. " + msg);
+        appAlert("Could not bring the character in. " + msg);
       }
       return false;
     }
@@ -3028,9 +3119,9 @@
     var myRole = null;
     myMemberships.forEach(function (m) { if (m.campaign_id === targetCampaignId) myRole = m.role; });
     if (myRole === "owner" || myRole === "dm") {
-      alert("Character is in the campaign.");
+      appAlert("Character is in the campaign.");
     } else {
-      alert("Character submitted. The DM needs to approve it before it can play.");
+      appAlert("Character submitted. The DM needs to approve it before it can play.");
     }
     loadVaultList();
     return true;
@@ -5520,7 +5611,7 @@
 
   async function deleteStory() {
     if (!currentStory || !currentStory.id) return;
-    if (!confirm("Delete this story? This cannot be undone.")) return;
+    if (!(await appConfirm("Delete this story? This cannot be undone."))) return;
     var res = await db.from("stories").delete().eq("id", currentStory.id);
     if (res.error) {
       var note = $("story-save-note");
@@ -7126,7 +7217,7 @@
     if (type === "scene-end") body = "[end of scene] " + body;
     var res = await db.from("messages").insert({ campaign_id: campaignId(),  author: author, body: body });
     if (res.error) {
-      alert("Could not post the message. Check the connection and try again.");
+      appAlert("Could not post the message. Check the connection and try again.");
       return;
     }
     $("message-body").value = "";
@@ -7186,7 +7277,7 @@
     if (!text) return;
     var res = await db.from("messages").insert({ campaign_id: campaignId(),  author: author, body: AI_CHAT_PREFIX + text });
     if (res.error) {
-      alert("Could not send the message. Check the connection and try again.");
+      appAlert("Could not send the message. Check the connection and try again.");
       return;
     }
     $("aichat-body").value = "";
@@ -7243,7 +7334,7 @@
 
   function aiChatPlay(id) {
     if (!("speechSynthesis" in window)) {
-      alert("This browser does not support reading aloud.");
+      appAlert("This browser does not support reading aloud.");
       return;
     }
     var synth = window.speechSynthesis;
@@ -7896,7 +7987,7 @@
         result = await callApplyChange(row2.id, calc2.patch, row2.revision, calc2.kind, calc2.detail, calc2.amount, "log");
       }
       if (!result.ok) {
-        alert("A log effect did not apply to " + targets[i] + ": " + (result.error || "unknown error"));
+        appAlert("A log effect did not apply to " + targets[i] + ": " + (result.error || "unknown error"));
       }
     }
   }
@@ -7916,7 +8007,7 @@
     }
     var res = await db.from("log_entries").insert(entryData).select("id").single();
     if (res.error || !res.data) {
-      alert("Could not add the entry. Check the connection and try again.");
+      appAlert("Could not add the entry. Check the connection and try again.");
       return;
     }
     var effects = logEffectsReady ? readLogEffectRows() : [];
@@ -7930,7 +8021,7 @@
         if (ins.error) { ok = false; break; }
         await applyLogEffect(fx);
       }
-      if (!ok) alert("Entry saved, but its character changes did not apply. Check the connection and try again.");
+      if (!ok) appAlert("Entry saved, but its character changes did not apply. Check the connection and try again.");
     }
     var locations = partyLocationsReady ? readLogLocationRows() : [];
     if (locations.length) {
@@ -8646,12 +8737,12 @@
     }
     if (label) label.classList.add("hidden");
     if (problems.length) {
-      var ok = window.confirm(problems.join("\n\n") + "\n\nMove anyway?");
+      var ok = await appConfirm(problems.join("\n\n") + "\n\nMove anyway?");
       if (!ok) { renderAreaTokens(); return; }
     }
     var res = await db.from("combatants").update({ grid_x: toFX, grid_y: toFY }).eq("campaign_id", campaignId()).eq("id", c.id);
     if (res.error) {
-      alert("Could not move the token. Check the connection and try again.");
+      appAlert("Could not move the token. Check the connection and try again.");
       renderAreaTokens();
       return;
     }
@@ -9155,7 +9246,7 @@
     if (!isDm()) return;
     var res = await db.from("characters").update({ join_mode: null }).eq("campaign_id", campaignId()).eq("player", player);
     if (res.error) {
-      alert("Could not approve. Check the connection and try again.");
+      appAlert("Could not approve. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -9163,7 +9254,7 @@
 
   async function rejectPendingCharacter(player) {
     if (!isDm()) return;
-    if (!confirm("Reject this character? It will be deleted.")) return;
+    if (!(await appConfirm("Reject this character? It will be deleted."))) return;
     await db.from("characters").delete().eq("campaign_id", campaignId()).eq("player", player);
     loadCharacters();
   }
@@ -9314,8 +9405,8 @@
     var res = await db.from("characters").select("*").eq("campaign_id", campaignId());
     var rows = (res.data || []);
     var counts = partyCounts(rows);
-    if (counts.real + counts.npcs >= 6) { alert("The party is full (6)."); return; }
-    if (await recruitmentLocked()) { alert("Recruitment is closed. The campaign has started."); loadCompanions(); return; }
+    if (counts.real + counts.npcs >= 6) { appAlert("The party is full (6)."); return; }
+    if (await recruitmentLocked()) { appAlert("Recruitment is closed. The campaign has started."); loadCompanions(); return; }
     var targetLevel = npcTargetLevel(rows);
     var maxHp = npcMaxHp(entry, targetLevel);
     var insert = {
@@ -9330,7 +9421,7 @@
       updated_at: new Date().toISOString()
     };
     var ins = await db.from("characters").insert(insert);
-    if (ins.error) { alert("Could not recruit " + entry.name + "."); return; }
+    if (ins.error) { appAlert("Could not recruit " + entry.name + "."); return; }
     loadCompanions();
     loadCharacters();
   }
@@ -9339,7 +9430,7 @@
     var entry = npcRosterByKey(key);
     if (!entry) return;
     if (!isDm()) return; // companions are dismissed by the DM
-    if (!window.confirm("Dismiss " + entry.name + "? They leave the party and cannot come back until a new campaign.")) return;
+    if (!(await appConfirm("Dismiss " + entry.name + "? They leave the party and cannot come back until a new campaign."))) return;
     await db.from("characters").update({ dismissed: true, updated_at: new Date().toISOString() }).eq("campaign_id", campaignId()).eq("player", "npc_" + key);
     loadCompanions();
     loadCharacters();
@@ -10324,7 +10415,7 @@
       p_target_character_id: target
     });
     if (res.error) {
-      alert("Could not send that. " + (res.error.message || ""));
+      appAlert("Could not send that. " + (res.error.message || ""));
       return false;
     }
     return true;
@@ -10332,7 +10423,7 @@
 
   async function reflashTurn() {
     if (!battleStateReady || !battleState.current_combatant_id) {
-      alert("No turn to re-flash right now.");
+      appAlert("No turn to re-flash right now.");
       return;
     }
     var cur = null;
@@ -10340,7 +10431,7 @@
       if (combatants[i].id === battleState.current_combatant_id) { cur = combatants[i]; break; }
     }
     if (!cur) {
-      alert("No turn to re-flash right now.");
+      appAlert("No turn to re-flash right now.");
       return;
     }
     if (!configured || !currentUser) return;
@@ -10350,7 +10441,7 @@
       p_combatant_id: cur.id
     });
     if (res.error) {
-      alert("Could not send that. " + (res.error.message || ""));
+      appAlert("Could not send that. " + (res.error.message || ""));
     }
   }
 
@@ -10402,7 +10493,7 @@
     });
     list.querySelectorAll("[data-dm-delete]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!confirm("Delete this animation?")) return;
+        if (!(await appConfirm("Delete this animation?"))) return;
         await db.from("dm_animations").delete().eq("id", btn.dataset.dmDelete);
         loadDmAnimations();
       });
@@ -10416,7 +10507,7 @@
     var text = ($("dm-anim-text").value || "").trim();
     var effect = $("dm-anim-effect").value || "gold";
     if (!name || !text) {
-      alert("Give the animation a name and the words it shows.");
+      appAlert("Give the animation a name and the words it shows.");
       return;
     }
     var res = await db.from("dm_animations").insert({
@@ -10427,7 +10518,7 @@
       effect: effect
     });
     if (res.error) {
-      alert("Could not save that animation. " + (res.error.message || ""));
+      appAlert("Could not save that animation. " + (res.error.message || ""));
       return;
     }
     $("dm-anim-name").value = "";
@@ -10594,16 +10685,16 @@
     if (!configured) return setupNeeded();
     if (!isDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
-    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var totals = slotTotals({ class: row.class, level: row.level });
     var total = totals ? (totals[level] || 0) : 0;
-    if (!total) { alert("No slots of that level."); return; }
+    if (!total) { appAlert("No slots of that level."); return; }
     var res;
     try {
       res = await db.rpc("spend_spell_slot", { p_character_id: row.id, p_level: level, p_total: total, p_spell: spell });
-    } catch (e) { alert("Could not cast. Check the connection and try again."); return; }
+    } catch (e) { appAlert("Could not cast. Check the connection and try again."); return; }
     if (res.error) {
-      alert(res.error.message || "Could not cast. Check the connection and try again.");
+      appAlert(res.error.message || "Could not cast. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -10615,13 +10706,13 @@
     if (!configured) return setupNeeded();
     if (!isDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
-    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var res;
     try {
       res = await db.rpc("log_cantrip_cast", { p_character_id: row.id, p_spell: spell });
-    } catch (e) { alert("Could not cast. Check the connection and try again."); return; }
+    } catch (e) { appAlert("Could not cast. Check the connection and try again."); return; }
     if (res.error) {
-      alert(res.error.message || "Could not cast. Check the connection and try again.");
+      appAlert(res.error.message || "Could not cast. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -10634,13 +10725,13 @@
     if (!configured) return setupNeeded();
     if (!isDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
-    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var res;
     try {
       res = await db.rpc("log_ritual_cast", { p_character_id: row.id, p_spell: spell });
-    } catch (e) { alert("Could not cast. Check the connection and try again."); return; }
+    } catch (e) { appAlert("Could not cast. Check the connection and try again."); return; }
     if (res.error) {
-      alert(res.error.message || "Could not cast. Check the connection and try again.");
+      appAlert(res.error.message || "Could not cast. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -10655,39 +10746,39 @@
     if (!configured) return setupNeeded();
     if (!isDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
-    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var newSpells;
     if (equip) {
       var parsed = parseSpellLines(textLines(row.spells));
       var already = false;
       parsed.groups.forEach(function (g) { if (g.names.indexOf(spell) !== -1) already = true; });
-      if (already) { alert(spell + " is already equipped."); return; }
+      if (already) { appAlert(spell + " is already equipped."); return; }
       var max = preparedMax({ class: row.class, level: row.level, cha: row.cha, wis: row.wis, int: row.int });
       var lvl = spellLevelFromLabel(groupLabel);
       if (max !== null && lvl !== null && lvl >= 1 && preparedCount(row) >= max) {
-        alert("Prepared " + preparedCount(row) + "/" + max + ". Unequip a spell first.");
+        appAlert("Prepared " + preparedCount(row) + "/" + max + ". Unequip a spell first.");
         return;
       }
       newSpells = addSpellToText(row.spells || "", spell, groupLabel);
     } else {
       newSpells = removeSpellFromText(row.spells || "", spell);
-      if (newSpells === null) { alert(spell + " is not equipped."); loadCharacters(); loadHomeParty(); return; }
+      if (newSpells === null) { appAlert(spell + " is not equipped."); loadCharacters(); loadHomeParty(); return; }
     }
     var res;
     try {
       res = await db.rpc("equip_spell", { p_character_id: row.id, p_spell: spell, p_equip: equip, p_new_spells: newSpells, p_expected_revision: row.revision });
-    } catch (e) { alert("Could not change the spell. Check the connection and try again."); return; }
+    } catch (e) { appAlert("Could not change the spell. Check the connection and try again."); return; }
     if (res.error && /stale/i.test(res.error.message || "")) {
       var row2 = await readCharRow(player);
       if (!row2) return;
       var newSpells2 = equip ? addSpellToText(row2.spells || "", spell, groupLabel) : removeSpellFromText(row2.spells || "", spell);
-      if (newSpells2 === null) { alert(spell + " is not equipped."); loadCharacters(); loadHomeParty(); return; }
+      if (newSpells2 === null) { appAlert(spell + " is not equipped."); loadCharacters(); loadHomeParty(); return; }
       try {
         res = await db.rpc("equip_spell", { p_character_id: row2.id, p_spell: spell, p_equip: equip, p_new_spells: newSpells2, p_expected_revision: row2.revision });
-      } catch (e2) { alert("Could not change the spell. Check the connection and try again."); return; }
+      } catch (e2) { appAlert("Could not change the spell. Check the connection and try again."); return; }
     }
     if (res.error) {
-      alert(res.error.message || "Could not change the spell. Check the connection and try again.");
+      appAlert(res.error.message || "Could not change the spell. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -10727,19 +10818,19 @@
     if (!configured) return setupNeeded();
     if (!isDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
-    if (!row) { alert("Could not read the character. Check the connection and try again."); return; }
+    if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var newInv = removeOneInventoryLine(row.inventory || "", line);
-    if (newInv === null) { alert("That item is no longer in the inventory."); loadCharacters(); loadHomeParty(); return; }
+    if (newInv === null) { appAlert("That item is no longer in the inventory."); loadCharacters(); loadHomeParty(); return; }
     var result = await callApplyChange(row.id, { inventory: newInv }, row.revision, "item", "Used " + itemNameOf(line), null, "item");
     if (!result.ok && result.stale) {
       var row2 = await readCharRow(player);
       if (!row2) return;
       var newInv2 = removeOneInventoryLine(row2.inventory || "", line);
-      if (newInv2 === null) { alert("That item is no longer in the inventory."); loadCharacters(); loadHomeParty(); return; }
+      if (newInv2 === null) { appAlert("That item is no longer in the inventory."); loadCharacters(); loadHomeParty(); return; }
       result = await callApplyChange(row2.id, { inventory: newInv2 }, row2.revision, "item", "Used " + itemNameOf(line), null, "item");
     }
     if (!result.ok) {
-      alert(result.error || "Could not use the item. Check the connection and try again.");
+      appAlert(result.error || "Could not use the item. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -10753,9 +10844,9 @@
     var res;
     try {
       res = await db.rpc("undo_character_change", { p_change_id: changeId });
-    } catch (e) { alert("Could not undo. Check the connection and try again."); return; }
+    } catch (e) { appAlert("Could not undo. Check the connection and try again."); return; }
     if (res.error) {
-      alert(res.error.message || "Could not undo. Check the connection and try again.");
+      appAlert(res.error.message || "Could not undo. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -10829,7 +10920,7 @@
     // HP conflict (or no baseline): ask the DM. OK uses the tracker
     // HP, Cancel keeps the character HP.
     var curHp = (cur.hp === null || cur.hp === undefined ? "-" : cur.hp);
-    var useTracker = confirm(char.name + "'s HP changed during the battle. Tracker: " + combatant.hp + ". Character now: " + curHp + ". Use the tracker HP? OK uses " + combatant.hp + ", Cancel keeps " + curHp + ".");
+    var useTracker = await appConfirm(char.name + "'s HP changed during the battle. Tracker: " + combatant.hp + ". Character now: " + curHp + ". Use the tracker HP? OK uses " + combatant.hp + ", Cancel keeps " + curHp + ".");
     if (!useTracker) return "kept";
     var row3 = await readCharRow(char.player);
     if (!row3) return "abort";
@@ -10856,7 +10947,7 @@
     for (var i = 0; i < list.length; i++) {
       var result = await writeBackOne(list[i].combatant, list[i].char);
       if (result === "abort") {
-        alert("Could not write back " + list[i].char.name + "'s HP. The battle is still there, nothing was cleared.");
+        appAlert("Could not write back " + list[i].char.name + "'s HP. The battle is still there, nothing was cleared.");
         return false;
       }
     }
@@ -10872,7 +10963,7 @@
     if (!ch || isNpcPlayer(ch.player)) return true;
     var result = await writeBackOne(cb, ch);
     if (result === "abort") {
-      alert("Could not write back " + ch.name + "'s HP. The fighter stays in the battle.");
+      appAlert("Could not write back " + ch.name + "'s HP. The fighter stays in the battle.");
       return false;
     }
     return true;
@@ -11407,7 +11498,7 @@
       result = await callApplyChange(row2.id, calc2.patch, row2.revision, "hp", calc2.detail, delta, "manual");
     }
     if (!result.ok) {
-      alert(result.error || "Could not change HP. Check the connection and try again.");
+      appAlert(result.error || "Could not change HP. Check the connection and try again.");
       return;
     }
     loadCharacters();
@@ -11774,12 +11865,12 @@
       res = await db.from("characters").upsert(row, { onConflict: "campaign_id,player" });
     }
     if (res.error) {
-      alert("Could not save the character. Check the connection and try again.");
+      appAlert("Could not save the character. Check the connection and try again.");
       return;
     }
     if (isNew && !isNpcPlayer(playerKey) && !charModalVault) {
       setMyPlayerKey(playerKey);
-      alert("Character submitted. The DM needs to approve it before it can play.");
+      appAlert("Character submitted. The DM needs to approve it before it can play.");
     }
     var wasVault = charModalVault;
     closeCharModal();
@@ -11839,7 +11930,7 @@
     document.querySelectorAll("[data-quest-delete]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         if (!isDm()) return; // quests are DM-only
-        if (!confirm("Delete this quest?")) return;
+        if (!(await appConfirm("Delete this quest?"))) return;
         await db.from("quests").delete().eq("campaign_id", campaignId()).eq("id", btn.dataset.questDelete);
         loadQuests();
       });
@@ -11855,7 +11946,7 @@
     if (!title) return;
     var res = await db.from("quests").insert({ campaign_id: campaignId(),  title: title, description: description, status: "Active" });
     if (res.error) {
-      alert("Could not add the quest. Check the connection and try again.");
+      appAlert("Could not add the quest. Check the connection and try again.");
       return;
     }
     $("quest-title").value = "";
@@ -11894,7 +11985,7 @@
     }).join("");
     document.querySelectorAll("[data-npc-delete]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!confirm("Delete this entry?")) return;
+        if (!(await appConfirm("Delete this entry?"))) return;
         await db.from("npcs").delete().eq("campaign_id", campaignId()).eq("id", btn.dataset.npcDelete);
         loadNpcs();
       });
@@ -11916,10 +12007,10 @@
     if (res.error && imageUrl) {
       var retry = await db.from("npcs").insert({ campaign_id: campaignId(),  name: name, kind: kind, notes: notes });
       if (retry.error) {
-        alert("Could not add the entry. Check the connection and try again.");
+        appAlert("Could not add the entry. Check the connection and try again.");
         return;
       }
-      alert("Entry added, but the picture was not saved. Run the SQL line for the image column first, then add the picture.");
+      appAlert("Entry added, but the picture was not saved. Run the SQL line for the image column first, then add the picture.");
       $("npc-name").value = "";
       $("npc-notes").value = "";
       $("npc-image").value = "";
@@ -11927,7 +12018,7 @@
       return;
     }
     if (res.error) {
-      alert("Could not add the entry. Check the connection and try again.");
+      appAlert("Could not add the entry. Check the connection and try again.");
       return;
     }
     $("npc-name").value = "";
@@ -12227,7 +12318,7 @@
       detail: detail
     }).then(function (res) {
       if (res.error) {
-        alert("Roll was made but could not be saved. Check the connection.");
+        appAlert("Roll was made but could not be saved. Check the connection.");
         return;
       }
       loadRolls();
@@ -12522,7 +12613,7 @@
     var fy = sy * TOKEN_FINE + Math.floor(TOKEN_FINE / 2);
     var res = await db.from("combatants").update({ grid_x: fx, grid_y: fy }).eq("campaign_id", campaignId()).eq("id", id);
     if (res.error) {
-      alert("Could not place the token. Check the connection and try again.");
+      appAlert("Could not place the token. Check the connection and try again.");
       return;
     }
     loadCombatants();
@@ -12694,7 +12785,7 @@
     if (pc) row.character_id = pc.id;
     var res = await db.from("combatants").insert(row);
     if (res.error) {
-      alert("Could not add the combatant. Check the connection and try again.");
+      appAlert("Could not add the combatant. Check the connection and try again.");
       return;
     }
     $("combatant-name").value = "";
@@ -14236,7 +14327,7 @@
     setTimeout(function () { suppressMapClick = false; }, 150);
     var res = await db.from("map_markers").update({ x: fx, y: fy }).eq("id", drag.id);
     if (res.error) {
-      alert("Could not move that place. Check the connection and try again.");
+      appAlert("Could not move that place. Check the connection and try again.");
       renderMapMarkers();
       return;
     }
@@ -14299,7 +14390,7 @@
     document.querySelectorAll("[data-marker-delete]").forEach(function (btn) {
       btn.addEventListener("click", async function (e) {
         e.stopPropagation();
-        if (!confirm("Delete this place?")) return;
+        if (!(await appConfirm("Delete this place?"))) return;
         await db.from("map_markers").delete().eq("campaign_id", campaignId()).eq("id", btn.dataset.markerDelete);
         loadMapView();
       });
@@ -14354,7 +14445,7 @@
     });
     list.querySelectorAll("[data-place-delete]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!confirm("Delete this place?")) return;
+        if (!(await appConfirm("Delete this place?"))) return;
         await db.from("npcs").delete().eq("campaign_id", campaignId()).eq("id", btn.dataset.placeDelete);
         loadMapView();
       });
@@ -14381,7 +14472,7 @@
       if (mapCells[key]) return;
       var res = await db.from("map_cells").upsert({ campaign_id: campaignId(), map_id: currentMapId, x: x, y: y, revealed: true }, { onConflict: "map_id,x,y" });
       if (res.error) {
-        alert("Could not reveal that square. Check the connection and try again.");
+        appAlert("Could not reveal that square. Check the connection and try again.");
         return;
       }
       mapCells[key] = true;
@@ -14390,19 +14481,19 @@
       if (!mapCells[key]) return;
       var resHide = await db.from("map_cells").upsert({ campaign_id: campaignId(), map_id: currentMapId, x: x, y: y, revealed: false }, { onConflict: "map_id,x,y" });
       if (resHide.error) {
-        alert("Could not hide that square. Check the connection and try again.");
+        appAlert("Could not hide that square. Check the connection and try again.");
         return;
       }
       delete mapCells[key];
       renderMapGrid();
     } else if (mapMode === "marker") {
       if (!mapCells[key]) {
-        alert("Reveal this area first, then you can mark a place on it.");
+        appAlert("Reveal this area first, then you can mark a place on it.");
         return;
       }
-      var label = prompt("Place name:");
+      var label = await appPrompt("Place name:");
       if (!label || !label.trim()) return;
-      var kindInput = prompt("Kind (" + MAP_KINDS.join(", ") + "). Leave blank for a plain dot:", "Place");
+      var kindInput = await appPrompt("Kind (" + MAP_KINDS.join(", ") + "). Leave blank for a plain dot:", "Place");
       var kind = normMapKind(kindInput);
       // Place at the exact tapped point inside the square, not the
       // square centre, so a place can sit on its feature (a riverbank,
@@ -14411,7 +14502,7 @@
       var py = (typeof fy === "number") ? fy : y + 0.5;
       var resMark = await db.from("map_markers").insert({ campaign_id: campaignId(),  map_id: currentMapId, x: px, y: py, label: label.trim(), kind: kind });
       if (resMark.error) {
-        alert("Could not add the place. Check the connection and try again.");
+        appAlert("Could not add the place. Check the connection and try again.");
         return;
       }
       loadMapView();
@@ -14537,7 +14628,7 @@
     var imageUrl = $("new-map-image").value.trim() || null;
     var res = await db.from("maps").insert({ campaign_id: campaignId(),  name: name, image_url: imageUrl }).select().single();
     if (res.error || !res.data) {
-      alert("Could not add the map. Check the connection and try again.");
+      appAlert("Could not add the map. Check the connection and try again.");
       return;
     }
     $("new-map-name").value = "";
@@ -14631,7 +14722,7 @@
             var uid = sel.dataset.memberRole;
             var res = await db.from("campaign_members").update({ role: sel.value }).eq("campaign_id", campaignId()).eq("user_id", uid);
             if (res.error) {
-              alert("Could not change that role. Check the connection and try again.");
+              appAlert("Could not change that role. Check the connection and try again.");
               loadCampaigns();
             }
           });
@@ -15601,7 +15692,7 @@
       if (!name) return;
       var id = await createCampaign(name, $("campaign-create-visibility").value || "private", $("campaign-create-password").value || "");
       if (!id) {
-        alert("Could not create the campaign. Check the connection and try again.");
+        appAlert("Could not create the campaign. Check the connection and try again.");
         return;
       }
       switchCampaign(id);
@@ -15664,7 +15755,7 @@
     if (partyCreateBtn) partyCreateBtn.addEventListener("click", async function () {
       if (!configured) return setupNeeded();
       var name = ($("party-create-name").value || "").trim();
-      if (!name) { alert("Give the party a name."); return; }
+      if (!name) { appAlert("Give the party a name."); return; }
       await createParty(name, ($("party-create-code").value || "").trim());
     });
     var partyJoinBtn = $("party-join-btn");

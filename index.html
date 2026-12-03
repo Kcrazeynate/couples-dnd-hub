@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=167">
+<link rel="stylesheet" href="styles.css?v=168">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -1538,6 +1538,23 @@
   </div>
 </div>
 
+<!-- Generic app dialog (v242, fix-batch #70): one styled modal that
+     replaces every native alert()/confirm()/prompt(). app.js sets its
+     title, text, buttons and input at call time, so no call site
+     needs its own modal. It sits above the floating panels, like the
+     profile prompt. -->
+<div id="app-dialog-modal" class="modal story-modal hidden" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
+  <div class="modal-box">
+    <h2 id="app-dialog-title">The Quest Table</h2>
+    <p id="app-dialog-text"></p>
+    <input id="app-dialog-input" type="text" class="hidden" autocomplete="off">
+    <div class="row">
+      <button type="button" id="app-dialog-ok">OK</button>
+      <button type="button" id="app-dialog-cancel" class="hidden">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <!-- Board filter: the same four category groups as the profile
      checklist, so a player filters by the same options they picked
      in their profile. No selection in a group means any option in
@@ -1637,8 +1654,8 @@
   </div>
 </div>
 
-<script type="module" src="dice3d.js?v=47"></script>
+<script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=240"></script>
+<script src="app.js?v=241"></script>
 </body>
 </html>

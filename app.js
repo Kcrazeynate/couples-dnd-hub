@@ -2609,7 +2609,10 @@
     if (picker) {
       // The picker lists every campaign the player is in. Players
       // can open whatever campaign they want; the DM only updates
-      // what shows up on the card.
+      // what shows up on the card. The picker is view-only (v257):
+      // it never changes the party's active campaign. The DM moves
+      // the party to another campaign through the Start/switch flow,
+      // not by picking here.
       var pickerOptions = myCampaigns;
       if (pickerOptions.length > 1) {
         picker.innerHTML = '<label for="home-campaign-select">Campaign</label><select id="home-campaign-select">' +
@@ -2617,9 +2620,46 @@
             return '<option value="' + escapeHtml(c.id) + '"' + (currentCampaign && c.id === currentCampaign.id ? " selected" : "") + '>' + escapeHtml(c.name) + '</option>';
           }).join("") + '</select>';
         var sel = $("home-campaign-select");
-        if (sel) sel.addEventListener("change", function () { switchCampaign(sel.value); });
+        if (sel) sel.addEventListener("change", function () {
+          var id = sel.value;
+          if (!id || id === campaignId()) return;
+          setActiveCampaign(id);
+          switchCampaignInPlace(id);
+        });
       } else {
         picker.innerHTML = "";
+      }
+    }
+    // Next campaign (v257): once this campaign is complete, the DM
+    // gets a button to start the next one with the same party. The
+    // button only opens the Mission Board; the story is picked there,
+    // and the party is fixed to this campaign's party. The completed
+    // flag is read fresh, because the in-memory campaign row can be
+    // stale right after the campaign is marked complete in Settings.
+    var nextRow = $("home-next-campaign-row");
+    if (nextRow) {
+      var showNext = false;
+      var nextPartyId = null;
+      if (currentCampaign && isDm()) {
+        var nc = null;
+        try {
+          var nRes = await db.from("campaigns").select("completed_at, party_id").eq("id", currentCampaign.id).single();
+          if (!nRes.error && nRes.data) nc = nRes.data;
+        } catch (e) { nc = null; }
+        var doneAt = nc ? nc.completed_at : currentCampaign.completed_at;
+        var pid = nc ? nc.party_id : currentCampaign.party_id;
+        if (doneAt && pid) { showNext = true; nextPartyId = pid; }
+      }
+      if (showNext) {
+        nextRow.innerHTML = '<div class="row"><button type="button" id="home-next-campaign-btn">Next campaign</button></div>' +
+          '<p class="hint">This campaign is complete. Pick the next story from the Mission Board and it starts with this party.</p>';
+        var nextBtn = $("home-next-campaign-btn");
+        if (nextBtn) nextBtn.addEventListener("click", function () {
+          nextCampaignPartyId = nextPartyId;
+          switchTab("mission");
+        });
+      } else {
+        nextRow.innerHTML = "";
       }
     }
     loadHomeGlance();
@@ -2764,6 +2804,16 @@
       list.innerHTML = '<p class="error">Could not load the party.</p>';
       return;
     }
+    // Resolve who I am before rendering the pending list: on a fresh
+    // device myPlayerKey is not saved yet, and the pending list only
+    // shows the DM or the character's owner. The guess looks at every
+    // character in the campaign, including pending ones, so it can
+    // find my key from a pending character of mine (v257).
+    var mine = myPlayerKey();
+    if (!mine) {
+      var guessed = guessMyPlayerKey(res.data || []);
+      if (guessed) { setMyPlayerKey(guessed); mine = guessed; }
+    }
     // Pending characters (join_mode "pending") are not in the party
     // yet: they wait for the DM's approval in the section under
     // "Your party" on this Home view, not in the Characters tab.
@@ -2782,11 +2832,6 @@
     // show recent changes, the in-combat HP, and the slot picker.
     await loadCharChanges();
     await refreshCombatantList();
-    var mine = myPlayerKey();
-    if (!mine) {
-      var guessed = guessMyPlayerKey(rows);
-      if (guessed) { setMyPlayerKey(guessed); mine = guessed; }
-    }
     rows.sort(function (a, b) {
       if (a.player === mine && b.player !== mine) return -1;
       if (b.player === mine && a.player !== mine) return 1;
@@ -3127,10 +3172,18 @@
         '<span class="meta">' + escapeHtml(c.race || "") + (c.race && c.class ? " " : "") + escapeHtml(c.class || "") + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + '</span>' +
         '</div></div>' +
         '<div class="actions" data-mode="interact">' +
+        '<button type="button" data-vault-view="' + escapeHtml(c.id) + '">Full sheet</button>' +
         '<button type="button" data-vault-edit="' + escapeHtml(c.id) + '">Edit</button>' +
         '<button type="button" data-vault-delete="' + escapeHtml(c.id) + '">Delete</button>' +
         '</div>' + bring + '</div>';
     }).join("");
+    list.querySelectorAll("[data-vault-view]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = null;
+        rows.forEach(function (r) { if (r.id === btn.dataset.vaultView) row = r; });
+        if (row) openVaultSheet(row);
+      });
+    });
     list.querySelectorAll("[data-vault-edit]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var row = null;
@@ -3147,6 +3200,36 @@
         if (sel) bringVaultCharacter(btn.dataset.vaultBring, sel.value);
       });
     });
+  }
+
+  // Vault sheet (v257): read-only full sheet for a vault character.
+  // The sheet reuses charCard, so it looks exactly like the sheet on
+  // the Characters tab and Home. The modal's CSS hides every control
+  // that would change something or open the edit form, and nothing
+  // here is bound to a mutating handler, so the sheet can only be
+  // read. The spell "?" buttons only reveal text, so those are bound.
+  function openVaultSheet(c) {
+    var body = $("vault-sheet-body");
+    var title = $("vault-sheet-title");
+    var modal = $("vault-sheet-modal");
+    if (!body || !modal) return;
+    if (title) title.textContent = (c.name || "Unnamed") + " — Full sheet";
+    body.innerHTML = charCard({ player: c.player, label: "Your character" }, c, true);
+    body.querySelectorAll("[data-spell-desc]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var row = btn.closest(".spell-row");
+        var desc = row ? row.querySelector("[data-spell-desc-text]") : null;
+        if (!desc) return;
+        desc.classList.toggle("hidden");
+        btn.classList.toggle("active", !desc.classList.contains("hidden"));
+      });
+    });
+    modal.classList.remove("hidden");
+  }
+
+  function closeVaultSheet() {
+    var modal = $("vault-sheet-modal");
+    if (modal) modal.classList.add("hidden");
   }
 
   async function deleteVaultCharacter(charId) {
@@ -6041,6 +6124,9 @@
     storyStartIsDone = false;
     storyStartSnapshot = null;
     sharedStoryStart = null;
+    // Cancelling a start cancels the next-campaign pick too, so a
+    // later start is not locked to the old party.
+    nextCampaignPartyId = null;
   }
 
   // Open the Start review: save first so the snapshot and the
@@ -6250,6 +6336,14 @@
     storyStartIsDone = true;
   }
 
+  // Next campaign (v257): the party the "Next campaign" button on a
+  // completed campaign's Home page was tapped in. While it is set,
+  // the Mission Board start flows (shared story and starter) skip
+  // the party picker and start the picked story with this party
+  // automatically. Cleared once the campaign starts, or when the
+  // start modal is cancelled.
+  var nextCampaignPartyId = null;
+
   // ---------- Starting a campaign from a shared story (Stage 5) ----------
   //
   // A DM on the Mission Board starts a campaign from a shared story
@@ -6284,6 +6378,9 @@
     await loadMyParties();
     await loadAiConnection();
     storyStartDmParties = myParties.filter(function (p) { return p.role === "dm"; });
+    // Next campaign (v257): the party is already fixed, so there is
+    // no picker. The picked story starts with this party.
+    var nextParty = nextCampaignPartyId && isPartyDm(nextCampaignPartyId) ? partyById(nextCampaignPartyId) : null;
     var missing = sharedStoryMissingChecklist(story);
     storyStartGoText = missing.length ? "Start anyway" : "Start campaign";
     var body = $("story-start-body");
@@ -6294,7 +6391,9 @@
           missing.map(function (d) { return "<li>" + escapeHtml(d.label) + "</li>"; }).join("") + "</ul>" +
           "<p>These are only a warning. Not every story needs every one of these to be interesting and fun, but a fully checked-off list makes a stronger start. You can start anyway.</p>";
       }
-      if (!storyStartDmParties.length) {
+      if (nextParty) {
+        html += "<p>Party: " + escapeHtml(nextParty.name || "Party") + " — starting the next campaign with this party.</p>";
+      } else if (!storyStartDmParties.length) {
         html += "<p>You need a party first. Make one in Campaign Settings, then start this story for it.</p>";
       } else if (storyStartDmParties.length === 1) {
         html += "<p>Party: " + escapeHtml(storyStartDmParties[0].name || "Party") + "</p>";
@@ -6313,7 +6412,7 @@
     }
     var goBtn = $("story-start-go-btn");
     if (goBtn) {
-      goBtn.disabled = !storyStartDmParties.length;
+      goBtn.disabled = !nextParty && !storyStartDmParties.length;
       goBtn.textContent = storyStartGoText;
     }
     var cancelBtn = $("story-start-cancel-btn");
@@ -6327,9 +6426,15 @@
     var note = $("story-start-note");
     if (!sharedStoryStart || !currentUser) return;
     var partyId = null;
-    var sel = $("story-start-party");
-    if (sel) partyId = sel.value;
-    else if (storyStartDmParties.length === 1) partyId = storyStartDmParties[0].id;
+    if (nextCampaignPartyId && isPartyDm(nextCampaignPartyId)) {
+      // Next campaign (v257): the party was fixed when the button
+      // was tapped on the completed campaign's Home page.
+      partyId = nextCampaignPartyId;
+    } else {
+      var sel = $("story-start-party");
+      if (sel) partyId = sel.value;
+      else if (storyStartDmParties.length === 1) partyId = storyStartDmParties[0].id;
+    }
     if (!partyId) {
       if (note) { note.className = "error"; note.textContent = "Pick a party first."; }
       return;
@@ -6359,6 +6464,8 @@
       return;
     }
     var newCampaignId = res.data;
+    // The campaign is started, so the next-campaign pick is done.
+    nextCampaignPartyId = null;
     var copy;
     try {
       copy = await db.rpc("copy_shared_story", { p_shared_story_id: sharedStoryStart.id, p_campaign_id: newCampaignId });
@@ -6458,6 +6565,9 @@
     if (title) title.textContent = "Start this starter";
     starterStartIsDone = false;
     starterStartStarter = null;
+    // Cancelling a start cancels the next-campaign pick too, so a
+    // later start is not locked to the old party.
+    nextCampaignPartyId = null;
   }
 
   async function starterStartOpen(starter) {
@@ -6471,15 +6581,23 @@
     await loadMyParties();
     await loadAiConnection();
     starterStartDmParties = myParties.filter(function (p) { return p.role === "dm"; });
+    // Next campaign (v257): the party is already fixed, so there is
+    // no picker and no fresh-party option. The picked starter starts
+    // with this party.
+    var nextParty = nextCampaignPartyId && isPartyDm(nextCampaignPartyId) ? partyById(nextCampaignPartyId) : null;
     var body = $("starter-start-body");
     if (body) {
       var html = "";
       // Party pick, or a fresh party with just the DM. A fresh
       // party is always available, so the Start button never needs
       // disabling for want of a party.
-      var options = starterStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("");
-      options += '<option value="__fresh__">Fresh party, just me</option>';
-      html += '<p><label>Party <select id="starter-start-party">' + options + "</select></label></p>";
+      if (nextParty) {
+        html += "<p>Party: " + escapeHtml(nextParty.name || "Party") + " — starting the next campaign with this party.</p>";
+      } else {
+        var options = starterStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("");
+        options += '<option value="__fresh__">Fresh party, just me</option>';
+        html += '<p><label>Party <select id="starter-start-party">' + options + "</select></label></p>";
+      }
       var hasKey = aiKeyAvailable();
       if (hasKey) {
         html += "<p>Your connected AI will run this campaign. The starter framework is coming later; for now the campaign starts with the starter recorded, and the premise below is yours to copy into your AI.</p>";
@@ -6517,7 +6635,11 @@
     if (!starterStartStarter || !currentUser) return;
     var starter = starterStartStarter;
     var sel = $("starter-start-party");
-    var choice = sel ? sel.value : "__fresh__";
+    // Next campaign (v257): the party was fixed when the button was
+    // tapped on the completed campaign's Home page.
+    var choice = nextCampaignPartyId && isPartyDm(nextCampaignPartyId)
+      ? nextCampaignPartyId
+      : (sel ? sel.value : "__fresh__");
     var partyId = null;
     var expectedActive = null;
     var party = null;
@@ -6567,6 +6689,8 @@
       return;
     }
     var newCampaignId = res.data;
+    // The campaign is started, so the next-campaign pick is done.
+    nextCampaignPartyId = null;
     setActiveCampaign(newCampaignId);
     await switchCampaignInPlace(newCampaignId);
     starterShowStartDone();
@@ -15794,6 +15918,11 @@
     });
     var starterCancelBtn = $("starter-start-cancel-btn");
     if (starterCancelBtn) starterCancelBtn.addEventListener("click", function () { starterHideStartModal(); });
+
+    // Vault sheet (v257): read-only full sheet for a vault
+    // character. Close only hides the modal; nothing is saved.
+    var vaultSheetCloseBtn = $("vault-sheet-close-btn");
+    if (vaultSheetCloseBtn) vaultSheetCloseBtn.addEventListener("click", function () { closeVaultSheet(); });
 
     // Save reminder interval (fix-batch #27): per-device, like
     // handedness and theme. Off, 2, 5, 10, or 15 minutes.

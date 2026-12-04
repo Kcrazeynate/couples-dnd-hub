@@ -975,7 +975,7 @@
     }
     var res;
     try {
-      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: name, p_old_action: oldAction });
+      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: name, p_old_action: oldAction, p_expected_active_id: oldId });
     } catch (e) { res = { error: e }; }
     if (res.error) {
       var msg = String((res.error && res.error.message) || "");
@@ -1030,18 +1030,13 @@
   // back to their vault. The DM cannot leave while others remain;
   // transfer the DM role first. The page reloads so memberships and
   // the active campaign recompute.
-  async function leavePartyFlow(partyId, campaignName) {
+  // Leave the party (the group). This leaves the group and the room
+  // it is in now; characters in that room go back to the vault.
+  // Leaving one room is a different action: leaveCampaignFlow.
+  async function leavePartyFlow(partyId) {
     var party = partyById(partyId);
     if (!party) return;
-    // A party can span more than one campaign, so when the tap came
-    // from a campaign card the confirm names that campaign and the
-    // party, and says plainly that leaving the party leaves all of
-    // its campaigns. Party-level buttons pass no campaign name and
-    // keep the single-name confirm.
-    var confirmText = campaignName
-      ? "Leave " + campaignName + "? It is part of the party " + party.name + ", so leaving the party removes you from all of its campaigns, and your characters in them go back to your vault."
-      : "Leave " + party.name + "? Your characters in its campaigns go back to your vault.";
-    if (!(await appConfirm(confirmText))) return;
+    if (!(await appConfirm("Leave " + party.name + "? Your characters in its current campaign go back to your vault."))) return;
     var res;
     try { res = await db.rpc("leave_party", { p_party_id: partyId }); } catch (e) { res = { error: e }; }
     if (res.error) {
@@ -1053,18 +1048,18 @@
     location.reload();
   }
 
-  // Leave one campaign that is not in a party. Characters in it go
-  // back to the vault. A party campaign is left by leaving the
-  // party instead. When the owner leaves, the campaign drops to
-  // another player if there is one; when the owner is the only
-  // member, leaving deletes the campaign (Nathan, 2026-12-03:
-  // a character is never stuck in a campaign), so the confirm
-  // warns about the delete or the handover in those cases.
+  // Leave one campaign (one room). Characters in it go back to
+  // the vault. Under the rooms rule (2026-12-04) this works on any
+  // campaign, party or not, and touches only that campaign. When
+  // the owner leaves, the campaign drops to another player if
+  // there is one; when the owner is the only member, leaving
+  // deletes the campaign (Nathan, 2026-12-03: a character is never
+  // stuck in a campaign), so the confirm warns about the delete or
+  // the handover in those cases.
   async function leaveCampaignFlow(campaignId) {
     var c = null;
     myCampaigns.forEach(function (x) { if (x.id === campaignId) c = x; });
     if (!c) return;
-    if (c.party_id) { await leavePartyFlow(c.party_id); return; }
     var soleOwner = false;
     var ownerWithOthers = false;
     if (c.owner_id && currentUser && c.owner_id === currentUser.id) {
@@ -1108,12 +1103,12 @@
   }
 
   // Kick a player from a party (DM only). Their characters in the
-  // party's campaigns go back to their vault.
+  // party's current campaign go back to their vault.
   async function kickPartyMemberFlow(partyId, targetUserId) {
     var party = partyById(partyId);
     if (!party) return;
     var label = profileName(targetUserId);
-    if (!(await appConfirm("Kick " + label + " from " + party.name + "? Their characters in the party's campaigns go back to their vault."))) return;
+    if (!(await appConfirm("Kick " + label + " from " + party.name + "? Their characters in its current campaign go back to their vault."))) return;
     var res;
     try { res = await db.rpc("remove_party_member", { p_party_id: partyId, p_user_id: targetUserId }); } catch (e) { res = { error: e }; }
     if (res.error) {
@@ -3691,14 +3686,14 @@
           }
         }
       } catch (e) {}
-      cards.push({ id: c.id, name: c.name, story: story, where: where, state: campaignCardState(c), party_id: c.party_id || null });
+      cards.push({ id: c.id, name: c.name, story: story, where: where, state: campaignCardState(c) });
     }
     list.innerHTML = cards.map(function (card) {
       return '<div class="card profile-campaign-card" data-campaign-card="' + escapeHtml(card.id) + '">' +
         '<p class="title">' + escapeHtml(card.name) + (card.state ? ' <span class="meta">(' + escapeHtml(card.state) + ')</span>' : '') + '</p>' +
         '<p>' + escapeHtml(card.story) + '</p>' +
         '<p class="meta">Where: ' + escapeHtml(card.where) + '</p>' +
-        '<div class="actions"><button type="button" class="small-danger" data-profile-leave="' + escapeHtml(card.id) + '" data-profile-leave-party="' + escapeHtml(card.party_id || "") + '">' + (card.party_id ? "Leave party" : "Leave campaign") + '</button></div>' +
+        '<div class="actions"><button type="button" class="small-danger" data-profile-leave="' + escapeHtml(card.id) + '">Leave campaign</button></div>' +
         '</div>';
     }).join("");
     list.querySelectorAll("[data-campaign-card]").forEach(function (el) {
@@ -3709,16 +3704,11 @@
         // The Leave button sits inside the card, so stop the click
         // reaching the card's open handler.
         ev.stopPropagation();
-        var pid = btn.dataset.profileLeaveParty;
-        if (pid) {
-          // The card names the campaign the tap was on; the party
-          // it belongs to can span more than one campaign, so pass
-          // the campaign name along and the confirm names both.
-          var cName = null;
-          myCampaigns.forEach(function (x) { if (x.id === btn.dataset.profileLeave) cName = x.name; });
-          leavePartyFlow(pid, cName);
-        }
-        else leaveCampaignFlow(btn.dataset.profileLeave);
+        // Every card is one room, so this is always the room-leave
+        // flow (rooms rule, 2026-12-04). Leaving a room never
+        // touches another room; the group-level Leave party action
+        // lives on the party card.
+        leaveCampaignFlow(btn.dataset.profileLeave);
       });
     });
   }
@@ -6639,7 +6629,7 @@
     }
     var res;
     try {
-      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: storyStartSnapshot.title || "Untitled story", p_old_action: oldAction });
+      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: storyStartSnapshot.title || "Untitled story", p_old_action: oldAction, p_expected_active_id: oldId });
     } catch (e) { res = { error: e }; }
     if (res.error) {
       if (note) { note.className = "error"; note.textContent = "Could not start the campaign: " + (res.error.message || "try again."); }
@@ -6854,7 +6844,7 @@
     }
     var res;
     try {
-      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: sharedStoryStart.title || "Untitled story", p_old_action: oldAction });
+      res = await db.rpc("create_party_campaign", { p_party_id: partyId, p_name: sharedStoryStart.title || "Untitled story", p_old_action: oldAction, p_expected_active_id: oldId });
     } catch (e) { res = { error: e }; }
     if (res.error) {
       if (note) { note.className = "error"; note.textContent = "Could not start the campaign: " + (res.error.message || "try again."); }
@@ -11467,10 +11457,13 @@
   // The combatant list, without the battle tab's side effects (no
   // music flip, no re-render). The cards need it to know who is in
   // combat; loadCharacters and loadHomeParty refresh it before they
-  // render.
+  // render. It uses the same turn ordering as loadCombatants
+  // (initiative desc, created_at asc, id asc): it writes the same
+  // shared list nextTurn advances through, so a tied fighter must
+  // sit in the same place here as on the battle tab.
   async function refreshCombatantList() {
     if (!configured) return;
-    var res = await db.from("combatants").select("id, name, hp, max_hp").eq("campaign_id", campaignId());
+    var res = await db.from("combatants").select("id, name, hp, max_hp").eq("campaign_id", campaignId()).order("initiative", { ascending: false }).order("created_at", { ascending: true }).order("id", { ascending: true });
     if (!res.error && res.data) combatants = res.data;
   }
 
@@ -15703,21 +15696,23 @@
       if (party) {
         // In a party, the DM sets the active campaign. A player sees
         // only whether a campaign is the party's current one; the DM
-        // also sees when one is ended. Leaving a party campaign
-        // leaves the whole party, not just that campaign.
+        // also sees when one is ended.
         stateNote = ' · Party: ' + escapeHtml(party.name);
         if (active) stateNote += ' · Current campaign';
         else if (c.completed_at && isPartyDm(party.id)) stateNote += ' · Ended';
         if (!active && !c.completed_at && isPartyDm(party.id)) {
           switchBtn = '<div class="actions"><button type="button" data-switch-campaign="' + c.id + '">Switch to this campaign</button></div>';
         }
-        leaveBtn = '<div class="actions"><button type="button" class="small-danger" data-leave-party="' + party.id + '">Leave party</button></div>';
       } else {
         if (!active) {
           switchBtn = '<div class="actions"><button type="button" data-switch-campaign="' + c.id + '">Switch to this campaign</button></div>';
         }
-        leaveBtn = '<div class="actions"><button type="button" class="small-danger" data-leave-campaign="' + c.id + '">Leave campaign</button></div>';
       }
+      // Every card is one room, so this is always the room-leave
+      // flow (rooms rule, 2026-12-04). Leaving a room never touches
+      // another room; the group-level Leave party action lives on
+      // the party card.
+      leaveBtn = '<div class="actions"><button type="button" class="small-danger" data-leave-campaign="' + c.id + '">Leave campaign</button></div>';
       return '<div class="card"><p class="title">' + escapeHtml(c.name) + '</p>' +
         '<p class="meta">Your role: ' + escapeHtml(role || "player") + (active && !party ? ' · Current campaign' : '') + stateNote + '</p>' +
         switchBtn + leaveBtn +
@@ -15725,9 +15720,6 @@
     }).join("") || '<p class="empty">No campaigns yet.</p>';
     list.querySelectorAll("[data-switch-campaign]").forEach(function (btn) {
       btn.addEventListener("click", function () { switchCampaign(btn.dataset.switchCampaign); });
-    });
-    list.querySelectorAll("[data-leave-party]").forEach(function (btn) {
-      btn.addEventListener("click", function () { leavePartyFlow(btn.dataset.leaveParty); });
     });
     list.querySelectorAll("[data-leave-campaign]").forEach(function (btn) {
       btn.addEventListener("click", function () { leaveCampaignFlow(btn.dataset.leaveCampaign); });

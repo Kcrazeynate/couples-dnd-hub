@@ -283,6 +283,7 @@
           <button type="button" id="home-settings-btn">Campaign settings</button>
         </div>
         <div id="home-campaign-picker"></div>
+        <div id="home-next-campaign-row"></div>
         <h3>Your party</h3>
         <div id="home-party" class="list"></div>
         <div id="pending-list"></div>
@@ -1513,6 +1514,18 @@
   </div>
 </div>
 
+<!-- Vault sheet modal (v257): read-only full sheet for a vault
+     character. The body is filled with charCard, and the CSS hides
+     every control that would change something or open the edit form,
+     so the sheet can only be read. -->
+<div id="vault-sheet-modal" class="modal story-modal hidden" role="dialog" aria-modal="true" aria-labelledby="vault-sheet-title">
+  <div class="modal-box">
+    <h2 id="vault-sheet-title">Character sheet</h2>
+    <div id="vault-sheet-body"></div>
+    <div class="row"><button type="button" id="vault-sheet-close-btn">Close</button></div>
+  </div>
+</div>
+
 <button class="back-to-top" type="button" aria-label="Back to top" aria-hidden="true" tabindex="-1">
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11l7-7 7 7M12 4v16" /></svg>
 </button>
@@ -1707,6 +1720,6 @@
 
 <script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=254"></script>
+<script src="app.js?v=256"></script>
 </body>
 </html>

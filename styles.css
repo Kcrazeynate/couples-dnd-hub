@@ -2588,6 +2588,16 @@ body.hand-left .back-to-top {
   z-index: 60;
 }
 
+/* The party-switch choice (end or save the current campaign)
+   opens on top of the Start modal, so it sits above the
+   story-modal's 60. Below the app dialog's 100, so a confirm
+   still shows over it. Without this, the choice hides behind the
+   Start modal and the Start button sits on "Starting..." with
+   nothing to tap. */
+#party-switch-modal {
+  z-index: 70;
+}
+
 /* Generic app dialog (v242, fix-batch #70): the message keeps the
    line breaks a native alert showed, and the prompt input spans
    the box. */

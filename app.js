@@ -1030,10 +1030,18 @@
   // back to their vault. The DM cannot leave while others remain;
   // transfer the DM role first. The page reloads so memberships and
   // the active campaign recompute.
-  async function leavePartyFlow(partyId) {
+  async function leavePartyFlow(partyId, campaignName) {
     var party = partyById(partyId);
     if (!party) return;
-    if (!(await appConfirm("Leave " + party.name + "? Your characters in its campaigns go back to your vault."))) return;
+    // A party can span more than one campaign, so when the tap came
+    // from a campaign card the confirm names that campaign and the
+    // party, and says plainly that leaving the party leaves all of
+    // its campaigns. Party-level buttons pass no campaign name and
+    // keep the single-name confirm.
+    var confirmText = campaignName
+      ? "Leave " + campaignName + "? It is part of the party " + party.name + ", so leaving the party removes you from all of its campaigns, and your characters in them go back to your vault."
+      : "Leave " + party.name + "? Your characters in its campaigns go back to your vault.";
+    if (!(await appConfirm(confirmText))) return;
     var res;
     try { res = await db.rpc("leave_party", { p_party_id: partyId }); } catch (e) { res = { error: e }; }
     if (res.error) {
@@ -3702,7 +3710,14 @@
         // reaching the card's open handler.
         ev.stopPropagation();
         var pid = btn.dataset.profileLeaveParty;
-        if (pid) leavePartyFlow(pid);
+        if (pid) {
+          // The card names the campaign the tap was on; the party
+          // it belongs to can span more than one campaign, so pass
+          // the campaign name along and the confirm names both.
+          var cName = null;
+          myCampaigns.forEach(function (x) { if (x.id === btn.dataset.profileLeave) cName = x.name; });
+          leavePartyFlow(pid, cName);
+        }
         else leaveCampaignFlow(btn.dataset.profileLeave);
       });
     });

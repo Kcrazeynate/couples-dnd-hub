@@ -292,6 +292,40 @@
         <h3>Last few moves</h3>
         <div id="home-moves" class="list"></div>
       </div>
+      <!-- DM screen (v257): the homepage for a campaign you are DMing.
+           It replaces the player Home view for the DM only; players
+           never see it. The sections are filled in by loadDmScreen. -->
+      <div id="home-dm-view" class="hidden">
+        <div class="row" id="dm-back-profile-row">
+          <button type="button" id="dm-back-profile-btn">Back to profile</button>
+        </div>
+        <div class="row home-title-row">
+          <h2 id="dm-campaign-name">DM screen</h2>
+        </div>
+        <p class="hint">Dungeon Master view. Only you see this; players see the normal Home.</p>
+        <h3>Party status</h3>
+        <div id="dm-party-status" class="list"></div>
+        <h3>Current quest and story</h3>
+        <div id="dm-quest-state" class="list"></div>
+        <h3>Battle</h3>
+        <div id="dm-battle" class="list"></div>
+        <h3>Recent log</h3>
+        <div id="dm-recent-log" class="list"></div>
+        <h3>DM controls</h3>
+        <div class="card">
+          <p>Fire a moment for the whole table, re-flash the turn highlight, or build a new animation.</p>
+          <div class="row"><button type="button" id="dm-open-controls-btn">Open DM controls</button></div>
+        </div>
+        <h3>Private AI chat</h3>
+        <p class="hint">Only you see this chat. It never posts to the campaign log and players cannot see it. Ask for rules, creature and spell lookups, or story adjustments on the fly.</p>
+        <div id="dm-ai-chat" class="list"></div>
+        <form id="dm-ai-form" class="form">
+          <label for="dm-ai-input">Ask the AI</label>
+          <textarea id="dm-ai-input" rows="2" placeholder="e.g. How much damage does a fireball do at 5th level?"></textarea>
+          <div class="row"><button type="submit" id="dm-ai-send-btn">Ask</button></div>
+          <p class="hint" id="dm-ai-note"></p>
+        </form>
+      </div>
     </section>
 
     <!-- Mission Board: campaigns looking for players, in carousel

@@ -14082,8 +14082,21 @@
   // the target from when the fade started. A fade-out always heads to 0
   // and pauses the element at the end; a fade-in never pauses, even if
   // the user mutes mid-fade (it just plays silently).
+  // v259: one fade timer per audio element, stored on the element.
+  // A new fade on an element cancels the old one, so a fade-out left
+  // over from a previous track can never finish after the element was
+  // reused for a new track and pause it. The two elements take turns,
+  // and a four-second fade outlives a rapid track change.
+  function musicClearFade(el) {
+    if (!el) return;
+    if (el._musicFadeTimer) {
+      clearInterval(el._musicFadeTimer);
+      el._musicFadeTimer = null;
+    }
+  }
   function musicFade(el, to, ms) {
     if (!el) return;
+    musicClearFade(el);
     var from = musicGetElVolume(el);
     var steps = Math.max(1, Math.round(ms / 50));
     var i = 0;
@@ -14094,10 +14107,20 @@
       musicSetElVolume(el, from + (target - from) * (i / steps));
       if (i >= steps) {
         clearInterval(timer);
+        if (el._musicFadeTimer === timer) el._musicFadeTimer = null;
         musicSetElVolume(el, target);
-        if (isFadeOut) el.pause();
+        // v259: only pause if this element is still the inactive one.
+        // If it was reused for a new track mid-fade, pausing it here
+        // would silence the new track. The timer clear above is the
+        // main guard; this is the belt and braces for any fade that
+        // runs to completion after a reuse without a new fade.
+        if (isFadeOut) {
+          var activeEl = musicActive === "A" ? musicAudioA : musicAudioB;
+          if (el !== activeEl) { try { el.pause(); } catch (e) {} }
+        }
       }
     }, 50);
+    el._musicFadeTimer = timer;
   }
   function musicShuffleQueue(mood) {
     var tracks = MUSIC_TRACKS[mood] || [];
@@ -14315,7 +14338,10 @@
     btn.classList.toggle("voted", !!voted);
   }
 
-  async function musicLoadSkipVotes() {
+  // v259: read the shared skip votes without acting on them. The
+  // claim retry in musicCheckSkip needs a fresh read that does not
+  // re-enter the check.
+  async function musicReadSkipVotes() {
     await musicVoterName();
     try {
       var res = await db.from("music_state").select("track, started_by").eq("campaign_id", campaignId()).eq("id", musicSkipRowId()).single();
@@ -14335,6 +14361,10 @@
       }
     } catch (e) { musicSkipVotes = []; musicSkipTrack = null; }
     musicUpdateSkipButton();
+  }
+
+  async function musicLoadSkipVotes() {
+    await musicReadSkipVotes();
     musicCheckSkip();
   }
 
@@ -14346,6 +14376,38 @@
         { onConflict: "id" }
       );
     } catch (e) { /* offline: the vote is lost until the next refresh */ }
+  }
+
+  // v259: claim the skip advance. The clear is a conditional write
+  // that only succeeds when the stored votes still match the votes
+  // this phone saw, so two phones racing on the same majority cannot
+  // both advance: the first write wins, the second finds the votes
+  // already cleared (0 rows) and loses. No new SQL: this is the same
+  // music_state update the app already does, with one extra filter.
+  // Returns true when this phone won the claim. A lost claim is not
+  // an error: the votes stay until a claim succeeds, so a later poll
+  // retries the skip instead of stranding it.
+  async function musicClaimSkip(track, voters) {
+    try {
+      var now = new Date().toISOString();
+      var res = await db.from("music_state").update(
+        { track: track, started_by: "[]", updated_at: now }
+      ).eq("campaign_id", campaignId()).eq("id", musicSkipRowId()).eq("started_by", JSON.stringify(voters));
+      return !!(res.data && res.data.length);
+    } catch (e) { return false; }
+  }
+
+  // v259: after losing the skip claim, the winning phone advances and
+  // shares the new track. Follow it promptly instead of waiting up to
+  // 15 seconds for the next resync tick. Only a phone that is actually
+  // playing follows; a paused phone stays paused.
+  function musicFollowAfterSkipLoss() {
+    if (!musicPlaying) return;
+    setTimeout(async function () {
+      if (!musicPlaying) return;
+      try { await musicRefreshShared(); } catch (e) {}
+      if (musicPlaying && musicSharedTrack && musicSharedTrack !== musicCurrentFile) musicFollowShared();
+    }, 2000);
   }
 
   async function musicToggleSkipVote() {
@@ -14377,16 +14439,42 @@
     // waiting on the third. (This used to need every voter, so a
     // single vote in a two-player campaign did nothing.)
     if (musicSkipCount() * 2 <= musicSkipVoters().length) return;
-    // Majority voted: clear the votes first, then advance. Clearing
-    // first stops the other phone from skipping again on the same
-    // votes. The advance picks the next track from the shuffle, which
-    // skips turned-off songs. Only a phone that is actually playing
-    // advances the track; a paused phone just clears the votes and
-    // lets the playing phone move on.
+    // v259: claim the advance, so only one phone moves on. The
+    // conditional clear in musicClaimSkip is the claim: the first
+    // phone to write wins, the second finds the votes already cleared
+    // and loses. The advance picks the next track from the shuffle,
+    // which skips turned-off songs. Only a phone that is actually
+    // playing advances the track; a paused phone just clears the
+    // votes and lets the playing phone move on.
+    var won = await musicClaimSkip(track, musicSkipVotes.slice());
+    if (!won) {
+      // Lost the claim. Either the other phone already claimed and
+      // cleared, or a vote landed after this phone's read (so the
+      // stored votes no longer match what it saw). Re-read once: if
+      // the votes are gone the other phone won and this phone just
+      // follows; if the majority still holds with fresh votes, try
+      // the claim once more with those.
+      await musicReadSkipVotes();
+      track = musicCurrentFile || musicSharedTrack;
+      if (!track || musicSkipTrack !== track || musicSkipCount() * 2 <= musicSkipVoters().length) {
+        musicSkipVotes = [];
+        musicSkipTrack = null;
+        musicUpdateSkipButton();
+        musicFollowAfterSkipLoss();
+        return;
+      }
+      won = await musicClaimSkip(track, musicSkipVotes.slice());
+      if (!won) {
+        musicSkipVotes = [];
+        musicSkipTrack = null;
+        musicUpdateSkipButton();
+        musicFollowAfterSkipLoss();
+        return;
+      }
+    }
     musicSkipVotes = [];
     musicSkipTrack = null;
     musicUpdateSkipButton();
-    await musicWriteSkipVotes([], track);
     if (musicPlaying) musicAdvance();
   }
 
@@ -14416,6 +14504,11 @@
     } catch (e) {}
     var next = musicOtherEl();
     var cur = musicActive === "A" ? musicAudioA : musicAudioB;
+    // v259: a fade-out left over from the previous track on this
+    // element must not survive into the new track. The fade-in below
+    // clears it in the crossfade path, but the cut path starts no fade
+    // on next, so clear it here up front.
+    musicClearFade(next);
     next.src = track.file;
     musicSetElVolume(next, 0);
     musicCurrentTitle = track.title || track.file;
@@ -14440,7 +14533,10 @@
         // phone just started was stale, so cut it at once instead
         // of fading it out over the right one for four seconds.
         musicSetElVolume(next, musicTargetVolume());
-        if (cur) { musicSetElVolume(cur, 0); try { cur.pause(); } catch (e) {} }
+        // v259: clear any fade still running on the outgoing element
+        // before pausing it, or a leftover fade-in would keep setting
+        // its volume back up after the cut.
+        if (cur) { musicClearFade(cur); musicSetElVolume(cur, 0); try { cur.pause(); } catch (e) {} }
       } else {
         musicFade(next, musicTargetVolume(), MUSIC_FADE_MS);
         musicFade(cur, 0, MUSIC_FADE_MS);
@@ -14587,6 +14683,27 @@
     // "suspended", so resume from any non-running state. The race
     // caps the wait so a hung resume cannot block the Play tap.
     musicEnsureAudio();
+    // v259: unlock the media element itself inside this tap, before
+    // any await. The fresh read below is a network fetch that can
+    // outlast the tap gesture on iOS, so a play() issued after it can
+    // be rejected even though the AudioContext was resumed in the tap.
+    // Starting the element here (at volume 0, so nothing is heard)
+    // unlocks it within the gesture; the correct track is chosen after
+    // the fresh read and takes over this same element with a fade, so
+    // the previous campaign's song never sounds. This is NOT the old
+    // cached-track-first start (v258): nothing is chosen or shared
+    // here, the element is only unlocked. If it has no source yet
+    // (fresh page load), the cached shared track is used as the unlock
+    // vehicle only; its src is replaced by the correct track below.
+    // The two return paths below that start no track pause the unlock
+    // element again, so it never sits playing silently.
+    var unlockEl = musicOtherEl();
+    if (!unlockEl.src && musicSharedTrack) unlockEl.src = musicSharedTrack;
+    musicSetElVolume(unlockEl, 0);
+    try {
+      var up = unlockEl.play();
+      if (up && up.catch) up.catch(function () {});
+    } catch (e) {}
     try {
       if (musicAudioCtx && musicAudioCtx.state !== "running") {
         await Promise.race([
@@ -14624,6 +14741,10 @@
             var at = new Date(Date.now() - pos * 1000).toISOString();
             musicSharedStartedAt = Date.parse(at);
             try { await db.from("music_state").update({ started_at: at, updated_at: at }).eq("campaign_id", campaignId()).eq("id", musicMainRowId()); } catch (e) { /* offline: the clock stays stale until the next write */ }
+            // v259: this path starts no track, so the unlock element
+            // from the tap is not taken over below. Pause it again so
+            // it never sits playing the old source silently at 0.
+            try { unlockEl.pause(); } catch (e) {}
           } else {
             musicPlayTrack(shared, 0, false, true);
           }
@@ -14642,6 +14763,9 @@
     var track = musicNextTrack();
     if (!track) {
       musicPlaying = false;
+      // v259: no track to take over the unlock element, so pause it
+      // again rather than leaving it playing silently at 0.
+      try { unlockEl.pause(); } catch (e) {}
       musicUpdateUI();
       return;
     }

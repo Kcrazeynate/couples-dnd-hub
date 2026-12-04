@@ -14531,6 +14531,46 @@
       try { el.currentTime = offset; } catch (e) {}
     }
   }
+  // After a track start, check that this phone is actually making
+  // sound (v258). If the phone claims to be playing but the active
+  // element is paused, or the AudioContext never got running, the
+  // button is lying: drop back to paused honestly so the next Play
+  // tap retries cleanly instead of sitting on "Pause" with no sound.
+  // Runs once, shortly after the start, so a normal startup (play()
+  // still resolving, context still resuming) is not mistaken for a
+  // failure. The watchdog keeps retrying a resume in the background;
+  // this only corrects the flag when the sound is genuinely absent.
+  function musicVerifyAudible() {
+    setTimeout(function () {
+      if (!musicPlaying) return;
+      var el = musicActive === "A" ? musicAudioA : musicAudioB;
+      var ctxSilent = !!(musicAudioCtx && musicAudioCtx.state !== "running");
+      var elPaused = !el || el.paused;
+      if (!elPaused && !ctxSilent) return;
+      // One revival attempt first: resume the context and re-play the
+      // element, in case the startup was just slow.
+      try {
+        if (musicAudioCtx && musicAudioCtx.state !== "running") {
+          var rp = musicAudioCtx.resume();
+          if (rp && rp.catch) rp.catch(function () {});
+        }
+      } catch (e) {}
+      if (el && el.paused) {
+        var p = el.play();
+        if (p && p.catch) p.catch(function () {});
+      }
+      setTimeout(function () {
+        if (!musicPlaying) return;
+        var el2 = musicActive === "A" ? musicAudioA : musicAudioB;
+        var stillSilent = !el2 || el2.paused || !!(musicAudioCtx && musicAudioCtx.state !== "running");
+        if (stillSilent) {
+          musicPlaying = false;
+          musicCurrentFile = "";
+          musicUpdateUI();
+        }
+      }, 1200);
+    }, 1200);
+  }
   async function musicStart() {
     musicSetAudioSession();
     // v234: start the SFX context from this same tap, so effect sounds
@@ -14538,45 +14578,35 @@
     // sfxUnlock runs synchronously in this gesture, before any await.
     var sfxP = sfxUnlock();
     if (sfxP && sfxP.catch) sfxP.catch(function () {});
-    // Resume the AudioContext inside this tap (the user gesture), before
-    // the fresh-read await below, so the resume is not lost to the
-    // gesture expiring while the network fetch runs. Resume from any
-    // non-running state: after an interruption iOS leaves the context
-    // "interrupted", not "suspended", and skipping the resume there is
-    // why Play did nothing after a dictation.
+    // Unlock audio synchronously inside this tap (the user gesture)
+    // and await the resume, so the AudioContext is actually running
+    // before any track starts (v258). A fire-and-forget resume can
+    // leave play() running into a still suspended context, which
+    // plays silently with the button already flipped to Pause. After
+    // an interruption iOS leaves the context "interrupted", not
+    // "suspended", so resume from any non-running state. The race
+    // caps the wait so a hung resume cannot block the Play tap.
     musicEnsureAudio();
     try {
       if (musicAudioCtx && musicAudioCtx.state !== "running") {
-        var rp = musicAudioCtx.resume();
-        if (rp && rp.catch) rp.catch(function () {});
+        await Promise.race([
+          musicAudioCtx.resume(),
+          new Promise(function (res) { setTimeout(res, 700); })
+        ]);
       }
-    } catch (e) {}
-    // Start the track this phone already knows about right now, inside
-    // this tap, so the first play() happens in the gesture: after the
-    // network fetch below, the gesture has expired and iOS can leave
-    // the phone playing silently. The fresh read after the fetch
-    // corrects to the other phone's track and position when it differs.
+    } catch (e) { /* resume failed: the play below may still work, and the verify step drops back honestly if it does not */ }
+    // Fresh-read the CURRENT campaign's shared state before choosing
+    // any track (v258). The cached values can still describe the
+    // previous campaign after a pause + switch (they only update when
+    // loadMusicState's read lands), and starting the cached track
+    // first rejoins the wrong campaign's song. Read first, then join
+    // this campaign's track at its shared position. The context was
+    // already resumed in the tap above, so the play() after this
+    // fetch still produces sound. A paused phone stays paused on a
+    // switch and only plays when Play is tapped; this is that tap.
+    try { await musicRefreshShared(); } catch (e) { /* offline: fall back to the cached shared track */ }
     musicPlaying = true;
     musicWritePlaying(true);
-    var startedLocal = false;
-    if (musicSharedTrack && musicSharedStartedAt) {
-      var cached = null;
-      var cachedList = MUSIC_TRACKS[musicMood] || [];
-      for (var ci = 0; ci < cachedList.length; ci++) if (cachedList[ci].file === musicSharedTrack) cached = cachedList[ci];
-      // Nobody is playing: the shared offset ticked through the pause,
-      // so restart the shared track from the top instead of joining a
-      // stale position.
-      var cachedOffset = (musicSharedPlaying === false) ? 0 : (Date.now() - musicSharedStartedAt) / 1000;
-      if (cached && !musicIsDisabled(musicSharedTrack) && cachedOffset >= 0 && cachedOffset <= 600) {
-        musicPlayTrack(cached, cachedOffset, true);
-        startedLocal = true;
-      }
-    }
-    // If the other phone already started a track, join that one in sync
-    // instead of picking a different song. Read the shared row fresh
-    // first, so a resume after a pause joins where the other phone is
-    // now, not where it was when this phone last heard an update.
-    await musicRefreshShared();
     if (musicSharedTrack) {
       if (musicSharedPlaying === false) {
         // Nobody is playing: the shared offset ticked through the pause,
@@ -14598,16 +14628,17 @@
             musicPlayTrack(shared, 0, false, true);
           }
           musicUpdateUI();
+          musicVerifyAudible();
           return;
         }
         // Shared track turned off here: fall through to pick this
         // phone's own next track below.
       } else if (musicFollowShared(true)) {
         musicUpdateUI();
+        musicVerifyAudible();
         return;
       }
     }
-    if (startedLocal) { musicUpdateUI(); return; }
     var track = musicNextTrack();
     if (!track) {
       musicPlaying = false;
@@ -14615,6 +14646,7 @@
       return;
     }
     musicPlayTrack(track);
+    musicVerifyAudible();
   }
   function musicPause() {
     musicPlaying = false;

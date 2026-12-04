@@ -2677,7 +2677,7 @@
     var battleNext = null;
     try {
       var bRes = await db.from("battle_state").select("current_combatant_id").eq("campaign_id", campaignId()).single();
-      var cRes = await db.from("combatants").select("id, name, initiative").eq("campaign_id", campaignId()).order("initiative", { ascending: false });
+      var cRes = await db.from("combatants").select("id, name, initiative").eq("campaign_id", campaignId()).order("initiative", { ascending: false }).order("created_at", { ascending: true }).order("id", { ascending: true });
       var combatants = (!cRes.error && cRes.data) ? cRes.data : [];
       if (combatants.length) {
         var currentId = (bRes && !bRes.error && bRes.data) ? bRes.data.current_combatant_id : null;
@@ -12744,7 +12744,12 @@
       return;
     }
     loadEnemyRef();
-    var res = await db.from("combatants").select("*").eq("campaign_id", campaignId()).order("initiative", { ascending: false });
+    // Turn order is initiative desc, then created_at asc (added
+    // earlier goes first on a tie), then id asc. This is the shared
+    // ordering rule: kick_character in the database uses the same
+    // order to pass the turn when a combatant is kicked out, so a
+    // tied fighter is never skipped. Change one, change both.
+    var res = await db.from("combatants").select("*").eq("campaign_id", campaignId()).order("initiative", { ascending: false }).order("created_at", { ascending: true }).order("id", { ascending: true });
     if (res.error) {
       list.innerHTML = '<p class="error">Could not load combatants.</p>';
       return;

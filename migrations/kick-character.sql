@@ -27,8 +27,46 @@
 -- kicked. The character_move flag is set around the update so
 -- the block_campaign_move trigger allows it.
 --
+-- Combat fixes (Copilot reviews, 2026-12-03, each verified
+-- against the app and schema before fixing):
+-- * If the kicked character is in the campaign's battle tracker,
+--   their combat HP is written back to the character first (the
+--   tracker is the source of truth for HP while a combatant
+--   exists; the app's write-back patches HP only, and combatants
+--   carry no temp HP). The HP write-back and the campaign move
+--   are separate updates under their own flags, because the move
+--   flag's allowlist excludes hp: for a caller recognized as
+--   owner only by campaigns.owner_id (not a campaign_members
+--   owner/dm), a combined update is rejected by the
+--   block_character_stat_change trigger, which only lets a
+--   campaign_members owner/dm through on is_campaign_dm. The
+--   revision bumps on each update via the
+--   characters_bump_revision trigger, so a stale app write fails
+--   clean and reloads instead of overwriting the write-back.
+-- * If a kicked combatant held the current turn, battle_state
+--   passes to the next fighter in initiative order, wrapping to
+--   the first, or clears when none remain. Otherwise battle_state
+--   points at a deleted combatant, no one is highlighted as
+--   current, and Next Turn skips the first remaining fighter.
+--   The turn order is the shared rule with the app: initiative
+--   desc, then created_at asc (added earlier goes first on a
+--   tie), then id asc. The app's combatant queries use the same
+--   order, so a tied fighter is never skipped and the "next" pick
+--   matches what the app displays. Change one, change both.
+-- * A character can have more than one combatant row (the app
+--   adds by name without preventing duplicates), so every
+--   matching combatant row is handled, not just the first: the
+--   HP write-back uses the most recently created one, the turn
+--   is recalculated if any of them held it, and all of them are
+--   deleted.
+-- * The kicked character's combatant rows and the battle_state
+--   row are locked before they are read, so a concurrent combat
+--   update cannot make the write-back or the turn recalculation
+--   use stale values.
+--
 -- Run: paste this whole file into the Supabase SQL editor and run
--- it as one chunk. Expect "Success. No rows returned".
+-- it as one chunk. Expect "Success. No rows returned". It is a
+-- CREATE OR REPLACE, so re-running it updates the function.
 
 create or replace function public.kick_character(p_character_id uuid)
 returns boolean
@@ -38,13 +76,17 @@ set search_path = ''
 as $$
 declare
   v_campaign uuid;
-  v_char_owner uuid;
   v_is_owner boolean;
+  v_cur_cb uuid;
+  v_cur_init integer;
+  v_cur_created timestamp with time zone;
+  v_cb_hp integer;
+  v_next_cb uuid;
 begin
   if auth.uid() is null then
     raise exception 'kick_character requires a signed-in user.';
   end if;
-  select campaign_id, user_id into v_campaign, v_char_owner
+  select campaign_id into v_campaign
   from public.characters where id = p_character_id for update;
   if not found then
     raise exception 'Character not found.';
@@ -62,6 +104,80 @@ begin
   ) into v_is_owner;
   if not v_is_owner then
     raise exception 'Only the campaign owner can kick a character out.';
+  end if;
+  -- Combat cleanup. Lock every combatant row for this character
+  -- in this campaign and the battle_state row before reading
+  -- them, so a concurrent combat update cannot make the
+  -- write-back or the turn recalculation use stale values. A
+  -- character can have more than one combatant row (the app adds
+  -- by name without preventing duplicates), so every matching row
+  -- is handled, not just the first.
+  perform 1 from public.combatants
+  where campaign_id = v_campaign and character_id = p_character_id
+  for update;
+  select current_combatant_id into v_cur_cb from public.battle_state
+  where campaign_id = v_campaign for update;
+  -- HP to write back: the most recently created combatant's HP.
+  -- The tracker is the source of truth for HP while a combatant
+  -- exists, so skipping the write-back would lose the damage
+  -- taken in combat when the character goes to the vault. Only HP
+  -- is written back: combatants carry no temp HP, and the app's
+  -- own write-back patches HP only.
+  select hp into v_cb_hp from public.combatants
+  where campaign_id = v_campaign and character_id = p_character_id
+    and hp is not null
+  order by created_at desc nulls last, id desc limit 1;
+  -- Initiative of the combatant holding the current turn, if one
+  -- of this character's combatants holds it, plus when it was
+  -- added (the tie-break).
+  select initiative, created_at into v_cur_init, v_cur_created from public.combatants
+  where campaign_id = v_campaign and character_id = p_character_id
+    and id = v_cur_cb;
+  -- Remove every combatant row for this character in the
+  -- campaign. The character row itself is never deleted, so the
+  -- history logs (character_changes and dm_events) stay valid.
+  delete from public.combatants
+  where campaign_id = v_campaign and character_id = p_character_id;
+  -- If one of them held the current turn, pass it to the next
+  -- fighter in initiative order (wrapping to the first), or clear
+  -- it when none remain. Otherwise battle_state points at a
+  -- deleted combatant, no one is highlighted as current, and Next
+  -- Turn skips the first remaining fighter. The turn order is the
+  -- shared rule with the app: initiative desc, then created_at
+  -- asc (added earlier goes first on a tie), then id asc. The
+  -- app's combatant queries use the same order, so a tied fighter
+  -- is never skipped and the "next" pick matches what the app
+  -- displays. Change one, change both.
+  if v_cur_init is not null then
+    select id into v_next_cb from public.combatants
+    where campaign_id = v_campaign
+      and (initiative < v_cur_init
+           or (initiative = v_cur_init and created_at > v_cur_created)
+           or (initiative = v_cur_init and created_at = v_cur_created and id > v_cur_cb))
+    order by initiative desc, created_at asc, id asc limit 1 for update;
+    if v_next_cb is null then
+      select id into v_next_cb from public.combatants
+      where campaign_id = v_campaign
+      order by initiative desc, created_at asc, id asc limit 1 for update;
+    end if;
+    update public.battle_state
+    set current_combatant_id = v_next_cb, updated_at = now()
+    where campaign_id = v_campaign;
+  end if;
+  -- Write the combat HP back first, under the character_change
+  -- flag (which permits hp). This is a separate update from the
+  -- campaign move, because the move flag's allowlist excludes hp:
+  -- for a caller recognized as owner only by campaigns.owner_id
+  -- (not a campaign_members owner/dm), a combined update would be
+  -- rejected by the stat-change trigger. The revision bumps on
+  -- each update via the characters_bump_revision trigger, so a
+  -- stale app write fails clean and reloads instead of
+  -- overwriting the write-back.
+  if v_cb_hp is not null then
+    perform set_config('app.character_change', '1', true);
+    update public.characters set hp = v_cb_hp, updated_at = now()
+    where id = p_character_id;
+    perform set_config('app.character_change', '', true);
   end if;
   -- The character goes back to its owner's vault, not deleted.
   perform set_config('app.character_move', '1', true);

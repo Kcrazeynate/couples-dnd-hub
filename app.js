@@ -15314,6 +15314,13 @@
     el.removeEventListener("pointermove", onMarkerPointerMove);
     el.removeEventListener("pointerup", onMarkerPointerUp);
     el.removeEventListener("pointercancel", onMarkerPointerUp);
+    // A canceled gesture is not a release: the drag was interrupted,
+    // not finished, so throw it away and put the marker back where it
+    // was. Never save a cancel.
+    if (ev && ev.type === "pointercancel") {
+      if (drag) renderMapMarkers();
+      return;
+    }
     if (!drag || !drag.moved) return; // Tap: let the click handler open the tooltip.
     var mk = mapMarkers.find(function (m) { return m.id === drag.id; });
     if (!mk) { renderMapMarkers(); return; }
@@ -15324,9 +15331,24 @@
     // the tooltip for a marker that just moved.
     suppressMapClick = true;
     setTimeout(function () { suppressMapClick = false; }, 150);
-    var res = await db.from("map_markers").update({ x: fx, y: fy }).eq("id", drag.id);
+    // Only move the marker if it is still where this drag started:
+    // another device may have deleted it or moved it first. Supabase
+    // returns no error when an update matches zero rows, so ask for
+    // the updated row back and check one came back.
+    var res = await db.from("map_markers").update({ x: fx, y: fy }).eq("id", drag.id).eq("x", drag.startX).eq("y", drag.startY).select("id");
     if (res.error) {
       appAlert("Could not move that place. Check the connection and try again.");
+      renderMapMarkers();
+      return;
+    }
+    if (!res.data || !res.data.length) {
+      // No row came back: the marker is gone, or another device moved
+      // it first. Do not overwrite their move and do not keep a stale
+      // marker. Re-fetch so this phone shows the current state: a
+      // deleted marker drops out of the list, a moved one comes back
+      // at the other device's position.
+      var fresh = await db.from("map_markers").select("*").eq("campaign_id", campaignId()).eq("map_id", currentMapId).order("created_at", { ascending: true });
+      if (!fresh.error && fresh.data) mapMarkers = fresh.data;
       renderMapMarkers();
       return;
     }

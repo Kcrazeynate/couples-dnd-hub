@@ -61,6 +61,130 @@
     return currentRole === "owner" || currentRole === "dm";
   }
 
+  // ---------- hub modes: View / Player / Dungeon Master (v257) ----------
+  //
+  // The mode is the user's role in the current campaign. Player and
+  // Dungeon Master are chosen by the host when a campaign is started
+  // for the party (see the role picker in the start flows); hosting
+  // does not equal DMing. The choice is stored per user per campaign
+  // in localStorage. There is no manual mode picker any more: the old
+  // View / Interact / Dungeon Master picker in Settings is gone.
+  //
+  // View is the read-only fallback for someone with no character here
+  // who is not the DM (a spectator). Player behaves exactly like the
+  // old Interact mode: every data-mode="interact" button shows, and
+  // data-mode="dm" controls stay hidden. Dungeon Master adds the
+  // DM-only controls. The data-mode="interact" attribute name is
+  // unchanged (the many buttons keep it); only the internal mode
+  // value and the body class changed from "interact" to "player".
+  //
+  // The mode is derived, not restored: the old per-device hub-mode
+  // value is ignored (and removed at startup), so a saved DM mode
+  // can never force a Player back into DM controls.
+  var hubMode = "view";
+  var ROLE_CHOICE_PREFIX = "hub-role-";
+  function myRoleChoice(cid) {
+    if (!currentUser) return null;
+    var id = cid || campaignId();
+    if (!id) return null;
+    try {
+      var v = localStorage.getItem(ROLE_CHOICE_PREFIX + currentUser.id + ":" + id);
+      return (v === "player" || v === "dm") ? v : null;
+    } catch (e) { return null; }
+  }
+  function setMyRoleChoice(role, campaignId) {
+    if (!currentUser || !campaignId) return;
+    if (role !== "player" && role !== "dm") return;
+    try { localStorage.setItem(ROLE_CHOICE_PREFIX + currentUser.id + ":" + campaignId, role); } catch (e) {}
+  }
+  // The role picker's value in a start modal (story-start-role or
+  // starter-start-role). Player is the default: the AI runs the game
+  // unless a human picks Dungeon Master.
+  function startRoleChoice(selectId) {
+    var el = $(selectId);
+    var v = el ? el.value : "";
+    return v === "dm" ? "dm" : "player";
+  }
+  // The role picker HTML for a start modal. Player is selected: the
+  // AI runs the game unless the host picks Dungeon Master.
+  function startRolePickerHtml(selectId) {
+    return '<p><label>Your role in this campaign <select id="' + selectId + '">' +
+      '<option value="player" selected>Player: play your character, the AI runs the game</option>' +
+      '<option value="dm">Dungeon Master: you run the game</option>' +
+      '</select></label></p>';
+  }
+  // Does the signed-in user have an approved character in this
+  // campaign? NPC companions never count (they are not player
+  // characters), and neither do pending or dismissed ones.
+  function hasCharacterHere(rows) {
+    if (!currentUser || !rows) return false;
+    var mine = myPlayerKey();
+    return (rows || []).some(function (c) {
+      if (!c || c.join_mode === "pending" || c.dismissed) return false;
+      if (isNpcPlayer(c.player)) return false;
+      return (c.user_id && c.user_id === currentUser.id) || (mine && c.player === mine);
+    });
+  }
+  // The mode for this campaign, from the host's chosen role, or, for
+  // a campaign started before the choice existed, from the default:
+  // a player with a character here is a Player; the owner or party
+  // DM with no character here is the DM; anyone else spectates.
+  // A stored choice always wins over the default.
+  function deriveHubMode(rows) {
+    var choice = myRoleChoice();
+    if (choice === "dm") return "dm";
+    if (choice === "player") return "player";
+    if (hasCharacterHere(rows)) return "player";
+    if (isDm() || isPartyDm(currentParty ? currentParty.id : null)) return "dm";
+    return "view";
+  }
+  function applyHubMode(mode) {
+    hubMode = mode;
+    document.body.classList.remove("mode-view", "mode-player", "mode-dm");
+    document.body.classList.add("mode-" + mode);
+    // A character sheet being edited must not stay open in View mode.
+    if (mode === "view") closeCharModal();
+    // The DM bar button only shows in DM mode (item 50), so a mode
+    // change re-runs the visibility check.
+    updatePreviewNote();
+    renderSettingsRoleLine();
+  }
+  function applyDerivedMode(rows) {
+    applyHubMode(deriveHubMode(rows));
+  }
+  // Re-derive the mode from a fresh read of this campaign's
+  // characters. Used at sign-in and on campaign switch, where no
+  // loader has fetched the characters yet.
+  async function refreshHubMode() {
+    if (!configured || !db || !currentUser || !currentCampaign) return;
+    var res = await db.from("characters").select("id, player, user_id, join_mode, dismissed").eq("campaign_id", campaignId());
+    if (res.error) return;
+    applyDerivedMode(res.data || []);
+  }
+  // The acting DM for mode purposes: the host's chosen role (or the
+  // default for an older campaign), NOT the campaign_members role.
+  // An owner who picked Player is a Player, and gets no DM controls.
+  // The owner role still exists for ownership and transfer; it does
+  // not by itself make someone the DM. Reads the cached derived
+  // mode, so it never re-derives from stale or unloaded characters.
+  function isActingDm() {
+    return hubMode === "dm";
+  }
+  // The Settings readout for the current role in this campaign.
+  function settingsRoleText() {
+    if (hubMode === "dm") return "Dungeon Master";
+    if (hubMode === "player") {
+      var me = myCharacterId();
+      var c = me && (charByPlayer || {})[me];
+      return c ? "Player (" + (c.name || "your character") + ")" : "Player";
+    }
+    return "Spectator";
+  }
+  function renderSettingsRoleLine() {
+    var el = $("settings-role-line");
+    if (el) el.textContent = "Your role in this campaign: " + settingsRoleText() + ".";
+  }
+
   // The battle_state and music_state tables have integer primary keys
   // with one row per campaign (music has two: the main row and the
   // skip-votes row). The couples campaign keeps the historic ids 1 and
@@ -713,24 +837,13 @@
       liveChannel = null;
     }
     subscribeLive();
-    // The DM mode button and the saved mode follow the new role: a
-    // player who DMs another group gets the button back, and a DM
-    // mode saved in the old campaign drops to View when the new
-    // campaign does not make them a DM.
-    document.querySelectorAll('[data-mode-option="dm"]').forEach(function (b) { b.classList.toggle("hidden", !isDm()); });
-    var savedMode = null;
-    try { savedMode = localStorage.getItem("hub-mode"); } catch (e) {}
-    if (!isDm() && document.body.classList.contains("mode-dm")) {
-      document.body.classList.remove("mode-dm");
-      document.body.classList.add("mode-view");
-      try { localStorage.setItem("hub-mode", "view"); } catch (e) {}
-      document.querySelectorAll("[data-mode-option]").forEach(function (b) { b.classList.toggle("active", b.dataset.modeOption === "view"); });
-      closeCharModal();
-    } else if (savedMode === "dm" && isDm() && !document.body.classList.contains("mode-dm")) {
-      document.body.classList.remove("mode-view", "mode-interact", "mode-dm");
-      document.body.classList.add("mode-dm");
-      document.querySelectorAll("[data-mode-option]").forEach(function (b) { b.classList.toggle("active", b.dataset.modeOption === "dm"); });
-    }
+    // The mode follows the host's chosen role for this campaign
+    // (v257): a stored Player/DM choice wins, otherwise the default
+    // (a player with a character here, else the owner or party DM
+    // with no character here, else a spectator). Characters for the
+    // new campaign are not loaded yet, so the mode is derived from
+    // a fresh read here instead of a stale one from the old campaign.
+    await refreshHubMode();
     // Same eager loaders as startup, in the same order: combatants
     // first, because battleActive feeds the background the music
     // loader applies. Music keeps playing across the switch: the
@@ -846,7 +959,7 @@
   // rejoins and nobody needs an invite code. When the party has a
   // current campaign still going, the DM picks end or save for it
   // first, the same as switching.
-  async function createPartyCampaign(partyId, name) {
+  async function createPartyCampaign(partyId, name, role) {
     if (!partiesAvailable) { appAlert(PARTY_UNAVAILABLE); return; }
     var party = partyById(partyId);
     if (!party || !isPartyDm(partyId)) return;
@@ -871,6 +984,10 @@
       return;
     }
     setActiveCampaign(res.data);
+    // The host's role in this campaign (v257), picked when starting
+    // it. Saved before the switch, so the mode derives from the
+    // pick, not from ownership.
+    if (role) setMyRoleChoice(role, res.data);
     await switchCampaignInPlace(res.data);
   }
 
@@ -1189,7 +1306,7 @@
         memberHtml + campHtml +
         (dm && p.join_code ? '<p class="meta">Join code: ' + escapeHtml(p.join_code) + '</p>' : '') +
         (dm ? '<div class="actions"><button type="button" data-party-invite="' + p.id + '">Copy invite link</button></div>' : '') +
-        (dm ? '<div><label>Start a new campaign for this party</label><input type="text" data-party-new-name="' + p.id + '" placeholder="Campaign name" autocomplete="off"><div class="actions"><button type="button" data-party-new-campaign="' + p.id + '">Start new campaign</button></div></div>' : '') +
+        (dm ? '<div><label>Start a new campaign for this party</label><input type="text" data-party-new-name="' + p.id + '" placeholder="Campaign name" autocomplete="off"><label>Your role <select data-party-new-role="' + p.id + '"><option value="player" selected>Player: the AI runs the game</option><option value="dm">Dungeon Master: you run the game</option></select></label><div class="actions"><button type="button" data-party-new-campaign="' + p.id + '">Start new campaign</button></div></div>' : '') +
         transferHtml +
         '<div class="actions"><button type="button" class="small-danger" data-party-leave="' + p.id + '">Leave party</button></div>' +
         '</div>';
@@ -1210,7 +1327,9 @@
         var input = list.querySelector('[data-party-new-name="' + pid + '"]');
         var name = input ? (input.value || "").trim() : "";
         if (!name) { appAlert("Give the campaign a name."); return; }
-        await createPartyCampaign(pid, name);
+        var roleSel = list.querySelector('[data-party-new-role="' + pid + '"]');
+        var role = roleSel && roleSel.value === "dm" ? "dm" : "player";
+        await createPartyCampaign(pid, name, role);
       });
     });
     list.querySelectorAll("[data-party-leave]").forEach(function (btn) {
@@ -1437,6 +1556,10 @@
       showAuthError("Could not load your campaigns. Check the connection and try again.");
       return;
     }
+    // The mode follows the host's chosen role for this campaign
+    // (v257). Derive it now, so the first render after sign-in
+    // already uses the right DM-ness.
+    await refreshHubMode();
     if (myMemberships.length) {
       // In the app first, so an invite code prompt appears over the
       // app, not a blank page. A failed invite is a plain alert here:
@@ -1488,7 +1611,7 @@
     var rows = all.data || [];
     var vault = rows.filter(function (c) { return !c.campaign_id; });
     var elsewhere = rows.filter(function (c) { return c.campaign_id && c.campaign_id !== campaignId(); });
-    if (isDm() && !vault.length && !elsewhere.length) return;
+    if (isActingDm() && !vault.length && !elsewhere.length) return;
     var rule = "A character can only be in one campaign at a time, so your characters in other campaigns stay where they are. ";
     if (vault.length) {
       var choice = await askCharacterChoice(
@@ -2089,6 +2212,10 @@
         showAuthError("Could not load your campaigns. Check the connection and try again.");
         return;
       }
+      // The mode follows the host's chosen role for this campaign
+      // (v257). Derive it now, so the first render after sign-in
+      // already uses the right DM-ness.
+      await refreshHubMode();
       if (myMemberships.length) {
         // In the app first, so an invite code prompt appears over the
         // app, not a blank page. A failed invite is a plain alert here:
@@ -2176,7 +2303,7 @@
     // pressed state follow the mode, so it reads as on or off.
     var btn = $("preview-float-btn");
     if (btn) {
-      btn.classList.toggle("hidden", !currentUser || !isDm());
+      btn.classList.toggle("hidden", !currentUser || !isActingDm());
       btn.setAttribute("aria-label", previewMode ? "Back to my view" : "Preview as visitor");
       btn.setAttribute("aria-pressed", previewMode ? "true" : "false");
     }
@@ -2184,7 +2311,7 @@
     // DM in DM mode (item 50). The mode lives on the body class, so
     // this also stays right when the mode changes.
     var dmBtn = $("dm-btn");
-    if (dmBtn) dmBtn.classList.toggle("hidden", !currentUser || !isDm() || !document.body.classList.contains("mode-dm"));
+    if (dmBtn) dmBtn.classList.toggle("hidden", !currentUser || !isActingDm() || !document.body.classList.contains("mode-dm"));
   }
 
   function enterPreview() {
@@ -2500,7 +2627,7 @@
   function loadBackgroundTestSection() {
     var section = $("background-test-section");
     if (!section) return;
-    section.classList.toggle("hidden", !isDm());
+    section.classList.toggle("hidden", !isActingDm());
   }
 
   function setBackgroundTest(state) {
@@ -2814,6 +2941,11 @@
       var guessed = guessMyPlayerKey(res.data || []);
       if (guessed) { setMyPlayerKey(guessed); mine = guessed; }
     }
+    // The mode follows the host's chosen role for this campaign
+    // (v257). Derive it from these fresh rows before rendering,
+    // so the character cards and approval buttons use the right
+    // DM-ness (an owner who picked Player gets no DM controls).
+    applyDerivedMode(res.data || []);
     // Pending characters (join_mode "pending") are not in the party
     // yet: they wait for the DM's approval in the section under
     // "Your party" on this Home view, not in the Characters tab.
@@ -4431,6 +4563,7 @@
     showSettingsTab(readSettingsTabPref());
     showDiceDesign();
     loadBackgroundTestSection();
+    renderSettingsRoleLine();
     refreshPushDevices();
     refreshAiKeySection();
     loadAiChatHours();
@@ -6187,6 +6320,10 @@
         '<option value="private" selected>Private: only the party can see it, needs the join code</option>' +
         '<option value="public">Public: listed on the Mission Board, anyone with the link can join</option>' +
         '</select></label></p>';
+      // Your role in this campaign (v257): hosting does not equal
+      // DMing. Player is the default: the AI runs the game unless
+      // the host picks Dungeon Master.
+      html += startRolePickerHtml("story-start-role");
       var hasKey = aiKeyAvailable();
       if (hasKey) {
         html += "<p>Your connected AI will run this campaign from the story framework. Nothing else to set up.</p>";
@@ -6265,6 +6402,10 @@
       return;
     }
     var newCampaignId = res.data;
+    // The host's role in this campaign (v257): Player or Dungeon
+    // Master, picked in the start review. Saved before the switch,
+    // so the mode derives from the pick, not from ownership.
+    setMyRoleChoice(startRoleChoice("story-start-role"), newCampaignId);
     // The public/private choice from the review. A new campaign is
     // private by default, so only a public pick needs a write, and
     // the Owner update policy lets the owner make it.
@@ -6410,6 +6551,10 @@
           storyStartDmParties.map(function (p) { return '<option value="' + escapeHtml(p.id) + '">' + escapeHtml(p.name || "Party") + "</option>"; }).join("") +
           "</select></label></p>";
       }
+      // Your role in this campaign (v257): hosting does not equal
+      // DMing. Player is the default: the AI runs the game unless
+      // the host picks Dungeon Master.
+      html += startRolePickerHtml("story-start-role");
       var hasKey = aiKeyAvailable();
       if (hasKey) {
         html += "<p>Your connected AI will run this campaign from the story framework. Nothing else to set up.</p>";
@@ -6472,6 +6617,10 @@
       return;
     }
     var newCampaignId = res.data;
+    // The host's role in this campaign (v257): Player or Dungeon
+    // Master, picked in the start review. Saved before the switch,
+    // so the mode derives from the pick, not from ownership.
+    setMyRoleChoice(startRoleChoice("story-start-role"), newCampaignId);
     // The campaign is started, so the next-campaign pick is done.
     nextCampaignPartyId = null;
     var copy;
@@ -6606,6 +6755,10 @@
         options += '<option value="__fresh__">Fresh party, just me</option>';
         html += '<p><label>Party <select id="starter-start-party">' + options + "</select></label></p>";
       }
+      // Your role in this campaign (v257): hosting does not equal
+      // DMing. Player is the default: the AI runs the game unless
+      // the host picks Dungeon Master.
+      html += startRolePickerHtml("starter-start-role");
       var hasKey = aiKeyAvailable();
       if (hasKey) {
         html += "<p>Your connected AI will run this campaign. The starter framework is coming later; for now the campaign starts with the starter recorded, and the premise below is yours to copy into your AI.</p>";
@@ -6697,6 +6850,10 @@
       return;
     }
     var newCampaignId = res.data;
+    // The host's role in this campaign (v257): Player or Dungeon
+    // Master, picked in the start review. Saved before the switch,
+    // so the mode derives from the pick, not from ownership.
+    setMyRoleChoice(startRoleChoice("starter-start-role"), newCampaignId);
     // The campaign is started, so the next-campaign pick is done.
     nextCampaignPartyId = null;
     setActiveCampaign(newCampaignId);
@@ -8315,7 +8472,7 @@
   async function setupLogEffects() {
     var box = $("log-effects");
     if (!box) return;
-    if (!isDm()) return; // log effects change character stats: DM-only
+    if (!isActingDm()) return; // log effects change character stats: DM-only
     var res = await db.from("log_effects").select("id").eq("campaign_id", campaignId()).limit(1);
     if (res.error) return; // table not there yet (SQL not run): leave the section hidden
     logEffectsReady = true;
@@ -8408,7 +8565,7 @@
   // before the call; on a stale error it re-reads once and retries
   // with the fresh row (the patch is recomputed from the fresh row).
   async function applyLogEffect(fx) {
-    if (!isDm()) return; // log effects change character stats: DM-only
+    if (!isActingDm()) return; // log effects change character stats: DM-only
     var targets = fx.target === "party"
       ? (charPlayers.length ? charPlayers.map(function (p) { return p.player; }) : PLAYERS.map(function (p) { return p.player; }))
       : [fx.target];
@@ -8435,7 +8592,7 @@
   async function addLogEntry(e) {
     e.preventDefault();
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // the campaign log is written by the DM
+    if (!isActingDm()) return; // the campaign log is written by the DM
     var title = $("log-title").value.trim();
     var body = $("log-body").value.trim();
     if (!title || !body) return;
@@ -9548,6 +9705,10 @@
       byPlayer[c.player] = c;
     });
     charByPlayer = byPlayer;
+    // The mode follows the host's chosen role for this campaign
+    // (v257). Derive it from these fresh rows before rendering the
+    // character list, so DM-only buttons follow the chosen role.
+    applyDerivedMode(rows);
     // Portraits may have just arrived after the area tokens first rendered
     // (the Maps tab can open before Characters loads), so refresh the
     // tokens now that the faces are known.
@@ -9590,7 +9751,7 @@
   // prompt when they joined. DMs do not get the button.
   async function renderMoveCharacterButton() {
     var list = $("characters-list");
-    if (!list || isDm() || !currentUser) return;
+    if (!list || isActingDm() || !currentUser) return;
     if (list.querySelector("[data-move-character]")) return;
     var mine = myPlayerKey();
     if (mine && charByPlayer[mine]) return;
@@ -9653,7 +9814,7 @@
     var flagsHtml = flags.length
       ? '<p><strong>For the DM to check</strong></p><ul class="inventory">' + flags.map(function (f) { return "<li>" + escapeHtml(f) + "</li>"; }).join("") + '</ul>'
       : '<p class="meta">Nothing non-standard spotted. Check the Dice tab for this player\'s stat rolls.</p>';
-    var actions = isDm()
+    var actions = isActingDm()
       ? '<div class="actions"><button type="button" data-pending-approve="' + c.player + '">Approve</button>' +
         '<button type="button" class="small-danger" data-pending-reject="' + c.player + '">Reject</button></div>'
       : '<p class="meta">Waiting for the DM to approve this character.</p>';
@@ -9669,7 +9830,7 @@
   function renderPendingCharacters(pending) {
     var wrap = $("pending-list");
     if (!wrap) return;
-    var visible = pending.filter(function (c) { return isDm() || c.player === myPlayerKey(); });
+    var visible = pending.filter(function (c) { return isActingDm() || c.player === myPlayerKey(); });
     if (!visible.length) { wrap.innerHTML = ""; return; }
     wrap.innerHTML = '<h3>Waiting for DM approval</h3>' +
       '<p class="hint">New characters cannot roll, act, or appear in the party until the DM approves them.</p>' +
@@ -9683,7 +9844,7 @@
   }
 
   async function approvePendingCharacter(player) {
-    if (!isDm()) return;
+    if (!isActingDm()) return;
     var res = await db.from("characters").update({ join_mode: null }).eq("campaign_id", campaignId()).eq("player", player);
     if (res.error) {
       appAlert("Could not approve. Check the connection and try again.");
@@ -9694,7 +9855,7 @@
   }
 
   async function rejectPendingCharacter(player) {
-    if (!isDm()) return;
+    if (!isActingDm()) return;
     if (!(await appConfirm("Reject this character? It will be deleted."))) return;
     await db.from("characters").delete().eq("campaign_id", campaignId()).eq("player", player);
     loadCharacters();
@@ -9788,7 +9949,7 @@
       ? '<img class="npc-pic" src="' + escapeHtml(entry.image) + '" alt="">'
       : '<div class="npc-pic npc-pic-fallback">' + escapeHtml(entry.class.charAt(0)) + '</div>';
     var action = "";
-    if (!isDm()) {
+    if (!isActingDm()) {
       action = '<p class="meta">Only the DM can recruit or dismiss companions.</p>';
     } else if (dismissed) {
       action = '<p class="meta">Dismissed. Gone for this campaign.</p>';
@@ -9841,7 +10002,7 @@
   async function recruitNpc(key) {
     var entry = npcRosterByKey(key);
     if (!entry) return;
-    if (!isDm()) return; // companions are recruited by the DM
+    if (!isActingDm()) return; // companions are recruited by the DM
     var sel = document.querySelector('[data-join-mode="' + key + '"]');
     var mode = sel ? sel.value : "story";
     var res = await db.from("characters").select("*").eq("campaign_id", campaignId());
@@ -9871,7 +10032,7 @@
   async function dismissNpc(key) {
     var entry = npcRosterByKey(key);
     if (!entry) return;
-    if (!isDm()) return; // companions are dismissed by the DM
+    if (!isActingDm()) return; // companions are dismissed by the DM
     if (!(await appConfirm("Dismiss " + entry.name + "? They leave the party and cannot come back until a new campaign."))) return;
     await db.from("characters").update({ dismissed: true, updated_at: new Date().toISOString() }).eq("campaign_id", campaignId()).eq("player", "npc_" + key);
     loadCompanions();
@@ -10848,7 +11009,7 @@
   async function fireDmAnimation(anim) {
     if (!anim) return false;
     if (!configured || !currentUser) return false;
-    if (!isDm()) return false;
+    if (!isActingDm()) return false;
     var targetSel = $("dm-send-to");
     var target = targetSel ? (targetSel.value || null) : null;
     var res = await db.rpc("fire_dm_animation", {
@@ -10877,7 +11038,7 @@
       return;
     }
     if (!configured || !currentUser) return;
-    if (!isDm()) return;
+    if (!isActingDm()) return;
     var res = await db.rpc("reflash_dm_turn", {
       p_campaign_id: campaignId(),
       p_combatant_id: cur.id
@@ -10944,7 +11105,7 @@
 
   async function saveDmAnimation() {
     if (!configured || !currentUser) return;
-    if (!isDm()) return;
+    if (!isActingDm()) return;
     var name = ($("dm-anim-name").value || "").trim();
     var text = ($("dm-anim-text").value || "").trim();
     var effect = $("dm-anim-effect").value || "gold";
@@ -11125,7 +11286,7 @@
   // right before the call, so the total and the revision are fresh.
   async function castSpellAtLevel(player, spell, level) {
     if (!configured) return setupNeeded();
-    if (!isDm() && player !== myPlayerKey()) return;
+    if (!isActingDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
     if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var totals = slotTotals({ class: row.class, level: row.level });
@@ -11146,7 +11307,7 @@
   // Cast a cantrip: no slot, just a log entry.
   async function castCantrip(player, spell) {
     if (!configured) return setupNeeded();
-    if (!isDm() && player !== myPlayerKey()) return;
+    if (!isActingDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
     if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var res;
@@ -11165,7 +11326,7 @@
   // log entry (mirrors castCantrip, kind 'ritual').
   async function castRitual(player, spell) {
     if (!configured) return setupNeeded();
-    if (!isDm() && player !== myPlayerKey()) return;
+    if (!isActingDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
     if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var res;
@@ -11186,7 +11347,7 @@
   // once, like useItem. Equipping is blocked at the prepared max.
   async function equipSpell(player, spell, groupLabel, equip) {
     if (!configured) return setupNeeded();
-    if (!isDm() && player !== myPlayerKey()) return;
+    if (!isActingDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
     if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var newSpells;
@@ -11258,7 +11419,7 @@
   // before the call, so the inventory text and the revision are fresh.
   async function useItem(player, line) {
     if (!configured) return setupNeeded();
-    if (!isDm() && player !== myPlayerKey()) return;
+    if (!isActingDm() && player !== myPlayerKey()) return;
     var row = await readCharRow(player);
     if (!row) { appAlert("Could not read the character. Check the connection and try again."); return; }
     var newInv = removeOneInventoryLine(row.inventory || "", line);
@@ -11444,7 +11605,7 @@
     for (var i = 1; i <= 3; i++) {
       // Death saves are DM-only to change (see the Security section of
       // PHASE-1-DESIGN.md): players see static dots, the DM gets buttons.
-      if (isDm()) {
+      if (isActingDm()) {
         dots += '<button type="button" class="ds-dot' + (i <= count ? ' filled' : '') + '" data-mode="interact" data-death-save="' + kind + '" data-death-n="' + i + '" data-player="' + player + '" title="' + kind + ' ' + i + '">' + (i <= count ? "●" : "○") + '</button>';
       } else {
         dots += '<span class="ds-dot' + (i <= count ? ' filled' : '') + '">' + (i <= count ? "●" : "○") + '</span>';
@@ -11558,7 +11719,7 @@
       " / " + (displayMaxHp === null || displayMaxHp === undefined ? "-" : displayMaxHp);
     var tempHp = c.temp_hp || 0;
     var items = textLines(c.inventory);
-    var canUseItem = (isDm() || p.player === myPlayerKey()) && !isNpc;
+    var canUseItem = (isActingDm() || p.player === myPlayerKey()) && !isNpc;
     var invHtml = items.length
       ? '<ul class="inventory inventory-use">' + items.map(function (l) {
           return "<li>" +
@@ -11600,7 +11761,7 @@
     // not trade: the tap spends exactly the level picked.
     var totals = slotTotals(c);
     var used = slotsUsedMap(c);
-    var canCast = (isDm() || p.player === myPlayerKey()) && !isNpc;
+    var canCast = (isActingDm() || p.player === myPlayerKey()) && !isNpc;
     var slotsHtml = "";
     if (totals) {
       var slotParts = Object.keys(totals).map(function (lvl) {
@@ -11716,8 +11877,8 @@
         var atRevision = ch.meta && ch.meta.revision !== undefined && ch.meta.revision !== null && ch.meta.revision === c.revision;
         var undoAllowed = false;
         if (atRevision) {
-          if (ch.kind === "hp" || ch.kind === "temp_hp" || ch.kind === "xp" || ch.kind === "gold" || ch.kind === "level") undoAllowed = isDm();
-          else undoAllowed = isDm() || p.player === myPlayerKey();
+          if (ch.kind === "hp" || ch.kind === "temp_hp" || ch.kind === "xp" || ch.kind === "gold" || ch.kind === "level") undoAllowed = isActingDm();
+          else undoAllowed = isActingDm() || p.player === myPlayerKey();
         }
         return '<div class="change-log-row"><span>' + escapeHtml(ch.detail || ch.kind) + '</span>' +
           '<span class="meta">' + escapeHtml(fmtTime(ch.created_at)) + '</span>' +
@@ -11732,15 +11893,15 @@
     // HP, hit dice, and death saves are DM-only to change (see the
     // Security section of PHASE-1-DESIGN.md): players see the numbers,
     // the DM gets the buttons. A player may edit only their own sheet.
-    var hpBtns = (isDm() && !inCombat)
+    var hpBtns = (isActingDm() && !inCombat)
       ? '<button type="button" class="hp-btn" data-mode="interact" data-hp-delta="-1" data-player="' + p.player + '">-</button>' +
         '<button type="button" class="hp-btn" data-mode="interact" data-hp-delta="1" data-player="' + p.player + '">+</button>'
       : '';
-    var hdBtns = isDm()
+    var hdBtns = isActingDm()
       ? '<button type="button" class="hp-btn" data-mode="interact" data-hit-dice-delta="-1" data-player="' + p.player + '">-</button>' +
         '<button type="button" class="hp-btn" data-mode="interact" data-hit-dice-delta="1" data-player="' + p.player + '">+</button>'
       : '';
-    var canEdit = isDm() || p.player === myPlayerKey();
+    var canEdit = isActingDm() || p.player === myPlayerKey();
     var inner =
       (c.image_url ? '<img class="char-img" src="' + escapeHtml(c.image_url) + '" alt="">' : '') +
       '<div class="char-head"><span class="name">' + escapeHtml(c.name || "Unnamed") + '</span>' +
@@ -11768,7 +11929,7 @@
       (isNpc ? '' : '<p>Gold: ' + (c.gold === null || c.gold === undefined ? "-" : c.gold) + '</p>') +
       '<p><strong>Inventory</strong></p>' + invHtml + changesHtml +
       (c.notes ? '<p><strong>Notes</strong></p><p>' + escapeHtml(c.notes) + '</p>' : '') +
-      (canEdit ? '<div class="actions"><button type="button" data-mode="interact" data-edit="' + p.player + '">Edit</button>' + (isDm() && !isNpc ? ' <button type="button" data-mode="interact" data-kick-character="' + c.id + '" data-kick-name="' + escapeHtml(c.name || "this character") + '">Kick out</button>' : '') + '</div>' : '');
+      (canEdit ? '<div class="actions"><button type="button" data-mode="interact" data-edit="' + p.player + '">Edit</button>' + (isActingDm() && !isNpc ? ' <button type="button" data-mode="interact" data-kick-character="' + c.id + '" data-kick-name="' + escapeHtml(c.name || "this character") + '">Kick out</button>' : '') + '</div>' : '');
     if (!isNpc) {
       var picHtml = c.image_url
         ? '<img class="npc-pic" src="' + escapeHtml(c.image_url) + '" alt="">'
@@ -11931,7 +12092,7 @@
   // fresh row, so the retry is safe).
   async function changeCharHp(player, delta) {
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // HP is DM-only (see PHASE-1-DESIGN.md, Security)
+    if (!isActingDm()) return; // HP is DM-only (see PHASE-1-DESIGN.md, Security)
     var row = await readCharRow(player);
     if (!row) return;
     var calc = hpPatchFor(row, delta);
@@ -11952,7 +12113,7 @@
 
   async function changeHitDice(player, delta) {
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // hit dice are DM-only (see PHASE-1-DESIGN.md, Security)
+    if (!isActingDm()) return; // hit dice are DM-only (see PHASE-1-DESIGN.md, Security)
     var res = await db.from("characters").select("level, hit_dice_used").eq("campaign_id", campaignId()).eq("player", player).single();
     if (res.error || !res.data) return;
     var total = res.data.level || 1;
@@ -11966,7 +12127,7 @@
 
   async function setDeathSave(player, kind, n) {
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // death saves are DM-only (see PHASE-1-DESIGN.md, Security)
+    if (!isActingDm()) return; // death saves are DM-only (see PHASE-1-DESIGN.md, Security)
     var col = kind === "success" ? "death_save_successes" : "death_save_failures";
     var res = await db.from("characters").select(col).eq("campaign_id", campaignId()).eq("player", player).single();
     if (res.error || !res.data) return;
@@ -12020,7 +12181,7 @@
     // A character that does not exist yet is a new build, open to anyone:
     // saving it starts the DM approval flow. A vault character belongs
     // to its owner, so the check there is on user_id, not the player key.
-    if (c && !isDm()) {
+    if (c && !isActingDm()) {
       if (vault) {
         if (!currentUser || c.user_id !== currentUser.id) return;
       } else if (player !== myPlayerKey()) return;
@@ -12069,7 +12230,7 @@
     // saves): those are DM-only. The fields are disabled here and
     // stripped again in saveChar, so a tampered form cannot smuggle
     // them through. A new character (DM approval pending) fills them in.
-    var lockStats = !isDm() && !!c;
+    var lockStats = !isActingDm() && !!c;
     ["char-level", "char-hp", "char-max-hp", "char-ac", "char-gold", "char-temp-hp",
      "char-hit-dice-used", "char-death-successes", "char-death-failures",
      "char-str", "char-dex", "char-con", "char-int", "char-wis", "char-cha",
@@ -12283,7 +12444,7 @@
       updated_at: new Date().toISOString()
     };
     var isNew = charModalIsNew;
-    if (!isDm() && !isNew) {
+    if (!isActingDm() && !isNew) {
       // A player editing their own sheet may change story fields only.
       // Omit the stat fields so the upsert leaves them exactly as they
       // are; a tampered form cannot raise HP, XP, gold, or abilities.
@@ -12356,7 +12517,7 @@
         '<p class="meta">' + escapeHtml(fmtTime(q.created_at)) + '</p>' +
         // Quests are DM-only to change (see the Security section of
         // PHASE-1-DESIGN.md): players see the list, the DM gets the buttons.
-        (isDm() ? '<div class="actions">' +
+        (isActingDm() ? '<div class="actions">' +
         '<button type="button" data-mode="interact" data-quest-toggle="' + q.id + '" data-status="' + q.status + '">' + (done ? "Mark Active" : "Mark Done") + '</button>' +
         '<button type="button" class="small-danger" data-mode="interact" data-quest-delete="' + q.id + '">Delete</button>' +
         '</div>' : '') + '</div>';
@@ -12367,7 +12528,7 @@
   function bindQuestButtons() {
     document.querySelectorAll("[data-quest-toggle]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!isDm()) return; // quests are DM-only
+        if (!isActingDm()) return; // quests are DM-only
         var next = btn.dataset.status === "Done" ? "Active" : "Done";
         await db.from("quests").update({ status: next }).eq("campaign_id", campaignId()).eq("id", btn.dataset.questToggle);
         loadQuests();
@@ -12375,7 +12536,7 @@
     });
     document.querySelectorAll("[data-quest-delete]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!isDm()) return; // quests are DM-only
+        if (!isActingDm()) return; // quests are DM-only
         if (!(await appConfirm("Delete this quest?"))) return;
         await db.from("quests").delete().eq("campaign_id", campaignId()).eq("id", btn.dataset.questDelete);
         loadQuests();
@@ -12386,7 +12547,7 @@
   async function addQuest(e) {
     e.preventDefault();
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // quests are DM-only
+    if (!isActingDm()) return; // quests are DM-only
     var title = $("quest-title").value.trim();
     var description = $("quest-description").value.trim();
     if (!title) return;
@@ -12441,7 +12602,7 @@
   async function addNpc(e) {
     e.preventDefault();
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // NPC entries are DM-only
+    if (!isActingDm()) return; // NPC entries are DM-only
     var name = $("npc-name").value.trim();
     var kind = $("npc-kind").value;
     var notes = $("npc-notes").value.trim();
@@ -12972,7 +13133,7 @@
       // Combat state is DM-only to change (see the Security section of
       // PHASE-1-DESIGN.md): players see HP and the turn, the DM gets
       // the Damage, Heal, Place, and Remove buttons.
-      var dm = isDm();
+      var dm = isActingDm();
       var hpBtns = dm
         ? '<button type="button" class="hp-btn" data-mode="interact" data-combat-hp="-1" data-id="' + c.id + '">-</button>' +
           '<button type="button" class="hp-btn" data-mode="interact" data-combat-hp="1" data-id="' + c.id + '">+</button>' +
@@ -13043,7 +13204,7 @@
   // empty square. The DM then drags the token to the exact spot.
   async function placeCombatantOnMap(id) {
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // combat state is DM-only
+    if (!isActingDm()) return; // combat state is DM-only
     var c = combatants.find(function (cc) { return cc.id === id; });
     if (!c || !currentAreaMapUrl) return;
     var grid = areaGridFor(currentAreaMapUrl);
@@ -13071,7 +13232,7 @@
   }
 
   async function changeCombatantHp(id, delta) {
-    if (!isDm()) return; // combat state is DM-only
+    if (!isActingDm()) return; // combat state is DM-only
     var c = combatants.find(function (x) { return x.id === id; });
     if (!c) return;
     var hp = c.hp + delta;
@@ -13213,7 +13374,7 @@
   async function addCombatant(e) {
     e.preventDefault();
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // combat state is DM-only
+    if (!isActingDm()) return; // combat state is DM-only
     var name = $("combatant-name").value.trim();
     if (!name) return;
     await autofillCombatant();
@@ -13246,7 +13407,7 @@
   }
 
   async function nextTurn() {
-    if (!isDm()) return; // combat state is DM-only
+    if (!isActingDm()) return; // combat state is DM-only
     if (!combatants.length) return;
     var next = (currentTurn + 1) % combatants.length;
     if (next === 0) battleState.round += 1;
@@ -13283,7 +13444,7 @@
   }
   async function clearBattle() {
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // combat state is DM-only
+    if (!isActingDm()) return; // combat state is DM-only
     if (!combatants.length) return;
     if (!clearBattleArmed) {
       clearBattleArmed = true;
@@ -14509,7 +14670,7 @@
     // full screen at 3x, instead of reading as a small lit patch in
     // a dark frame. Players see solid fog; a DM previewing as a
     // visitor does too.
-    $("map-view").classList.toggle("map-dm", isDm() && !previewMode);
+    $("map-view").classList.toggle("map-dm", isActingDm() && !previewMode);
     mapCells = {};
     renderMapGrid();
     $("map-markers").innerHTML = "";
@@ -15073,7 +15234,7 @@
   async function addMap(e) {
     e.preventDefault();
     if (!configured) return setupNeeded();
-    if (!isDm()) return; // maps are DM-only
+    if (!isActingDm()) return; // maps are DM-only
     var name = $("new-map-name").value.trim();
     if (!name) return;
     var imageUrl = $("new-map-image").value.trim() || null;
@@ -15323,7 +15484,7 @@
   }
 
   function setQuestsEdit(on) {
-    if (on && !isDm()) return; // quests are DM-only
+    if (on && !isActingDm()) return; // quests are DM-only
     questsEdit = on;
     var tab = $("tab-quests");
     if (tab) tab.classList.toggle("editing", on);
@@ -15667,7 +15828,7 @@
       equippedParsed.ungrouped.forEach(function (line) { equippedNames[line] = true; });
       var maxPrep = preparedMax(c);
       var prepN = preparedCount(c);
-      var canEquip = (isDm() || p.player === myPlayerKey()) && !isNpcPlayer(p.player) && !inCombat;
+      var canEquip = (isActingDm() || p.player === myPlayerKey()) && !isNpcPlayer(p.player) && !inCombat;
       var rows = "";
       bookParsed.groups.forEach(function (g) {
         rows += '<p class="spell-group">' + escapeHtml(g.label) + '</p>';
@@ -15997,49 +16158,14 @@
       row.scrollLeft += e.deltaY;
     }, { passive: false });
 
-    // ---------- hub modes: View / Interact / Dungeon Master ----------
-    // View hides every input (anything tagged data-mode). Interact shows
-    // the player inputs. Dungeon Master adds the Map and NPC management
-    // and is open to members whose role is owner or dm (see isDm()).
-    // Players never see the DM mode button. The mode persists in
-    // localStorage; a saved DM mode only comes back for a DM.
-    var hubMode = "view";
-    function applyHubMode(mode) {
-      hubMode = mode;
-      document.body.classList.remove("mode-view", "mode-interact", "mode-dm");
-      document.body.classList.add("mode-" + mode);
-      try { localStorage.setItem("hub-mode", mode); } catch (e) {}
-      document.querySelectorAll("[data-mode-option]").forEach(function (b) {
-        b.classList.toggle("active", b.dataset.modeOption === mode);
-      });
-      // A character sheet being edited must not stay open in View mode.
-      if (mode === "view") closeCharModal();
-      // The DM bar button only shows in DM mode (item 50), so a mode
-      // change re-runs the visibility check.
-      updatePreviewNote();
-    }
-    function setHubMode(mode) {
-      if (mode === "dm" && !isDm()) return;
-      applyHubMode(mode);
-      closeMenu();
-    }
-    document.querySelectorAll("[data-mode-option]").forEach(function (btn) {
-      btn.addEventListener("click", function () { setHubMode(btn.dataset.modeOption); });
-    });
-    // Players do not get the DM mode button at all. There is one in the
-    // menu and one on the Settings page, so hide every match.
-    if (!isDm()) {
-      document.querySelectorAll('[data-mode-option="dm"]').forEach(function (b) { b.classList.add("hidden"); });
-    }
-    // Restore the saved mode (default View). A saved DM mode only comes
-    // back for a DM.
-    (function restoreHubMode() {
-      var saved = null;
-      try { saved = localStorage.getItem("hub-mode"); } catch (e) {}
-      if (saved === "dm" && isDm()) applyHubMode("dm");
-      else if (saved === "interact") applyHubMode("interact");
-      else applyHubMode("view");
-    })();
+    // Hub modes (v257): Player / Dungeon Master are chosen at
+    // campaign start, and View is the spectator fallback. The mode
+    // lives at the top level now (see isDm), and is derived when the
+    // campaign loads (refreshHubMode, loadHomeParty, loadCharacters).
+    // The old per-device hub-mode value is ignored now, so remove it
+    // rather than letting a saved DM mode force a Player back into
+    // DM controls.
+    try { localStorage.removeItem("hub-mode"); } catch (e) {}
 
     var backToTop = document.querySelector(".back-to-top");
     var scrollUpdatePending = false;

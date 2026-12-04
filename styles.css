@@ -2598,6 +2598,24 @@ body.hand-left .back-to-top {
   z-index: 70;
 }
 
+/* Vault sheet (v257): the sheet reuses charCard, so hide every
+   control that would change something or open the edit form. The
+   sheet is read-only: no Edit, Kick out, HP or hit-dice buttons,
+   no Cast or Use, no Spellbook, no change-log Undo, no slot
+   pickers, and no Full sheet toggle (the sheet is already open). */
+#vault-sheet-modal .actions,
+#vault-sheet-modal [data-hp-delta],
+#vault-sheet-modal [data-hit-dice-delta],
+#vault-sheet-modal [data-death-save],
+#vault-sheet-modal [data-cast-toggle],
+#vault-sheet-modal [data-use-item],
+#vault-sheet-modal [data-spellbook-open],
+#vault-sheet-modal [data-undo-change],
+#vault-sheet-modal .slot-picker,
+#vault-sheet-modal .npc-toggle {
+  display: none !important;
+}
+
 /* Generic app dialog (v242, fix-batch #70): the message keeps the
    line breaks a native alert showed, and the prompt input spans
    the box. */

@@ -1427,6 +1427,10 @@
   }
 
   async function afterSignIn() {
+    // A stale auth fragment (a failed magic link's #error, or a used
+    // recovery hash) is cleared once sign-in succeeds, so the address
+    // bar stops saying "access denied" on a page that works.
+    clearRecoveryHash();
     await saveSignupGamerTag();
     var ok = await loadMyMemberships();
     if (!ok) {
@@ -1817,8 +1821,12 @@
   function clearRecoveryHash() {
     // The reset link's token sits in the URL hash; strip it once it
     // has been used, so a reload does not reopen the password form.
+    // A failed auth link also leaves an #error fragment behind; strip
+    // that too, so a later successful sign-in does not keep showing
+    // "access denied" in the address bar.
     try {
-      if (window.location.hash && window.location.hash.indexOf("type=recovery") !== -1) {
+      var h = window.location.hash || "";
+      if (h.indexOf("type=recovery") !== -1 || h.indexOf("error=") !== -1) {
         history.replaceState(null, "", window.location.pathname + window.location.search);
       }
     } catch (e) {}
@@ -2756,6 +2764,13 @@
       list.innerHTML = '<p class="error">Could not load the party.</p>';
       return;
     }
+    // Pending characters (join_mode "pending") are not in the party
+    // yet: they wait for the DM's approval in the section under
+    // "Your party" on this Home view, not in the Characters tab.
+    var pending = (res.data || []).filter(function (c) {
+      return !isNpcPlayer(c.player) && c.join_mode === "pending" && !c.dismissed;
+    });
+    renderPendingCharacters(pending);
     var rows = (res.data || []).filter(function (c) {
       return c.join_mode !== "pending" && !c.dismissed;
     });
@@ -9382,8 +9397,9 @@
     await loadCharChanges();
     await refreshCombatantList();
     // Pending characters (join_mode "pending") are not in the party yet:
-    // they live in the approval section below, not in charByPlayer, so
-    // nothing else in the hub (tokens, rolls, effects) can see them.
+    // they live in the approval section on the campaign Home view, not
+    // in charByPlayer, so nothing else in the hub (tokens, rolls,
+    // effects) can see them.
     var pending = rows.filter(function (c) { return !isNpcPlayer(c.player) && c.join_mode === "pending" && !c.dismissed; });
     var pendingKeys = {};
     pending.forEach(function (c) { pendingKeys[c.player] = true; });
@@ -9426,7 +9442,6 @@
       return charCard(p, c, !!openCharSheets[p.player]);
     }).join("");
     bindCharCards(list);
-    renderPendingCharacters(pending);
     renderMoveCharacterButton();
   }
 
@@ -9536,6 +9551,7 @@
       return;
     }
     loadCharacters();
+    loadHomeParty();
   }
 
   async function rejectPendingCharacter(player) {
@@ -9543,6 +9559,7 @@
     if (!(await appConfirm("Reject this character? It will be deleted."))) return;
     await db.from("characters").delete().eq("campaign_id", campaignId()).eq("player", player);
     loadCharacters();
+    loadHomeParty();
   }
 
   async function loadCompanions() {
@@ -12138,9 +12155,10 @@
     }
     if (isNew && !isNpcPlayer(playerKey) && !charModalVault) {
       // A new player character starts pending DM approval (see the
-      // Character approval section). The DM sees it in the Characters
-      // tab and approves or rejects it. A vault character has no DM,
-      // so it stays approved until it is brought into a campaign.
+      // Character approval section). The DM sees it under "Your party"
+      // on the campaign Home view and approves or rejects it. A vault
+      // character has no DM, so it stays approved until it is brought
+      // into a campaign.
       row.join_mode = "pending";
     }
     var res;

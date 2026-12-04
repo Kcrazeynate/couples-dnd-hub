@@ -2724,8 +2724,28 @@
     if (profileView) profileView.classList.toggle("hidden", view !== "profile");
     if (campaignView) campaignView.classList.toggle("hidden", view !== "campaign");
     if (backRow) backRow.classList.toggle("hidden", view !== "campaign");
+    // DM screen (v257): when you are the DM of this campaign (the
+    // role you picked at campaign start, not ownership), Home is the
+    // DM screen instead of the player Home. Players keep the normal
+    // Home. The profile view is still the front door for picking a
+    // campaign.
+    var dmView = $("home-dm-view");
+    var isDmView = view === "campaign" && isActingDm();
+    if (dmView) dmView.classList.toggle("hidden", !isDmView);
+    if (isDmView) {
+      if (campaignView) campaignView.classList.add("hidden");
+      if (backRow) backRow.classList.add("hidden");
+    }
     if (view === "profile") {
       showProfilePanel(activeProfilePanel);
+      return;
+    }
+    if (isDmView) {
+      var dmName = $("dm-campaign-name");
+      if (dmName) dmName.textContent = currentCampaign ? ("DM: " + currentCampaign.name) : "DM screen";
+      var dmBackRow = $("dm-back-profile-row");
+      if (dmBackRow) dmBackRow.classList.remove("hidden");
+      loadDmScreen();
       return;
     }
     if (nameEl) nameEl.textContent = currentCampaign ? currentCampaign.name : "Home";
@@ -2792,6 +2812,216 @@
     loadHomeGlance();
     loadHomeMoves();
     loadHomeParty();
+  }
+
+  // ---------- DM screen (v257) ----------
+  //
+  // The homepage for a campaign you are DMing. It replaces the player
+  // Home view for the DM only (see loadHomeOverview); players keep the
+  // normal Home. Gated on the chosen DM role (isActingDm), never on
+  // ownership alone: an owner who picked Player sees the player Home.
+  // No SQL: it reuses the characters, quests, combatants, battle_state
+  // and log_entries reads, and the gemini-ai Edge Function for the
+  // private AI chat. The chat is client-side only (localStorage on the
+  // DM's device); it never writes to the messages or log tables, so no
+  // player ever sees it.
+  var dmScreenData = { chars: [], quests: [], latestLog: null };
+  var dmAiChat = [];
+  var DM_AI_CHAT_PREFIX = "hub-dm-ai-chat-";
+
+  function dmAiChatKey() {
+    if (!currentUser || !currentCampaign) return null;
+    return DM_AI_CHAT_PREFIX + currentUser.id + ":" + currentCampaign.id;
+  }
+  function loadDmAiChat() {
+    dmAiChat = [];
+    var key = dmAiChatKey();
+    if (!key) return;
+    try {
+      var raw = localStorage.getItem(key);
+      var parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) dmAiChat = parsed.filter(function (m) { return m && (m.role === "dm" || m.role === "ai") && typeof m.text === "string"; }).slice(-40);
+    } catch (e) { dmAiChat = []; }
+  }
+  function saveDmAiChat() {
+    var key = dmAiChatKey();
+    if (!key) return;
+    try { localStorage.setItem(key, JSON.stringify(dmAiChat.slice(-40))); } catch (e) {}
+  }
+  function renderDmAiChat() {
+    var el = $("dm-ai-chat");
+    if (!el) return;
+    var note = $("dm-ai-note");
+    if (note) note.textContent = aiKeyAvailable() ? "" : "No AI key is connected. Connect one in Settings, Your AI, and the DM chat will use it.";
+    if (!dmAiChat.length) {
+      el.innerHTML = '<p class="empty">No questions yet. Ask for a rule, a creature, a spell, or a story change.</p>';
+      return;
+    }
+    el.innerHTML = dmAiChat.map(function (m) {
+      if (m.role === "dm") return '<p><strong>You:</strong> ' + escapeHtml(m.text) + '</p>';
+      return '<div class="card"><p>' + escapeHtml(m.text) + '</p></div>';
+    }).join("");
+  }
+  // Plain-text AI call for the DM chat (the story draft path asks for
+  // JSON; this one does not). No campaign_id: the DM's own key, and no
+  // shared campaign call, so the chat stays private to the DM.
+  async function callGeminiText(promptText) {
+    if (!aiKeyAvailable()) return { ok: false, message: "No AI key is saved on your account. Save one in Settings, or use the copy and paste option below." };
+    var invoked;
+    try {
+      invoked = await db.functions.invoke("gemini-ai", { body: { action: "generate", prompt: promptText } });
+    } catch (e) {
+      return { ok: false, message: "The AI connection is not set up yet. The Edge Function has not been deployed." };
+    }
+    if (invoked.error || !invoked.data || !invoked.data.ok) {
+      return { ok: false, message: (invoked.data && invoked.data.message) || "The AI could not be reached. Check the connection and try again." };
+    }
+    return { ok: true, text: invoked.data.text || "" };
+  }
+  function dmAiChatPrompt(question) {
+    var lines = [
+      "You are helping the Dungeon Master of a fifth-edition Dungeons & Dragons game using the 2024 rules.",
+      "Answer rules, creature, and spell lookups briefly and exactly, with the book (Player's Handbook, Dungeon Master's Guide, Monster Manual, or SRD) when you know it. For story adjustments, propose the change concretely (what changes, who it affects) and say it is a proposal: you do not change the game yourself, the DM applies it.",
+      "Do not invent rules, creature stats, or spell effects the books do not give. If you are unsure, say so and give the closest rule you are sure of.",
+      "Campaign: " + (currentCampaign ? currentCampaign.name : "(none)") + "."
+    ];
+    var party = (dmScreenData.chars || []).filter(function (c) { return c.join_mode !== "pending" && !c.dismissed; });
+    if (party.length) {
+      lines.push("Party: " + party.map(function (c) { return (c.name || "Unnamed") + " (" + (c.race || "") + " " + (c.class || "") + " " + (c.level || 1) + ", HP " + (c.hp === null || c.hp === undefined ? "-" : c.hp) + "/" + (c.max_hp === null || c.max_hp === undefined ? "-" : c.max_hp) + ")"; }).join(", ") + ".");
+    }
+    var active = (dmScreenData.quests || []).filter(function (q) { return q.status === "Active"; });
+    if (active.length) lines.push("Active quests: " + active.map(function (q) { return q.title; }).join("; ") + ".");
+    if (dmScreenData.latestLog) lines.push("Latest log entry (" + dmScreenData.latestLog.title + "): " + dmScreenData.latestLog.body);
+    var history = dmAiChat.slice(-6);
+    if (history.length) {
+      lines.push("Earlier in this chat:");
+      history.forEach(function (m) { lines.push((m.role === "dm" ? "DM: " : "AI: ") + m.text); });
+    }
+    lines.push("The DM asks: " + question);
+    return lines.join("\n");
+  }
+  async function sendDmAiChat(e) {
+    if (e) e.preventDefault();
+    if (!isActingDm()) return; // DM-only, and private to the DM
+    var input = $("dm-ai-input");
+    var note = $("dm-ai-note");
+    if (!input) return;
+    var q = (input.value || "").trim();
+    if (!q) return;
+    dmAiChat.push({ role: "dm", text: q });
+    input.value = "";
+    saveDmAiChat();
+    renderDmAiChat();
+    if (note) note.textContent = "Asking the AI...";
+    var r = await callGeminiText(dmAiChatPrompt(q));
+    if (r.ok && r.text) dmAiChat.push({ role: "ai", text: r.text });
+    else dmAiChat.push({ role: "ai", text: "Could not reach the AI: " + (r.message || "try again.") });
+    saveDmAiChat();
+    renderDmAiChat();
+    if (note) note.textContent = "";
+  }
+  // Party status: HP, who is down, and death saves. There is no
+  // conditions field on characters (nothing in the app stores one),
+  // so the screen shows what exists: HP, temp HP, down, and saves.
+  function renderDmPartyStatus(chars) {
+    var el = $("dm-party-status");
+    if (!el) return;
+    var rows = (chars || []).filter(function (c) { return c.join_mode !== "pending" && !c.dismissed; });
+    if (!rows.length) { el.innerHTML = '<p class="empty">No party yet.</p>'; return; }
+    el.innerHTML = rows.map(function (c) {
+      var hp = (c.hp === null || c.hp === undefined ? "-" : c.hp) + " / " + (c.max_hp === null || c.max_hp === undefined ? "-" : c.max_hp);
+      var temp = c.temp_hp ? " (+" + c.temp_hp + " temp)" : "";
+      var down = (c.hp !== null && c.hp !== undefined && c.hp <= 0);
+      var ds = down ? "Down" + ((c.death_save_successes || c.death_save_failures) ? " (" + (c.death_save_successes || 0) + " saves, " + (c.death_save_failures || 0) + " failures)" : "") : "";
+      var npc = isNpcPlayer(c.player) ? ' <span class="meta">companion</span>' : "";
+      return '<div class="card"><p class="title">' + escapeHtml(c.name || "Unnamed") + npc + '</p>' +
+        '<p>' + escapeHtml(c.race || "") + " " + escapeHtml(c.class || "") + ", level " + (c.level || 1) + '</p>' +
+        '<p>HP ' + escapeHtml(hp) + escapeHtml(temp) + '</p>' +
+        (down ? '<p><strong>' + escapeHtml(ds) + '</strong></p>' : '') +
+        '</div>';
+    }).join("");
+  }
+  function renderDmQuestState(quests, latestLog) {
+    var el = $("dm-quest-state");
+    if (!el) return;
+    var active = (quests || []).filter(function (q) { return q.status === "Active"; });
+    var done = (quests || []).filter(function (q) { return q.status === "Done"; });
+    var html = "";
+    if (active.length) {
+      html += active.map(function (q) {
+        return '<div class="card"><p class="title">' + escapeHtml(q.title) + '</p><p>' + escapeHtml(q.description || "") + '</p></div>';
+      }).join("");
+    } else {
+      html += '<p class="empty">No active quests.</p>';
+    }
+    if (done.length) html += '<p class="meta">' + done.length + ' quest' + (done.length === 1 ? "" : "s") + ' done.</p>';
+    if (latestLog) {
+      html += '<p class="title">Where the story stands</p><div class="card"><p class="meta">' + escapeHtml(fmtTime(latestLog.created_at)) + '</p><p class="title">' + escapeHtml(latestLog.title) + '</p><p>' + escapeHtml(latestLog.body) + '</p></div>';
+    } else {
+      html += '<p class="empty">No log entries yet.</p>';
+    }
+    el.innerHTML = html;
+  }
+  function renderDmBattle(combatants, battleState) {
+    var el = $("dm-battle");
+    if (!el) return;
+    if (!combatants || !combatants.length) { el.innerHTML = '<p class="empty">No battle right now.</p>'; return; }
+    var currentId = battleState ? battleState.current_combatant_id : null;
+    var round = battleState && battleState.round ? battleState.round : 1;
+    el.innerHTML = '<p class="meta">Round ' + round + '</p>' + combatants.map(function (c, i) {
+      var isCurrent = currentId ? c.id === currentId : i === 0;
+      var hp = (c.hp === null || c.hp === undefined ? "-" : c.hp) + " / " + (c.max_hp === null || c.max_hp === undefined ? "-" : c.max_hp);
+      var down = (c.hp !== null && c.hp !== undefined && c.hp <= 0);
+      return '<div class="card"><p class="title">' + escapeHtml(c.name || "Unnamed") + (isCurrent ? ' — current turn' : '') + '</p>' +
+        '<p>Initiative ' + (c.initiative === null || c.initiative === undefined ? "-" : c.initiative) + ' · HP ' + escapeHtml(hp) + (down ? ' · <strong>Down</strong>' : '') + '</p>' +
+        (c.note ? '<p class="meta">' + escapeHtml(c.note) + '</p>' : '') +
+        '</div>';
+    }).join("");
+  }
+  function renderDmRecentLog(entries) {
+    var el = $("dm-recent-log");
+    if (!el) return;
+    if (!entries || !entries.length) { el.innerHTML = '<p class="empty">No log entries yet.</p>'; return; }
+    el.innerHTML = entries.map(function (entry) {
+      return '<div class="card"><p class="meta">' + escapeHtml(fmtTime(entry.created_at)) + '</p>' +
+        '<p class="title">' + escapeHtml(entry.title) + '</p>' +
+        '<p>' + escapeHtml(truncateText(entry.body || "", 280)) + '</p></div>';
+    }).join("");
+  }
+  async function loadDmScreen() {
+    if (!isActingDm()) return;
+    if (!configured || !currentCampaign) return;
+    loadDmAiChat();
+    renderDmAiChat();
+    await refreshDmScreen();
+  }
+  // The data half of the DM screen, without the chat: re-runs when a
+  // character change or a battle turn lands (see the pollers), so the
+  // party HP and the battle stay fresh while the DM is looking.
+  async function refreshDmScreen() {
+    var dmView = $("home-dm-view");
+    if (!dmView || dmView.classList.contains("hidden")) return;
+    if (!isActingDm() || !configured || !currentCampaign) return;
+    var cRes = await db.from("characters").select("*").eq("campaign_id", campaignId());
+    var chars = (!cRes.error && cRes.data) ? cRes.data : [];
+    dmScreenData.chars = chars;
+    // The mode follows the host's chosen role (v257). Derive it from
+    // these fresh rows; if the role changed and we are no longer the
+    // DM, fall back to the player Home.
+    applyDerivedMode(chars);
+    if (!isActingDm()) { loadHomeOverview(); return; }
+    renderDmPartyStatus(chars);
+    var qRes = await db.from("quests").select("*").eq("campaign_id", campaignId()).order("created_at", { ascending: false });
+    var quests = (!qRes.error && qRes.data) ? qRes.data : [];
+    dmScreenData.quests = quests;
+    var lRes = await db.from("log_entries").select("id, title, body, created_at").eq("campaign_id", campaignId()).order("created_at", { ascending: false }).limit(5);
+    var logs = (!lRes.error && lRes.data) ? lRes.data : [];
+    dmScreenData.latestLog = logs.length ? logs[0] : null;
+    renderDmQuestState(quests, dmScreenData.latestLog);
+    renderDmRecentLog(logs);
+    var bRes = await db.from("combatants").select("*").eq("campaign_id", campaignId()).order("initiative", { ascending: false }).order("created_at", { ascending: true }).order("id", { ascending: true });
+    var bsRes = await db.from("battle_state").select("current_combatant_id, round").eq("campaign_id", campaignId()).single();
+    renderDmBattle((!bRes.error && bRes.data) ? bRes.data : [], (!bsRes.error && bsRes.data) ? bsRes.data : null);
   }
 
   // What is going on, in a glance: where the party is, the situation,
@@ -10856,7 +11086,7 @@
       if (row.created_at && row.created_at > charChangeLastSeen) charChangeLastSeen = row.created_at;
       if (playCharChangeRow(row)) fresh = true;
     });
-    if (fresh) { loadCharacters(); loadHomeParty(); }
+    if (fresh) { loadCharacters(); loadHomeParty(); refreshDmScreen(); }
   }
 
   // Battle-state poll (v231). The turn highlight has no live-feed
@@ -10889,6 +11119,7 @@
     if (key === battleStatePollKey) return;
     battleStatePollKey = key;
     loadCombatants();
+    refreshDmScreen(); // DM screen: battle section stays fresh
   }
 
   // My character's row id in this campaign, or null. The targeted
@@ -16318,6 +16549,18 @@
     });
     var homeBackBtn = $("home-back-profile-btn");
     if (homeBackBtn) homeBackBtn.addEventListener("click", function () { setHomeView("profile"); loadHomeOverview(); });
+    // DM screen (v257): back to the profile view, open the DM controls
+    // panel, and the private AI chat form.
+    var dmBackBtn = $("dm-back-profile-btn");
+    if (dmBackBtn) dmBackBtn.addEventListener("click", function () { setHomeView("profile"); loadHomeOverview(); });
+    var dmOpenBtn = $("dm-open-controls-btn");
+    if (dmOpenBtn) dmOpenBtn.addEventListener("click", function () {
+      var panel = $("dm-panel");
+      var floatBtn = $("dm-btn");
+      if (panel && panel.classList.contains("hidden") && floatBtn) floatBtn.click();
+    });
+    var dmAiForm = $("dm-ai-form");
+    if (dmAiForm) dmAiForm.addEventListener("submit", sendDmAiChat);
     var profileForm = $("profile-form");
     if (profileForm) profileForm.addEventListener("submit", saveProfile);
     wireLookingForPicker();

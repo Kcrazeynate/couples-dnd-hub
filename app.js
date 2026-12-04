@@ -4541,7 +4541,7 @@
     { key: "start_level", label: "Starting level", type: "number", group: "basics", min: 1, max: 20 },
     { key: "setting", label: "Setting / world", type: "text", group: "basics" },
     { key: "tone", label: "Tone and genre", type: "text", group: "basics", hint: "For example heroic, gritty, horror, comedic, mystery." },
-    { key: "length", label: "Estimated length", type: "text", group: "basics", hint: "For example one-shot, 3 sessions, 6+ sessions." },
+    { key: "length", label: "Estimated length", type: "select", group: "basics", options: [["", "No length picked yet"], ["One-shot", "One-shot"], ["Short campaign", "Short campaign"], ["Long campaign", "Long campaign"], ["Epic", "Epic"]], hint: "How long the adventure runs. The AI draft scales to this length." },
     { key: "structure", label: "Structure", type: "select", group: "basics", options: [["", "No structure picked yet"], ["five-room", "Five-room dungeon"], ["three-act", "Three-act"], ["node-based", "Node-based"], ["lazy-dm", "Lazy DM"], ["dmg-2024", "2024 DMG"]] },
     { key: "status", label: "Status", type: "select", group: "basics", options: [["draft", "Draft"], ["ready", "Ready to run"]] },
     { key: "hook", label: "Hook", type: "textarea", group: "story" },
@@ -4872,7 +4872,7 @@
     start_level: "The level the party should be when the adventure begins. The opening encounters are built for this level.",
     setting: "Where the adventure takes place. A town, a region, a dungeon, or a whole world, in a few words.",
     tone: "How the adventure feels to play. Heroic, gritty, horror, comedic, mystery, or a mix of your own.",
-    length: "How long the adventure takes to play. A one-shot is a single session, and a longer adventure runs 3 sessions, 6 sessions, or more.",
+    length: "How long the adventure runs. Pick one-shot, short campaign, long campaign, or epic; the AI draft scales the adventure to the length you pick. A length typed in before the picker existed is kept as-is until you change it.",
     structure: "The shape the adventure is built around. Five-room dungeon is five linked scenes. Three-act is setup, confrontation, and resolution. Node-based lets the party tackle connected locations in any order. Lazy DM is light prep built on secrets and clues. 2024 DMG follows the structure guidance in the 2024 Dungeon Master's Guide.",
     status: "Draft means you are still writing it. Ready to run means it is finished and can be started as a campaign.",
     hook: "The opening moment that pulls the party into the adventure. A cry for help, a strange discovery, a job offer, or a threat they cannot ignore.",
@@ -4990,7 +4990,15 @@
     if (f.type === "textarea") {
       html += '<textarea id="story-f-' + f.key + '" rows="3">' + escapeHtml(val) + '</textarea>';
     } else if (f.type === "select") {
-      html += '<select id="story-f-' + f.key + '">' + f.options.map(function (o) {
+      var opts = f.options.slice();
+      // A stored value from before the options existed (a free-text
+      // length like "6+ sessions") stays selectable, so opening and
+      // saving the story does not silently replace it with the first
+      // option. (v257, length picker.)
+      if (val !== "" && !opts.some(function (o) { return String(o[0]) === String(val); })) {
+        opts.unshift([val, val]);
+      }
+      html += '<select id="story-f-' + f.key + '">' + opts.map(function (o) {
         return '<option value="' + escapeHtml(o[0]) + '"' + (String(val) === String(o[0]) ? " selected" : "") + '>' + escapeHtml(o[1]) + '</option>';
       }).join("") + '</select>';
     } else if (f.type === "number") {
@@ -7266,7 +7274,7 @@
     ].join("\n");
   }
 
-  function storyAiDraftPrompt(premise, villain, setting, levelMin, levelMax, partySize) {
+  function storyAiDraftPrompt(premise, villain, setting, levelMin, levelMax, partySize, length, startLevel) {
     var lines = [
       "You are helping write a fifth-edition Dungeons & Dragons adventure using the 2024 rules.",
       "Output JSON only, no prose outside the JSON object.",
@@ -7279,6 +7287,13 @@
     ];
     if (levelMin || levelMax) lines.push("Level range: " + (levelMin || "?") + " to " + (levelMax || "?") + ".");
     if (partySize) lines.push("Party size: " + partySize + ".");
+    if (length) lines.push("Length: " + length + ". Scale the adventure to this length: a one-shot is a single session with one tight arc; a short campaign runs a few sessions; a long campaign runs many sessions with more leads, more twists, more quests, more NPCs, and more locations; an epic is a long multi-arc campaign. The minimums above (three leads, two twists, and the rest) still apply at every length; longer lengths add more of each, they do not replace them.");
+    if (startLevel) {
+      var scaleLine = "The party starts at level " + startLevel + ". Start encounter difficulty at the starting level and scale it up as the story progresses";
+      if (levelMax) scaleLine += " toward level " + levelMax + ", so the challenge rating (CR) ramps from the start level to the end level: early encounters suit level " + startLevel + " and late encounters suit level " + levelMax;
+      scaleLine += ".";
+      lines.push(scaleLine);
+    }
     lines.push("Output: { \"fields\": { ...columns and lists... }, \"visibility\": { ... }, \"uncertain\": [\"...\"] }.");
     return lines.join("\n");
   }
@@ -7417,7 +7432,7 @@
       renderStoryEditor();
       return;
     }
-    var prompt = storyAiDraftPrompt(premise, villain, setting, currentStory.level_min, currentStory.level_max, currentStory.party_size);
+    var prompt = storyAiDraftPrompt(premise, villain, setting, currentStory.level_min, currentStory.level_max, currentStory.party_size, currentStory.length, currentStory.start_level);
     await loadAiConnection();
     if (!aiKeyAvailable()) {
       storyAiShowFallback("draft", prompt);

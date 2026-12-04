@@ -966,8 +966,8 @@ header .subtitle {
   font-weight: 700;
 }
 
-/* Hub modes: View, Interact, Dungeon Master. View hides every input
-   (anything tagged data-mode), Interact hides only the DM-only inputs.
+/* Hub modes: View, Player, Dungeon Master. View hides every input
+   (anything tagged data-mode), Player hides only the DM-only inputs.
    The !important is needed because the edit-list rules (for example
    #tab-npcs.editing .actions) outrank a plain body-class selector. */
 body.mode-view [data-mode="interact"],
@@ -975,7 +975,7 @@ body.mode-view [data-mode="dm"] {
   display: none !important;
 }
 
-body.mode-interact [data-mode="dm"] {
+body.mode-player [data-mode="dm"] {
   display: none !important;
 }
 

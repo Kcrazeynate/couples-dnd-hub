@@ -984,6 +984,9 @@
       return;
     }
     setActiveCampaign(res.data);
+    // A campaign was just started with this party: check for the
+    // "first campaign created" and "first campaign DM'd" achievements.
+    await noteAchievements();
     // The host's role in this campaign (v257), picked when starting
     // it. Saved before the switch, so the mode derives from the
     // pick, not from ownership.
@@ -2053,6 +2056,10 @@
     if (res.error || !res.data) return null;
     var ins = await db.from("campaign_members").insert({ campaign_id: res.data.id, user_id: currentUser.id, role: "owner" });
     if (ins.error) return null;
+    // A campaign was just created: check for the "first campaign
+    // created" and "first campaign DM'd" achievements before the
+    // caller navigates or reloads.
+    await noteAchievements();
     // Visibility and the campaign password have no columns yet (they
     // land with the campaign-password migration). Record them on this
     // device as the host's intent until then; they are not enforced.
@@ -2594,6 +2601,31 @@
     if (codeEl) { codeEl.disabled = false; codeEl.value = info.code || ""; }
     if (pubEl) { pubEl.disabled = false; pubEl.value = info.isPublic ? "public" : "private"; }
     if (saveBtn) saveBtn.disabled = false;
+    // Invite a friend (Profile + Friends, 2026-12-04): the DM picks
+    // a friend and sends them an invite to this campaign. They
+    // answer it in Notifications.
+    var friendBlock = $("campaign-invite-friend");
+    var friendSel = $("campaign-invite-friend-select");
+    var friendBtn = $("campaign-invite-friend-btn");
+    var friendNote = $("campaign-invite-friend-note");
+    if (friendBlock) friendBlock.classList.remove("hidden");
+    if (friendSel) {
+      var fr2;
+      try { fr2 = await db.from("friendships").select("friend_id").eq("user_id", currentUser.id); } catch (e) { fr2 = { error: e }; }
+      var fids = (!fr2.error && fr2.data) ? fr2.data.map(function (r) { return r.friend_id; }) : [];
+      if (fids.length) {
+        await loadProfileNames(fids);
+        friendSel.innerHTML = fids.map(function (id) {
+          return '<option value="' + escapeHtml(id) + '">' + escapeHtml(profileName(id)) + '</option>';
+        }).join("");
+        if (friendBtn) friendBtn.disabled = false;
+        if (friendNote) friendNote.textContent = "";
+      } else {
+        friendSel.innerHTML = "";
+        if (friendBtn) friendBtn.disabled = true;
+        if (friendNote) friendNote.textContent = "You have no friends yet. Add some from the Friends tab on your profile.";
+      }
+    }
   }
 
   // Save the invite settings for the current campaign: the join code
@@ -3252,17 +3284,60 @@
     try { sessionStorage.setItem(HOME_VIEW_KEY, view); } catch (e) {}
   }
 
+  // Viewing another player's profile (Profile + Friends, 2026-12-04):
+  // viewedProfileId is null for your own profile, or the user id of
+  // the profile you opened from a friend. Anyone can see the
+  // scorecard tabs; only your own profile shows the edit form, the
+  // vault, campaigns, Friends, and Notifications.
+  var viewedProfileId = null;
+
   function showProfilePanel(name) {
+    // A profile you are only viewing has no Friends or Notifications
+    // tab, so any of those falls back to the scorecard.
+    if (viewedProfileId && name !== "profile") name = "profile";
     activeProfilePanel = name;
-    document.querySelectorAll(".profile-tab").forEach(function (b) {
+    document.querySelectorAll(".profile-tab[data-profile-tab]").forEach(function (b) {
       b.classList.toggle("active", b.dataset.profileTab === name);
     });
     document.querySelectorAll(".profile-panel").forEach(function (p) {
       p.classList.toggle("hidden", p.id !== "profile-panel-" + name);
     });
-    if (name === "profile") { loadProfileForm(); loadProfileRecord(); }
+    if (name === "profile") { renderProfileViewMode(); if (!viewedProfileId) loadProfileForm(); loadProfileRecord(); }
     if (name === "vault") loadVaultList();
     if (name === "campaigns") loadProfileCampaigns();
+    if (name === "friends") loadFriendsTab();
+    if (name === "notifications") loadNotifications();
+    if (name === "profile" || name === "friends" || name === "notifications") refreshNotificationBadge();
+  }
+
+  // Open another player's profile by user id, or come back to your
+  // own. The scorecard is public; the form and the Friends and
+  // Notifications tabs are yours only.
+  function viewProfile(userId) {
+    if (!userId || (currentUser && userId === currentUser.id)) { viewOwnProfile(); return; }
+    viewedProfileId = userId;
+    setHomeView("profile");
+    loadHomeOverview();
+  }
+
+  function viewOwnProfile() {
+    viewedProfileId = null;
+    setHomeView("profile");
+    loadHomeOverview();
+  }
+
+  function renderProfileViewMode() {
+    var viewing = !!viewedProfileId;
+    var form = $("profile-form");
+    if (form) form.classList.toggle("hidden", viewing);
+    var other = $("profile-other-header");
+    if (other) other.classList.toggle("hidden", !viewing);
+    var row = $("profile-viewing-row");
+    if (row) row.classList.toggle("hidden", !viewing);
+    document.querySelectorAll(".profile-tab[data-profile-tab]").forEach(function (b) {
+      if (b.dataset.profileTab === "profile") return;
+      b.classList.toggle("hidden", viewing);
+    });
   }
 
   function defaultDisplayName() {
@@ -3481,25 +3556,181 @@
     if (status) status.textContent = "Saved.";
   }
 
+  // Game record (Profile + Friends, 2026-12-04): the scorecard for
+  // the profile being viewed, your own or another player's. One RPC
+  // read returns all four tabs, because characters and campaign
+  // rosters are only readable for campaigns you are in, so the app
+  // cannot build another player's scorecard from direct reads. The
+  // achievement check runs first, so progress earned before this
+  // feature (or since the last visit) lands on the tab.
+  var scorecardData = null;
+
   async function loadProfileRecord() {
-    var box = $("profile-record");
-    if (!box || !currentUser) return;
-    var campaigns = myMemberships.length;
-    var chars = 0;
-    var top = 0;
+    if (!currentUser) return;
+    var target = viewedProfileId || currentUser.id;
+    try { await db.rpc("check_achievements"); } catch (e) {}
+    var res;
     try {
-      var res = await db.from("characters").select("level").eq("user_id", currentUser.id);
-      var rows = (!res.error && res.data) ? res.data : [];
-      chars = rows.length;
-      rows.forEach(function (c) {
-        if (c.level !== null && c.level !== undefined && c.level > top) top = c.level;
+      res = await db.rpc("get_profile_scorecard", { p_user_id: target });
+    } catch (e) { res = { error: e }; }
+    if (res.error || !res.data) {
+      ["achievements", "completed", "levels", "characters"].forEach(function (n) {
+        var box = $("scorecard-" + n);
+        if (box) box.innerHTML = '<p class="empty">Could not load the game record. The database update has not run yet.</p>';
       });
+      return;
+    }
+    scorecardData = res.data;
+    if (viewedProfileId) {
+      var nameEl = $("home-profile-name");
+      if (nameEl) nameEl.textContent = scorecardData.display_name || "Profile";
+      var otherName = $("profile-other-name");
+      if (otherName) otherName.textContent = scorecardData.display_name || "Player";
+      var otherBio = $("profile-other-bio");
+      if (otherBio) otherBio.textContent = scorecardData.bio || "";
+    }
+    renderScorecardAchievements();
+    renderScorecardCompleted();
+    renderScorecardLevels();
+    renderScorecardCharacters();
+  }
+
+  var activeScorecardTab = "achievements";
+  function showScorecardTab(name) {
+    activeScorecardTab = name;
+    document.querySelectorAll(".scorecard-tab").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.scorecardTab === name);
+    });
+    document.querySelectorAll(".scorecard-panel").forEach(function (p) {
+      p.classList.toggle("hidden", p.id !== "scorecard-panel-" + name);
+    });
+  }
+
+  // Achievements starter set (Nathan, 2026-12-04). Tiered keys award
+  // at 1, then every 5 up to 100; the two play keys are single-tier.
+  var ACHIEVEMENT_TIERS = [1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
+  var ACHIEVEMENT_DEFS = [
+    { key: "campaign_created", name: "Campaign Creator", unit: "campaigns created" },
+    { key: "campaign_completed", name: "Campaign Completer", unit: "campaigns completed" },
+    { key: "campaign_dm", name: "Dungeon Master", unit: "campaigns DM'd" },
+    { key: "friends", name: "Friend Maker", unit: "friends" },
+    { key: "played_with_friend", name: "Playing with Friends", unit: "played in a campaign with a friend" },
+    { key: "played_full_party_friends", name: "Full Party of Friends", unit: "played in a campaign where every other member is a friend" }
+  ];
+
+  function achievementTierLabel(def, tier) {
+    if (tier === 1) {
+      if (def.key === "campaign_created") return "First campaign created";
+      if (def.key === "campaign_completed") return "First campaign completed";
+      if (def.key === "campaign_dm") return "First campaign DM'd";
+      if (def.key === "friends") return "First friend";
+      return def.name;
+    }
+    return tier + " " + def.unit;
+  }
+
+  // Progress counts for the Achievements tab. Only your own counts
+  // are computable here; another player's tab shows what they earned
+  // and what is still locked, without numbers.
+  async function scorecardProgress() {
+    var counts = { campaign_created: 0, campaign_completed: 0, campaign_dm: 0, friends: 0 };
+    if (!currentUser) return counts;
+    myCampaigns.forEach(function (c) {
+      if (c.owner_id === currentUser.id) counts.campaign_created++;
+      if (c.owner_id === currentUser.id || (c.party_id && isPartyDm(c.party_id))) counts.campaign_dm++;
+    });
+    if (scorecardData) counts.campaign_completed = (scorecardData.completed_campaigns || []).length;
+    try {
+      var res = await db.from("friendships").select("friend_id").eq("user_id", currentUser.id);
+      if (!res.error && res.data) counts.friends = res.data.length;
     } catch (e) {}
-    box.innerHTML = '<div class="card">' +
-      '<p><strong>Campaigns:</strong> ' + campaigns + '</p>' +
-      '<p><strong>Characters:</strong> ' + chars + '</p>' +
-      '<p><strong>Highest level:</strong> ' + (top || "-") + '</p>' +
-      '</div>';
+    return counts;
+  }
+
+  async function renderScorecardAchievements() {
+    var box = $("scorecard-achievements");
+    if (!box || !scorecardData) return;
+    var earned = {};
+    (scorecardData.achievements || []).forEach(function (a) {
+      (earned[a.key] = earned[a.key] || []).push(a.tier);
+    });
+    var own = !viewedProfileId;
+    var counts = own ? await scorecardProgress() : null;
+    box.innerHTML = ACHIEVEMENT_DEFS.map(function (def) {
+      var tiers = (earned[def.key] || []).slice().sort(function (a, b) { return a - b; });
+      var tiered = def.key !== "played_with_friend" && def.key !== "played_full_party_friends";
+      var allTiers = tiered ? ACHIEVEMENT_TIERS : [1];
+      var next = null;
+      allTiers.forEach(function (t) { if (next === null && tiers.indexOf(t) === -1) next = t; });
+      var earnedHtml = tiers.length
+        ? tiers.map(function (t) { return '<span class="ach-badge">' + escapeHtml(achievementTierLabel(def, t)) + '</span>'; }).join(" ")
+        : '<span class="meta">Not earned yet</span>';
+      var nextHtml = next === null
+        ? '<span class="meta">All tiers earned</span>'
+        : '<span class="meta">Next: ' + escapeHtml(achievementTierLabel(def, next)) + '</span>';
+      var progressHtml = "";
+      if (own && counts && tiered && next !== null) {
+        progressHtml = ' <span class="meta">' + counts[def.key] + ' / ' + next + '</span>';
+      }
+      return '<div class="card"><p class="title">' + escapeHtml(def.name) + '</p>' +
+        '<p>' + escapeHtml(def.unit) + '</p>' +
+        '<p>' + earnedHtml + '</p>' +
+        '<p>' + nextHtml + progressHtml + '</p></div>';
+    }).join("");
+  }
+
+  function renderScorecardCompleted() {
+    var box = $("scorecard-completed");
+    if (!box || !scorecardData) return;
+    var rows = scorecardData.completed_campaigns || [];
+    if (!rows.length) { box.innerHTML = '<p class="empty">No completed campaigns yet.</p>'; return; }
+    box.innerHTML = rows.map(function (c) {
+      var when = c.completed_at ? new Date(c.completed_at).toLocaleDateString() : "";
+      return '<div class="card"><p class="title">' + escapeHtml(c.name || "Unnamed campaign") + '</p>' +
+        (when ? '<p class="meta">Completed ' + escapeHtml(when) + '</p>' : '') + '</div>';
+    }).join("");
+  }
+
+  function renderScorecardLevels() {
+    var box = $("scorecard-levels");
+    if (!box || !scorecardData) return;
+    var chars = (scorecardData.characters || []).slice().sort(function (a, b) { return (b.level || 0) - (a.level || 0); });
+    var top = scorecardData.highest_level;
+    var html = '<div class="card"><p><strong>Highest level:</strong> ' + (top === null || top === undefined ? "-" : top) + '</p></div>';
+    if (!chars.length) { box.innerHTML = html + '<p class="empty">No characters yet.</p>'; return; }
+    html += chars.map(function (c) {
+      return '<div class="card"><p class="title">' + escapeHtml(c.name || "Unnamed") + '</p>' +
+        '<p class="meta">' + escapeHtml([c.race, c.class].filter(Boolean).join(" ")) + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + '</p></div>';
+    }).join("");
+    box.innerHTML = html;
+  }
+
+  function renderScorecardCharacters() {
+    var box = $("scorecard-characters");
+    if (!box || !scorecardData) return;
+    var rows = scorecardData.characters || [];
+    if (!rows.length) { box.innerHTML = '<p class="empty">No characters yet.</p>'; return; }
+    box.innerHTML = rows.map(function (c) {
+      var where = c.campaign_name ? escapeHtml(c.campaign_name) : "Vault";
+      return '<div class="card"><p class="title">' + escapeHtml(c.name || "Unnamed") + '</p>' +
+        '<p class="meta">' + escapeHtml([c.race, c.class].filter(Boolean).join(" ")) + ' - Level ' + (c.level === null || c.level === undefined ? "-" : c.level) + ' - ' + where + '</p>' +
+        '<div class="actions"><button type="button" data-scorecard-sheet="' + escapeHtml(c.id) + '">Full sheet</button></div></div>';
+    }).join("");
+    box.querySelectorAll("[data-scorecard-sheet]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openScorecardSheet(btn.dataset.scorecardSheet); });
+    });
+  }
+
+  async function openScorecardSheet(charId) {
+    var res;
+    try {
+      res = await db.from("characters").select("*").eq("id", charId).single();
+    } catch (e) { res = { error: e }; }
+    if (res.error || !res.data) {
+      appAlert("That character sheet is only visible inside its campaign.");
+      return;
+    }
+    openVaultSheet(res.data);
   }
 
   async function loadVaultList() {
@@ -3711,6 +3942,270 @@
         leaveCampaignFlow(btn.dataset.profileLeave);
       });
     });
+  }
+
+  // Achievements (Profile + Friends, 2026-12-04): check_achievements
+  // awards anything newly earned for the caller, idempotently.
+  // Fire-and-forget, so an achievements failure never breaks the
+  // thing the player was actually doing. Awaited at the hook points
+  // below, so it lands before any navigation or reload.
+  async function noteAchievements() {
+    if (!configured || !currentUser) return;
+    try { await db.rpc("check_achievements"); } catch (e) {}
+  }
+
+  // Friends tab (Profile + Friends, 2026-12-04). Your own profile
+  // only. Search finds players by gamer tag; a request goes out and
+  // the other player answers it in Notifications. Friends can be
+  // invited to a campaign you host, and unfriended here.
+  var friendsCache = [];
+  var friendsLoaded = false;
+
+  async function loadFriendsTab() {
+    var list = $("friends-list");
+    if (!list || !currentUser) return;
+    list.innerHTML = '<p class="empty">Loading...</p>';
+    var res;
+    try {
+      res = await db.from("friendships").select("friend_id").eq("user_id", currentUser.id).order("created_at", { ascending: true });
+    } catch (e) { res = { error: e }; }
+    if (res.error) {
+      list.innerHTML = '<p class="empty">Could not load friends. The database update has not run yet.</p>';
+      return;
+    }
+    var ids = (res.data || []).map(function (r) { return r.friend_id; });
+    friendsCache = [];
+    if (ids.length) {
+      await loadProfileNames(ids);
+      var profs;
+      try {
+        profs = await db.from("profiles").select("user_id, display_name").in("user_id", ids);
+      } catch (e) { profs = { error: e }; }
+      if (!profs.error && profs.data) friendsCache = profs.data;
+    }
+    friendsLoaded = true;
+    renderFriendsList();
+  }
+
+  function renderFriendsList() {
+    var list = $("friends-list");
+    if (!list) return;
+    if (!friendsCache.length) {
+      list.innerHTML = '<p class="empty">No friends yet. Search for a gamer tag above to send a friend request.</p>';
+      return;
+    }
+    var hostCampaigns = myCampaigns.filter(function (c) {
+      return c.owner_id === currentUser.id || (c.party_id && isPartyDm(c.party_id));
+    });
+    list.innerHTML = friendsCache.map(function (f) {
+      var invite = hostCampaigns.length
+        ? '<div class="row"><select data-friend-invite-campaign="' + escapeHtml(f.user_id) + '">' +
+            hostCampaigns.map(function (c) { return '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(c.name) + '</option>'; }).join("") +
+          '</select><button type="button" data-friend-invite="' + escapeHtml(f.user_id) + '">Invite to campaign</button></div>'
+        : '<p class="hint">You host no campaigns yet, so there is nothing to invite them to.</p>';
+      return '<div class="card"><p class="title">' + escapeHtml(f.display_name || "Player") + '</p>' +
+        '<div class="actions"><button type="button" data-friend-view="' + escapeHtml(f.user_id) + '">View profile</button>' +
+        '<button type="button" data-friend-remove="' + escapeHtml(f.user_id) + '">Unfriend</button></div>' +
+        invite + '</div>';
+    }).join("");
+    list.querySelectorAll("[data-friend-view]").forEach(function (btn) {
+      btn.addEventListener("click", function () { viewProfile(btn.dataset.friendView); });
+    });
+    list.querySelectorAll("[data-friend-remove]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        if (!(await appConfirm("Unfriend " + profileName(btn.dataset.friendRemove) + "? They will not be told."))) return;
+        await removeFriend(btn.dataset.friendRemove);
+      });
+    });
+    list.querySelectorAll("[data-friend-invite]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        var sel = list.querySelector('[data-friend-invite-campaign="' + btn.dataset.friendInvite + '"]');
+        if (!sel || !sel.value) return;
+        if (await sendCampaignInvite(sel.value, btn.dataset.friendInvite)) {
+          appAlert("Invite sent. They will find it in Notifications.");
+        }
+      });
+    });
+  }
+
+  async function searchFriends() {
+    var input = $("friends-search");
+    var box = $("friends-search-results");
+    if (!input || !box || !currentUser) return;
+    var q = (input.value || "").trim();
+    if (q.length < 2) { box.innerHTML = '<p class="empty">Type at least 2 characters of a gamer tag.</p>'; return; }
+    // The relationship buttons need the friends list loaded first,
+    // or an existing friend would wrongly offer a new request.
+    if (!friendsLoaded) await loadFriendsTab();
+    box.innerHTML = '<p class="empty">Searching...</p>';
+    var res;
+    try {
+      // Friend search goes through the RPC, not a direct profiles
+      // read, so a signed-in user cannot list every profile. The
+      // RPC escapes % and _ and caps the results at 10.
+      res = await db.rpc("search_profiles_by_tag", { p_query: q });
+    } catch (e) { res = { error: e }; }
+    if (res.error) { box.innerHTML = '<p class="empty">Search is not available right now.</p>'; return; }
+    var rows = (res.data || []).filter(function (r) { return r.user_id !== currentUser.id; });
+    if (!rows.length) { box.innerHTML = '<p class="empty">No players found for that gamer tag.</p>'; return; }
+    var friendIds = {};
+    friendsCache.forEach(function (f) { friendIds[f.user_id] = true; });
+    var pendingOut = {};
+    var pendingIn = {};
+    try {
+      // RLS only returns rows you are part of, so this is your
+      // pending requests in both directions.
+      var pr = await db.from("friend_requests").select("from_user_id, to_user_id").eq("status", "pending");
+      (pr.data || []).forEach(function (r) {
+        if (r.from_user_id === currentUser.id) pendingOut[r.to_user_id] = true;
+        if (r.to_user_id === currentUser.id) pendingIn[r.from_user_id] = true;
+      });
+    } catch (e) {}
+    box.innerHTML = rows.map(function (r) {
+      var state;
+      if (friendIds[r.user_id]) state = '<span class="meta">Already friends</span>';
+      else if (pendingOut[r.user_id]) state = '<span class="meta">Request sent</span>';
+      else if (pendingIn[r.user_id]) state = '<span class="meta">They sent you a request — answer it in Notifications</span>';
+      else state = '<button type="button" data-friend-request="' + escapeHtml(r.user_id) + '">Send friend request</button>';
+      return '<div class="card"><p class="title">' + escapeHtml(r.display_name || "Player") + '</p><div class="actions">' + state + '</div></div>';
+    }).join("");
+    box.querySelectorAll("[data-friend-request]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        await sendFriendRequest(btn.dataset.friendRequest);
+      });
+    });
+  }
+
+  async function sendFriendRequest(userId) {
+    var res;
+    try { res = await db.rpc("send_friend_request", { p_to_user_id: userId }); }
+    catch (e) { res = { error: e }; }
+    if (res.error) {
+      // Two people sending each other a request at the same time
+      // hits the least/greatest unique index (23505). Say so
+      // plainly instead of showing a raw error.
+      if (res.error.code === "23505") {
+        appAlert("There's already a pending friend request between you.");
+        return;
+      }
+      appAlert("Could not send the friend request: " + (res.error.message || "try again."));
+      return;
+    }
+    await searchFriends();
+  }
+
+  async function removeFriend(userId) {
+    var res;
+    try { res = await db.rpc("remove_friend", { p_friend_id: userId }); }
+    catch (e) { res = { error: e }; }
+    if (res.error) { appAlert("Could not unfriend: " + (res.error.message || "try again.")); return; }
+    await loadFriendsTab();
+  }
+
+  async function sendCampaignInvite(campaignId, userId) {
+    var res;
+    try { res = await db.rpc("send_campaign_invite", { p_campaign_id: campaignId, p_to_user_id: userId }); }
+    catch (e) { res = { error: e }; }
+    if (res.error) {
+      // Two hosts inviting the same player to the same campaign at
+      // the same time hit the campaign_invites_one_pending unique
+      // index (23505). Say so plainly instead of showing a raw
+      // error.
+      if (res.error.code === "23505") {
+        appAlert("That player already has a pending invite to this campaign.");
+        return false;
+      }
+      appAlert("Could not send the invite: " + (res.error.message || "try again."));
+      return false;
+    }
+    return true;
+  }
+
+  // Notifications (Profile + Friends, 2026-12-04): pending friend
+  // requests and campaign invites addressed to you, each with
+  // Accept / Decline. There is no notifications table; this reads
+  // the pending rows of the two request tables. The badge on the
+  // Notifications tab shows the count while anything waits.
+  async function loadNotifications() {
+    var list = $("notifications-list");
+    if (!list || !currentUser) return;
+    list.innerHTML = '<p class="empty">Loading...</p>';
+    var fr = { data: [] };
+    var ci = { data: [] };
+    try { fr = await db.from("friend_requests").select("id, from_user_id, created_at").eq("to_user_id", currentUser.id).eq("status", "pending").order("created_at", { ascending: false }); } catch (e) {}
+    try { ci = await db.from("campaign_invites").select("id, campaign_id, campaign_name, from_user_id, created_at").eq("to_user_id", currentUser.id).eq("status", "pending").order("created_at", { ascending: false }); } catch (e) {}
+    var reqs = (!fr.error && fr.data) ? fr.data : [];
+    var invs = (!ci.error && ci.data) ? ci.data : [];
+    if (!reqs.length && !invs.length) {
+      list.innerHTML = '<p class="empty">Nothing waiting. Friend requests and campaign invites will show up here.</p>';
+      refreshNotificationBadge();
+      return;
+    }
+    var ids = [];
+    reqs.forEach(function (r) { ids.push(r.from_user_id); });
+    invs.forEach(function (v) { ids.push(v.from_user_id); });
+    await loadProfileNames(ids);
+    var campNames = {};
+    if (invs.length) {
+      // The invite carries the campaign name (a private campaign
+      // cannot be read by someone not in it yet), with the live
+      // name as a fallback for campaigns you are already in.
+      invs.forEach(function (v) { if (v.campaign_name) campNames[v.campaign_id] = v.campaign_name; });
+      myCampaigns.forEach(function (c) { if (!campNames[c.id]) campNames[c.id] = c.name; });
+    }
+    var html = reqs.map(function (r) {
+      return '<div class="card"><p class="title">Friend request from ' + escapeHtml(profileName(r.from_user_id)) + '</p>' +
+        '<div class="actions"><button type="button" data-notif-accept-friend="' + escapeHtml(r.id) + '">Accept</button>' +
+        '<button type="button" data-notif-decline-friend="' + escapeHtml(r.id) + '">Decline</button></div></div>';
+    }).join("");
+    html += invs.map(function (v) {
+      return '<div class="card"><p class="title">Campaign invite: ' + escapeHtml(campNames[v.campaign_id] || "A campaign") + '</p>' +
+        '<p class="meta">From ' + escapeHtml(profileName(v.from_user_id)) + ' — accepting puts you in the campaign and its party. Your character still needs the DM to approve it.</p>' +
+        '<div class="actions"><button type="button" data-notif-accept-invite="' + escapeHtml(v.id) + '">Accept</button>' +
+        '<button type="button" data-notif-decline-invite="' + escapeHtml(v.id) + '">Decline</button></div></div>';
+    }).join("");
+    list.innerHTML = html;
+    list.querySelectorAll("[data-notif-accept-friend]").forEach(function (btn) {
+      btn.addEventListener("click", function () { respondNotification("friend", btn.dataset.notifAcceptFriend, true); });
+    });
+    list.querySelectorAll("[data-notif-decline-friend]").forEach(function (btn) {
+      btn.addEventListener("click", function () { respondNotification("friend", btn.dataset.notifDeclineFriend, false); });
+    });
+    list.querySelectorAll("[data-notif-accept-invite]").forEach(function (btn) {
+      btn.addEventListener("click", function () { respondNotification("invite", btn.dataset.notifAcceptInvite, true); });
+    });
+    list.querySelectorAll("[data-notif-decline-invite]").forEach(function (btn) {
+      btn.addEventListener("click", function () { respondNotification("invite", btn.dataset.notifDeclineInvite, false); });
+    });
+    refreshNotificationBadge();
+  }
+
+  async function respondNotification(kind, id, accept) {
+    var fn = kind === "friend" ? "respond_friend_request" : "respond_campaign_invite";
+    var arg = kind === "friend" ? { p_request_id: id, p_accept: accept } : { p_invite_id: id, p_accept: accept };
+    var res;
+    try { res = await db.rpc(fn, arg); } catch (e) { res = { error: e }; }
+    if (res.error) {
+      appAlert("Could not answer that: " + (res.error.message || "try again."));
+      return;
+    }
+    if (accept) await noteAchievements();
+    await loadNotifications();
+    if (kind === "friend") await loadFriendsTab();
+  }
+
+  async function refreshNotificationBadge() {
+    var badge = $("notifications-badge");
+    if (!badge || !currentUser) return;
+    var count = 0;
+    try {
+      var fr = await db.from("friend_requests").select("id").eq("to_user_id", currentUser.id).eq("status", "pending");
+      if (!fr.error && fr.data) count += fr.data.length;
+      var ci = await db.from("campaign_invites").select("id").eq("to_user_id", currentUser.id).eq("status", "pending");
+      if (!ci.error && ci.data) count += ci.data.length;
+    } catch (e) {}
+    badge.textContent = count > 0 ? String(count) : "";
+    badge.classList.toggle("hidden", count === 0);
   }
 
   async function openCampaignFromCard(id) {
@@ -4740,6 +5235,9 @@
           if (completeNote) completeNote.textContent = "Could not save. Only the campaign owner can change this.";
           return;
         }
+        // A campaign was just marked complete (or reopened): check
+        // for the "first campaign completed" achievement.
+        await noteAchievements();
         await loadCampaigns();
       };
     }
@@ -6637,6 +7135,9 @@
       return;
     }
     var newCampaignId = res.data;
+    // A campaign was just started: check for the "first campaign
+    // created" and "first campaign DM'd" achievements.
+    await noteAchievements();
     // The host's role in this campaign (v257): Player or Dungeon
     // Master, picked in the start review. Saved before the switch,
     // so the mode derives from the pick, not from ownership.
@@ -6852,6 +7353,9 @@
       return;
     }
     var newCampaignId = res.data;
+    // A campaign was just started: check for the "first campaign
+    // created" and "first campaign DM'd" achievements.
+    await noteAchievements();
     // The host's role in this campaign (v257): Player or Dungeon
     // Master, picked in the start review. Saved before the switch,
     // so the mode derives from the pick, not from ownership.
@@ -7085,6 +7589,9 @@
       return;
     }
     var newCampaignId = res.data;
+    // A campaign was just started: check for the "first campaign
+    // created" and "first campaign DM'd" achievements.
+    await noteAchievements();
     // The host's role in this campaign (v257): Player or Dungeon
     // Master, picked in the start review. Saved before the switch,
     // so the mode derives from the pick, not from ownership.
@@ -16728,9 +17235,30 @@
     var homeSettingsBtn = $("home-settings-btn");
     if (homeSettingsBtn) homeSettingsBtn.addEventListener("click", function () { switchTab("campaigns"); });
     // Player profile: sub-tabs, Back to profile, the profile form,
-    // and the vault New character button.
-    document.querySelectorAll(".profile-tab").forEach(function (btn) {
+    // and the vault New character button. The profile-tab selector
+    // is scoped to data-profile-tab, so the scorecard tabs (which
+    // share the .profile-tab look but carry data-scorecard-tab)
+    // do not open a profile panel.
+    document.querySelectorAll(".profile-tab[data-profile-tab]").forEach(function (btn) {
       btn.addEventListener("click", function () { showProfilePanel(btn.dataset.profileTab); });
+    });
+    // Scorecard tabs inside the Profile panel (Profile + Friends,
+    // 2026-12-04).
+    document.querySelectorAll(".scorecard-tab").forEach(function (btn) {
+      btn.addEventListener("click", function () { showScorecardTab(btn.dataset.scorecardTab); });
+    });
+    var backMineBtn = $("profile-back-mine-btn");
+    if (backMineBtn) backMineBtn.addEventListener("click", function () { viewOwnProfile(); });
+    var friendsSearchBtn = $("friends-search-btn");
+    if (friendsSearchBtn) friendsSearchBtn.addEventListener("click", function () { searchFriends(); });
+    var friendsSearchInput = $("friends-search");
+    if (friendsSearchInput) friendsSearchInput.addEventListener("keydown", function (e) { if (e.key === "Enter") searchFriends(); });
+    var inviteFriendBtn = $("campaign-invite-friend-btn");
+    if (inviteFriendBtn) inviteFriendBtn.addEventListener("click", async function () {
+      var sel = $("campaign-invite-friend-select");
+      var note = $("campaign-invite-friend-note");
+      if (!sel || !sel.value || !currentCampaign) return;
+      if (await sendCampaignInvite(currentCampaign.id, sel.value) && note) note.textContent = "Invite sent. They will find it in Notifications.";
     });
     var homeBackBtn = $("home-back-profile-btn");
     if (homeBackBtn) homeBackBtn.addEventListener("click", function () { setHomeView("profile"); loadHomeOverview(); });

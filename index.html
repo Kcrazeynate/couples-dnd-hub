@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=173">
+<link rel="stylesheet" href="styles.css?v=174">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -246,7 +246,6 @@
           <button type="button" class="profile-tab" data-profile-tab="vault">Character Vault</button>
           <button type="button" class="profile-tab" data-profile-tab="campaigns">Campaigns</button>
           <button type="button" class="profile-tab" data-profile-tab="friends">Friends</button>
-          <button type="button" class="profile-tab" data-profile-tab="notifications">Notifications <span class="notif-badge hidden" id="notifications-badge"></span></button>
         </div>
         <div id="profile-panel-profile" class="profile-panel">
           <p class="hint hidden" id="profile-unavailable"></p>
@@ -298,10 +297,6 @@
           <div id="friends-search-results" class="list"></div>
           <h3>Your friends</h3>
           <div id="friends-list" class="list"></div>
-        </div>
-        <div id="profile-panel-notifications" class="profile-panel hidden">
-          <p class="hint">Friend requests and campaign invites land here. Accept to join in, decline to pass.</p>
-          <div id="notifications-list" class="list"></div>
         </div>
         <div id="profile-panel-vault" class="profile-panel hidden">
           <p class="hint">Characters in your vault belong to no campaign yet. Build one here, then bring it into a campaign when you join one.</p>
@@ -1328,6 +1323,18 @@
     <p class="meta" data-spellbook-sub></p>
     <div data-spellbook-body></div>
   </div>
+  <!-- Notifications popup: the bell opens this floating panel, like
+       the music and AI Chat panels. The pending friend requests and
+       campaign invites render here (the same loadNotifications the
+       old Notifications tab used); Accept / Decline work the same. -->
+  <div id="notifications-panel" class="notifications-panel hidden" aria-label="Notifications">
+    <div class="notifications-panel-top">
+      <h2>Notifications</h2>
+      <button type="button" class="small" id="notifications-close-btn" aria-label="Close notifications">×</button>
+    </div>
+    <p class="hint">Friend requests and campaign invites land here. Accept to join in, decline to pass.</p>
+    <div id="notifications-list" class="list"></div>
+  </div>
   <!-- DM controls (v225): the animation overlay. One element, filled in
        by showDmAnimation and hidden again after a few seconds. It never
        takes taps (pointer-events none) so it cannot block the card. -->
@@ -1404,6 +1411,14 @@
   </button>
   <button type="button" id="menu-btn" class="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="nav-menu">
     <span></span><span></span><span></span>
+  </button>
+  <!-- Notifications bell: fixed at the top right, same family as the
+       floating dice, home, and music buttons. The badge is a gold dot
+       carrying the pending count, shown only while anything waits.
+       It starts hidden and is shown once a user is signed in. -->
+  <button type="button" id="notif-bell-btn" class="notif-bell-btn hidden" aria-label="Notifications" aria-expanded="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13.73 21a2 2 0 0 1-3.46 0" fill="none" stroke="#f0c96a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="notif-bell-badge hidden" id="notif-bell-badge"></span>
   </button>
 
 <!-- Story Creator save reminder (fix-batch #27): pops up after a
@@ -1798,6 +1813,6 @@
 
 <script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=262"></script>
+<script src="app.js?v=263"></script>
 </body>
 </html>

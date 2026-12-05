@@ -20,12 +20,15 @@
 --     ANY campaign, party or not, and touches ONLY that campaign.
 --     Owner rules unchanged. New (Q7): if the room left is the
 --     party's current room, the leaver also comes off the group's
---     roster; a party DM cannot leave while others remain (same
---     guard as leave_party), and a sole-member DM leaving takes
---     the now-empty party with them.
+--     roster; when the party DM leaves the current room and others
+--     remain, the DM role auto-passes to the earliest-joined other
+--     member (fix 9), and a sole-member DM leaving takes the
+--     now-empty party with them.
 --   leave_party  -- narrows from "every campaign the party ever
 --     had" to the party plus its CURRENT room only. Characters in
---     finished rooms stay. DM rules unchanged.
+--     finished rooms stay. When the party DM leaves and others
+--     remain, the DM role auto-passes to the earliest-joined other
+--     member (fix 9); a sole-member DM still disbands the party.
 --   remove_party_member  -- narrows the same way (current room only).
 --   transfer_party_dm  -- the owner sync updates the current room
 --     only, not every unfinished campaign. Finished rooms keep
@@ -156,6 +159,62 @@
 --      advances through; before, it loaded unordered, so a tied
 --      fighter could sit in a different place there than on the
 --      battle tab.)
+--   9. DM auto-transfer on leave (Nathan, 2026-12-04, live test on
+--      his phone: leaving "new test" as DM said "Transfer the DM
+--      role first", and he wants the role to auto-pass to the
+--      other player instead). When the party DM leaves the party
+--      (leave_party) or leaves the party's current room
+--      (leave_campaign, Q7), and others remain, the DM role passes
+--      to the earliest-joined other member before the leaver's
+--      characters vault and the membership is deleted. The
+--      earliest-joined rule matches the owner handoff in
+--      leave_campaign. A sole-member DM has no one to hand to, so
+--      the party still disbands (leave_party) or goes with them
+--      (leave_campaign). leave_campaign's roster cleanup now
+--      deletes the party only when it is empty (count = 0 after
+--      the membership delete), not when the leaver was the DM:
+--      before this, the cleanup checked v_party_role, which was
+--      read before the transfer, so it would have deleted the
+--      party out from under the new DM. The manual
+--      transfer_party_dm is unchanged; the auto-transfer is only
+--      the fallback when the DM just leaves.
+--  10. DM auto-transfer also moves the ROOM's owner (Copilot round 5,
+--      P1, verified real 2026-12-04): fix 9 promoted the new party
+--      DM but left the current room's campaigns.owner_id and
+--      campaign_members.role behind, so the new party DM stayed only
+--      a campaign player and the room still pointed at the departing
+--      DM. Both leave_party and leave_campaign now do the owner sync
+--      transfer_party_dm does, for the current room: campaigns.owner_id
+--      moves to the new DM (when the leaver was the owner) and the
+--      new DM's campaign_members role becomes 'owner'. In
+--      leave_campaign the owner handoff now defers to the party DM
+--      transfer: when a new party DM was picked, the owner is already
+--      that same person, so the separate earliest-joined promotion is
+--      skipped (it could pick a different person, since campaign join
+--      dates and party join dates need not agree). When the caller is
+--      the owner but not the party DM, the owner handoff runs as
+--      before.
+--      (Copilot round 5, P2, verified FALSE against the live app:
+--      vault_character_combat and the app's loadCombatants both order
+--      by initiative desc, created_at asc, id asc; the live v262
+--      app.js is byte-identical to local and all four combatant read
+--      queries carry the full tie-break. The review looked at a stale
+--      repository revision, before the v262 refreshCombatantList fix
+--      shipped. Its coordination point is also already met: the
+--      starter start call passes p_expected_active_id: expectedActive,
+--      initialized to null.)
+--  11. DM auto-transfer demotes the leaver FIRST (Nathan, 2026-12-04,
+--      live error on his phone: "duplicate key value violates unique
+--      constraint party_members_one_dm_idx"). party_members has a
+--      partial unique index allowing only one 'dm' row per party, so
+--      promoting the new DM while the leaver was still 'dm' violated
+--      it. Both leave_party and leave_campaign now set the leaver's
+--      role to 'player' before promoting the new DM, the same order
+--      transfer_party_dm uses. The leaver's row is deleted later in
+--      both functions, so the demotion is only the transient step
+--      that lets the promotion land. (campaign_members has no
+--      one-owner index, only its (campaign_id, user_id) key, so the
+--      owner sync in fix 10 needed no demotion step.)
 
 -- ==================== vault_character_combat (internal helper) ====================
 -- Internal only: the combat cleanup shared by the three vault
@@ -342,6 +401,7 @@ declare
   v_member_count integer;
   v_other_owner uuid;
   v_new_owner uuid;
+  v_new_party_dm uuid;
   v_room_deleted boolean := false;
   v_char_id uuid;
 begin
@@ -385,11 +445,13 @@ begin
     raise exception 'You are not a member of this campaign.';
   end if;
   -- Q7 (rooms rule, 2026-12-04): leaving the group's current room
-  -- also leaves the group. Check the DM guard BEFORE doing any of
-  -- the leave work, so a blocked DM loses nothing: a party DM
-  -- cannot leave the current room while others remain, the same
-  -- guard leave_party uses. A DM who is the sole party member
-  -- passes here; the roster cleanup below takes the empty party
+  -- also leaves the group. When the party DM leaves the current
+  -- room and others remain, the DM role passes to the
+  -- earliest-joined other member (Nathan, 2026-12-04: no manual
+  -- transfer first, it should auto give the campaign to the other
+  -- player). The earliest-joined rule matches the owner handoff
+  -- below. A DM who is the sole party member passes here with no
+  -- one to hand to; the roster cleanup below takes the empty party
   -- with them. Leaving a saved room (in the party but not its
   -- current room) never touches the roster.
   if v_party is not null then
@@ -404,7 +466,37 @@ begin
         select count(*) into v_party_count
         from public.party_members where party_id = v_party;
         if v_party_count > 1 then
-          raise exception 'Transfer the DM role first. The party needs a DM.';
+          select user_id into v_new_party_dm
+          from public.party_members
+          where party_id = v_party and user_id <> auth.uid()
+          order by joined_at asc nulls last, user_id asc
+          limit 1;
+          if v_new_party_dm is not null then
+            -- Demote the leaver FIRST: party_members_one_dm_idx
+            -- allows only one DM per party, so promoting the new DM
+            -- while the leaver is still 'dm' violates it (the error
+            -- Nathan hit live, 2026-12-04). The leaver's row is
+            -- deleted in the roster cleanup below; the demotion is
+            -- only the transient step that lets the promotion land.
+            update public.party_members
+            set role = 'player'
+            where party_id = v_party and user_id = auth.uid();
+            update public.party_members
+            set role = 'dm'
+            where party_id = v_party and user_id = v_new_party_dm;
+            -- Owner sync for this room, the same as
+            -- transfer_party_dm: the new party DM is the DM of the
+            -- room too, so the room's owner moves with the role.
+            -- Without this the new party DM would stay only a
+            -- campaign player while campaigns.owner_id still
+            -- pointed at the departing DM. (No demotion update for
+            -- the leaver: their campaign membership is deleted
+            -- below, not kept.)
+            update public.campaigns set owner_id = v_new_party_dm
+            where id = p_campaign_id and owner_id = auth.uid();
+            update public.campaign_members set role = 'owner'
+            where user_id = v_new_party_dm and campaign_id = p_campaign_id;
+          end if;
         end if;
       end if;
     end if;
@@ -448,28 +540,34 @@ begin
       perform set_config('app.campaign_state_change', '', true);
       v_room_deleted := true;
     else
-      -- Other members remain. If one already has the owner role,
-      -- nothing is promoted; the leaver just leaves and the
-      -- existing owner stays. Otherwise drop ownership to the
-      -- earliest-joined other member, then leave as normal. The
-      -- campaign stays, under the new owner.
-      select user_id into v_other_owner
-      from public.campaign_members
-      where campaign_id = p_campaign_id and role = 'owner' and user_id <> auth.uid()
-      limit 1;
-      if v_other_owner is null then
-        select user_id into v_new_owner
+      -- Other members remain. If the party DM transfer above already
+      -- picked a new DM, the room's owner is that same person: the
+      -- guard moved both campaigns.owner_id and the campaign_members
+      -- owner role to them, so nothing more is needed here, and a
+      -- separate promotion could pick a different person (the
+      -- earliest-joined campaign member need not be the
+      -- earliest-joined party member). If the guard did not run,
+      -- the caller is the owner but not the party DM, and ownership
+      -- drops to the earliest-joined other member as before.
+      if v_new_party_dm is null then
+        select user_id into v_other_owner
         from public.campaign_members
-        where campaign_id = p_campaign_id and user_id <> auth.uid()
-        order by joined_at asc nulls last, user_id asc
+        where campaign_id = p_campaign_id and role = 'owner' and user_id <> auth.uid()
         limit 1;
-        if v_new_owner is not null then
-          update public.campaign_members
-          set role = 'owner'
-          where campaign_id = p_campaign_id and user_id = v_new_owner;
-          update public.campaigns
-          set owner_id = v_new_owner
-          where id = p_campaign_id;
+        if v_other_owner is null then
+          select user_id into v_new_owner
+          from public.campaign_members
+          where campaign_id = p_campaign_id and user_id <> auth.uid()
+          order by joined_at asc nulls last, user_id asc
+          limit 1;
+          if v_new_owner is not null then
+            update public.campaign_members
+            set role = 'owner'
+            where campaign_id = p_campaign_id and user_id = v_new_owner;
+            update public.campaigns
+            set owner_id = v_new_owner
+            where id = p_campaign_id;
+          end if;
         end if;
       end if;
     end if;
@@ -510,7 +608,13 @@ begin
       and (target_user_id = auth.uid() or voter_user_id = auth.uid());
     delete from public.party_members
     where party_id = v_party and user_id = auth.uid();
-    if v_party_role = 'dm' then
+    -- The party goes only when it is now empty. A DM who handed
+    -- the role to another member above leaves others behind, so
+    -- the party survives under the new DM; a sole DM leaves
+    -- nobody, so the party goes with them.
+    select count(*) into v_party_count
+    from public.party_members where party_id = v_party;
+    if v_party_count = 0 then
       perform set_config('app.campaign_state_change', '1', true);
       delete from public.parties where id = v_party;
       perform set_config('app.campaign_state_change', '', true);
@@ -523,7 +627,9 @@ $function$;
 -- ==================== leave_party ====================
 -- Narrows from "every campaign the party ever had" to the party
 -- plus its CURRENT room only. Characters in finished rooms stay
--- where they are. DM rules unchanged.
+-- where they are. When the party DM leaves and others remain, the
+-- DM role auto-passes to the earliest-joined other member (fix 9
+-- in the header); a sole-member DM still disbands the party.
 create or replace function public.leave_party(p_party_id uuid)
  returns boolean
  language plpgsql
@@ -536,6 +642,7 @@ declare
   v_party uuid;
   v_current uuid;
   v_char_id uuid;
+  v_new_dm uuid;
 begin
   if auth.uid() is null then
     raise exception 'leave_party requires a signed-in user.';
@@ -558,9 +665,43 @@ begin
   select count(*) into v_member_count
   from public.party_members where party_id = p_party_id;
   if v_role = 'dm' and v_member_count > 1 then
-    raise exception 'Transfer the DM role first. The party needs a DM.';
+    -- The DM is leaving, so the role passes to the earliest-joined
+    -- other member (Nathan, 2026-12-04): no manual transfer first.
+    -- The earliest-joined rule matches the owner handoff in
+    -- leave_campaign.
+    select user_id into v_new_dm
+    from public.party_members
+    where party_id = p_party_id and user_id <> auth.uid()
+    order by joined_at asc nulls last, user_id asc
+    limit 1;
+    if v_new_dm is not null then
+      -- Demote the leaver FIRST: party_members_one_dm_idx allows
+      -- only one DM per party, so promoting the new DM while the
+      -- leaver is still 'dm' violates it (that is the error Nathan
+      -- hit live, 2026-12-04). The leaver's row is deleted below;
+      -- the demotion is only the transient step that lets the
+      -- promotion land. transfer_party_dm demotes first for the
+      -- same reason.
+      update public.party_members
+      set role = 'player'
+      where party_id = p_party_id and user_id = auth.uid();
+      update public.party_members
+      set role = 'dm'
+      where party_id = p_party_id and user_id = v_new_dm;
+      -- Owner sync, current room only, the same as
+      -- transfer_party_dm: the new party DM is the DM of the room
+      -- too, so the room's owner moves with the role. The
+      -- departing DM's campaign membership is deleted below, so
+      -- their owner row goes with it; but campaigns.owner_id must
+      -- move, or it points at a non-member. (No demotion update
+      -- for the leaver: their row is deleted, not kept.)
+      update public.campaigns set owner_id = v_new_dm
+      where id = v_current and owner_id = auth.uid();
+      update public.campaign_members set role = 'owner'
+      where user_id = v_new_dm and campaign_id = v_current;
+    end if;
   end if;
-  if v_role = 'dm' then
+  if v_role = 'dm' and v_member_count = 1 then
     delete from public.party_members
     where party_id = p_party_id and user_id = auth.uid();
     -- Deleting the party nulls campaigns.party_id through the

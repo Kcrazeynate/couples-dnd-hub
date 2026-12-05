@@ -2755,10 +2755,10 @@
     var view = homeView();
     var profileView = $("home-profile-view");
     var campaignView = $("home-campaign-view");
-    var backRow = $("home-back-profile-row");
+    var backBtn = $("home-back-profile-btn");
     if (profileView) profileView.classList.toggle("hidden", view !== "profile");
     if (campaignView) campaignView.classList.toggle("hidden", view !== "campaign");
-    if (backRow) backRow.classList.toggle("hidden", view !== "campaign");
+    if (backBtn) backBtn.classList.toggle("hidden", view !== "campaign");
     // DM screen (v257): when you are the DM of this campaign (the
     // role you picked at campaign start, not ownership), Home is the
     // DM screen instead of the player Home. Players keep the normal
@@ -2769,7 +2769,7 @@
     if (dmView) dmView.classList.toggle("hidden", !isDmView);
     if (isDmView) {
       if (campaignView) campaignView.classList.add("hidden");
-      if (backRow) backRow.classList.add("hidden");
+      if (backBtn) backBtn.classList.add("hidden");
     }
     if (view === "profile") {
       showProfilePanel(activeProfilePanel);

@@ -4589,21 +4589,24 @@ body.store #home .card .meta {
   color: #6b5a3a;
 }
 
-/* The Share button sits beside the campaign name on the Home overview. */
+/* The campaign name stands alone on the Home overview. The action
+   buttons live in their own row below it, so no button sits above
+   the title (Nathan, 2026-12-04). */
 .home-title-row {
   align-items: center;
   margin-bottom: 0.5rem;
 }
-/* The Back to profile button sits above the campaign name; give it
-   room so the name does not crowd the button (fix-batch #49). */
-#home-back-profile-row {
+/* Campaign actions in one row below the name: Back to profile,
+   Share this campaign, Campaign settings. The buttons share the
+   row and wrap, so the group stays tidy on a narrow phone. */
+.home-actions-row {
   margin-bottom: 0.75rem;
+}
+#home-actions-row button {
+  flex: 1 1 auto;
 }
 .home-title-row h2 {
   margin: 0;
-  /* Full width, so the Share and Campaign settings buttons
-     always sit together on the row below the name instead of
-     one of them wrapping down on a narrow portrait phone. */
   flex: 1 1 100%;
 }
 

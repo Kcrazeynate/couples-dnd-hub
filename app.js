@@ -3288,12 +3288,13 @@
   // viewedProfileId is null for your own profile, or the user id of
   // the profile you opened from a friend. Anyone can see the
   // scorecard tabs; only your own profile shows the edit form, the
-  // vault, campaigns, Friends, and Notifications.
+  // vault, campaigns, and Friends. Notifications live on the bell,
+  // not on a tab.
   var viewedProfileId = null;
 
   function showProfilePanel(name) {
-    // A profile you are only viewing has no Friends or Notifications
-    // tab, so any of those falls back to the scorecard.
+    // A profile you are only viewing has no Friends tab, so any
+    // other tab falls back to the scorecard.
     if (viewedProfileId && name !== "profile") name = "profile";
     activeProfilePanel = name;
     document.querySelectorAll(".profile-tab[data-profile-tab]").forEach(function (b) {
@@ -3306,13 +3307,12 @@
     if (name === "vault") loadVaultList();
     if (name === "campaigns") loadProfileCampaigns();
     if (name === "friends") loadFriendsTab();
-    if (name === "notifications") loadNotifications();
-    if (name === "profile" || name === "friends" || name === "notifications") refreshNotificationBadge();
+    if (name === "profile" || name === "friends") refreshNotificationBadge();
   }
 
   // Open another player's profile by user id, or come back to your
-  // own. The scorecard is public; the form and the Friends and
-  // Notifications tabs are yours only.
+  // own. The scorecard is public; the form and the Friends tab are
+  // yours only.
   function viewProfile(userId) {
     if (!userId || (currentUser && userId === currentUser.id)) { viewOwnProfile(); return; }
     viewedProfileId = userId;
@@ -4125,7 +4125,7 @@
   // requests and campaign invites addressed to you, each with
   // Accept / Decline. There is no notifications table; this reads
   // the pending rows of the two request tables. The badge on the
-  // Notifications tab shows the count while anything waits.
+  // bell shows the count while anything waits.
   async function loadNotifications() {
     var list = $("notifications-list");
     if (!list || !currentUser) return;
@@ -4194,8 +4194,13 @@
     if (kind === "friend") await loadFriendsTab();
   }
 
+  // The badge on the bell: a dot carrying the pending count, shown
+  // only while anything waits. The bell itself is shown only while
+  // a user is signed in.
   async function refreshNotificationBadge() {
-    var badge = $("notifications-badge");
+    var badge = $("notif-bell-badge");
+    var bell = $("notif-bell-btn");
+    if (bell) bell.classList.toggle("hidden", !currentUser);
     if (!badge || !currentUser) return;
     var count = 0;
     try {
@@ -16603,16 +16608,16 @@
       }
     }
     menuBtn.addEventListener("click", toggleMenu);
-    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); });
+    menuBackdrop.addEventListener("click", function () { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); closeNotificationsPanel(); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); }
+      if (e.key === "Escape") { closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); closeNotificationsPanel(); }
     });
 
     // Buttons with no data-tab (Sign out) get their own handlers
     // below; they are not tabs.
     document.querySelectorAll(".tab-btn").forEach(function (btn) {
       if (!btn.dataset.tab) return;
-      btn.addEventListener("click", function () { switchTab(btn.dataset.tab); closeMenu(); closeSpellbookPanel(); closeDmPanel(); });
+      btn.addEventListener("click", function () { switchTab(btn.dataset.tab); closeMenu(); closeSpellbookPanel(); closeDmPanel(); closeNotificationsPanel(); });
     });
 
     // Home tab quick buttons: Board, Dice, Maps, Campaign Log.
@@ -16638,7 +16643,7 @@
     // closes the menu (if open) and jumps to the Dice tab.
     var diceBtn = $("dice-btn");
     if (diceBtn) {
-      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); });
+      diceBtn.addEventListener("click", function () { switchTab("dice"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); closeNotificationsPanel(); });
     }
 
     // A smaller floating button to the left of the hamburger button,
@@ -16653,7 +16658,7 @@
       // the campaign view first. Without it, tapping home from the
       // profile view only reloaded the profile view, so the button
       // looked dead. Same pattern the campaign card tap uses.
-      homeBtn.addEventListener("click", function () { setHomeView("campaign"); switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); });
+      homeBtn.addEventListener("click", function () { setHomeView("campaign"); switchTab("home"); closeMenu(); closeMusicPanel(); closeAiChatPanel(); closeSpellbookPanel(); closeDmPanel(); closeNotificationsPanel(); });
     }
 
     // ---------- floating music button ----------
@@ -16684,6 +16689,7 @@
         closeAiChatPanel();
         closeSpellbookPanel();
         closeDmPanel();
+        closeNotificationsPanel();
         musicPanel.classList.remove("hidden");
         if (menuBackdrop) menuBackdrop.classList.remove("hidden");
         if (musicBtn) {
@@ -16699,6 +16705,50 @@
     if (musicBtn) {
       musicBtn.addEventListener("click", toggleMusicPanel);
     }
+
+    // ---------- Notifications bell + popup ----------
+    // The bell sits fixed at the top right, like the other floating
+    // buttons. Tapping it pops out the notifications panel; tapping
+    // it again, tapping outside, or Escape closes it. One popup at a
+    // time: opening it closes the menu, music, chat, spellbook, and
+    // DM panel, and those close it. Opening the panel loads the
+    // pending friend requests and campaign invites (the same
+    // loadNotifications the old Notifications tab used).
+    var notifBellBtn = $("notif-bell-btn");
+    var notificationsPanel = $("notifications-panel");
+    function closeNotificationsPanel() {
+      if (!notificationsPanel) return;
+      notificationsPanel.classList.add("hidden");
+      if (menuBackdrop) menuBackdrop.classList.add("hidden");
+      if (notifBellBtn) {
+        notifBellBtn.setAttribute("aria-expanded", "false");
+        notifBellBtn.setAttribute("aria-label", "Notifications");
+      }
+    }
+    function openNotificationsPanel() {
+      if (!notificationsPanel) return;
+      closeMenu();
+      closeMusicPanel();
+      closeAiChatPanel();
+      closeSpellbookPanel();
+      closeDmPanel();
+      notificationsPanel.classList.remove("hidden");
+      if (menuBackdrop) menuBackdrop.classList.remove("hidden");
+      if (notifBellBtn) {
+        notifBellBtn.setAttribute("aria-expanded", "true");
+        notifBellBtn.setAttribute("aria-label", "Close notifications");
+      }
+      loadNotifications();
+    }
+    if (notifBellBtn) {
+      notifBellBtn.addEventListener("click", function () {
+        if (!notificationsPanel) return;
+        if (notificationsPanel.classList.contains("hidden")) openNotificationsPanel();
+        else closeNotificationsPanel();
+      });
+    }
+    var notifCloseBtn = $("notifications-close-btn");
+    if (notifCloseBtn) notifCloseBtn.addEventListener("click", closeNotificationsPanel);
 
     // ---------- AI Chat popup ----------
     // The chat lives in a floating panel like the music controls,
@@ -16720,6 +16770,7 @@
       closeMusicPanel();
       closeSpellbookPanel();
       closeDmPanel();
+      closeNotificationsPanel();
       aiChatPanel.classList.remove("hidden");
       if (menuBackdrop) menuBackdrop.classList.remove("hidden");
       loadAiChat();
@@ -16823,6 +16874,7 @@
       closeMusicPanel();
       closeAiChatPanel();
       closeDmPanel();
+      closeNotificationsPanel();
       spellbookPanel.classList.remove("hidden");
       if (menuBackdrop) menuBackdrop.classList.remove("hidden");
     }
@@ -16856,6 +16908,7 @@
       closeMusicPanel();
       closeAiChatPanel();
       closeSpellbookPanel();
+      closeNotificationsPanel();
       loadDmAnimations();
       dmPanel.classList.remove("hidden");
       if (dmBtn) dmBtn.setAttribute("aria-expanded", "true");

@@ -587,6 +587,91 @@ header .subtitle {
   outline-offset: 3px;
 }
 
+/* Notifications bell: a fixed round button at the top right, same
+   family as the floating dice, home, and music buttons, so it stays
+   visible from any tab. The badge is a gold dot carrying the pending
+   count, sitting on the bell's top-right corner, shown only while
+   anything waits. It is hidden until a user is signed in. */
+.notif-bell-btn {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: var(--float-right);
+  z-index: 41;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #342f27;
+  border: 1px solid #d9a441;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.notif-bell-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.notif-bell-btn:hover {
+  background: #342f27;
+  border-color: #f0c96a;
+}
+
+.notif-bell-btn:focus-visible {
+  outline: 3px solid #d9a441;
+  outline-offset: 3px;
+}
+
+.notif-bell-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #d9a441;
+  color: #211910;
+  font-size: 0.75rem;
+  font-weight: bold;
+  line-height: 20px;
+  text-align: center;
+  border: 1px solid #342f27;
+  pointer-events: none;
+}
+
+/* Notifications popup: a floating panel anchored under the bell at
+   the top right, same family as the music and AI Chat panels. One
+   popup at a time; the Close button, a tap outside, or Escape
+   dismisses it. */
+.notifications-panel {
+  position: fixed;
+  top: calc(max(12px, env(safe-area-inset-top)) + 44px + 12px);
+  right: var(--float-right);
+  z-index: 40;
+  width: min(360px, calc(100vw - 28px));
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  background: rgba(52, 47, 39, 0.8);
+  border: 1px solid #7a6238;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  padding: 0.75rem 1rem;
+}
+
+.notifications-panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notifications-panel-top h2 {
+  margin: 0;
+}
+
 /* Pinned buttons: small floating buttons (music-button size)
    stacked above the dice button. The first pinned sits nearest
    the dice button, later pins stack above it. z-index 39, below
@@ -4740,6 +4825,13 @@ body.light .aichat-panel {
   color: #2b2113;
 }
 
+body.light .notifications-panel {
+  background: rgba(255, 253, 246, 0.8);
+  border-color: #e3d6b8;
+  box-shadow: 0 12px 32px rgba(60, 40, 10, 0.25);
+  color: #2b2113;
+}
+
 body.light .spellbook-panel {
   background: rgba(255, 253, 246, 0.96);
   border-color: #e3d6b8;
@@ -5106,27 +5198,53 @@ body.light .bg-test-option.active {
 }
 
 /* Player profile (v127): sub-tabs on the profile view, and campaign
-   cards that open a campaign when tapped. The tab look follows the
-   theme options: a muted tab, gold when active. */
+   cards that open a campaign when tapped. The tabs are folder tabs
+   like the Settings tabs: rounded top corners only, a muted inactive
+   tab, and the active tab taller and sharing the panel colour, so it
+   reads as joined to the panel below. The gold active pill is gone.
+   The scorecard tabs share this look. */
 .profile-tabs {
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 0.25rem;
+  padding: 0 0.25rem;
+  align-items: flex-end;
+  margin: 0.75rem 0 -1px;
+  position: relative;
+  z-index: 1;
+}
+
+.profile-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .profile-tab {
   flex: 1 1 0;
-  margin-top: 0;
-  padding: 0.4rem 0.6rem;
+  margin-top: 6px;
+  padding: 0.45rem 0.6rem;
   font-size: 0.95rem;
-  background: #342f27;
-  color: #f2e9d5;
+  color: #b3a284;
+  background: #211910;
   border: 1px solid #57503f;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .profile-tab.active {
-  background: #d9a441;
-  border-color: #d9a441;
-  color: #211910;
+  margin-top: 0;
+  color: #f2e9d5;
+  background: #342f27;
+}
+
+.profile-panel {
+  background: #342f27;
+  border: 1px solid #57503f;
+  border-radius: 0 12px 12px 12px;
+  padding: 1rem;
 }
 
 .profile-campaign-card {
@@ -5134,15 +5252,19 @@ body.light .bg-test-option.active {
 }
 
 body.light .profile-tab {
-  background: #fffdf6;
-  color: #2b2113;
+  color: #4a3413;
+  background: #e8dcc0;
   border-color: #cbb98e;
 }
 
 body.light .profile-tab.active {
-  background: #d9a441;
-  border-color: #d9a441;
-  color: #211910;
+  color: #2b2113;
+  background: #fffdf6;
+}
+
+body.light .profile-panel {
+  background: #fffdf6;
+  border-color: #cbb98e;
 }
 
 /* Profile scorecard, friends, and notifications (Profile + Friends,
@@ -5159,18 +5281,6 @@ body.light .profile-tab.active {
   border-radius: 1rem;
   color: #d9a441;
   font-size: 0.9rem;
-}
-
-.notif-badge {
-  display: inline-block;
-  min-width: 1.2rem;
-  padding: 0 0.3rem;
-  border-radius: 1rem;
-  background: #d9a441;
-  color: #211910;
-  font-size: 0.85rem;
-  font-weight: bold;
-  text-align: center;
 }
 
 #profile-other-name {

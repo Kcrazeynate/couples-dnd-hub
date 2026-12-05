@@ -5145,6 +5145,39 @@ body.light .profile-tab.active {
   color: #211910;
 }
 
+/* Profile scorecard, friends, and notifications (Profile + Friends,
+   2026-12-04). Scorecard tabs reuse the profile tab look. */
+.scorecard-tabs {
+  margin-top: 0.5rem;
+}
+
+.ach-badge {
+  display: inline-block;
+  margin: 0.15rem 0.25rem 0.15rem 0;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid #d9a441;
+  border-radius: 1rem;
+  color: #d9a441;
+  font-size: 0.9rem;
+}
+
+.notif-badge {
+  display: inline-block;
+  min-width: 1.2rem;
+  padding: 0 0.3rem;
+  border-radius: 1rem;
+  background: #d9a441;
+  color: #211910;
+  font-size: 0.85rem;
+  font-weight: bold;
+  text-align: center;
+}
+
+#profile-other-name {
+  font-size: 1.2rem;
+  font-weight: bold;
+}
+
 /* Looking-for picker (v129): checklist groups inside the modal. The
    trigger button shows a short summary of what is checked. Groups are
    collapsed by default; tapping a group header expands it. The header

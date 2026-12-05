@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="The Quest Table">
-<link rel="stylesheet" href="styles.css?v=172">
+<link rel="stylesheet" href="styles.css?v=173">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js?v=5"></script>
 <script type="importmap">
@@ -245,9 +245,18 @@
           <button type="button" class="profile-tab active" data-profile-tab="profile">Profile</button>
           <button type="button" class="profile-tab" data-profile-tab="vault">Character Vault</button>
           <button type="button" class="profile-tab" data-profile-tab="campaigns">Campaigns</button>
+          <button type="button" class="profile-tab" data-profile-tab="friends">Friends</button>
+          <button type="button" class="profile-tab" data-profile-tab="notifications">Notifications <span class="notif-badge hidden" id="notifications-badge"></span></button>
         </div>
         <div id="profile-panel-profile" class="profile-panel">
           <p class="hint hidden" id="profile-unavailable"></p>
+          <div class="row hidden" id="profile-viewing-row">
+            <button type="button" id="profile-back-mine-btn">Back to my profile</button>
+          </div>
+          <div id="profile-other-header" class="hidden">
+            <p class="title" id="profile-other-name"></p>
+            <p id="profile-other-bio"></p>
+          </div>
           <form id="profile-form" class="form" data-mode="interact">
             <label for="profile-display-name">Display name</label>
             <input type="text" id="profile-display-name" placeholder="How other players see you">
@@ -260,8 +269,39 @@
             </div>
             <p class="hint" id="profile-save-status"></p>
           </form>
-          <h3>Your game record</h3>
-          <div id="profile-record" class="list"></div>
+          <h3>Game record</h3>
+          <div class="row profile-tabs scorecard-tabs">
+            <button type="button" class="profile-tab scorecard-tab active" data-scorecard-tab="achievements">Achievements</button>
+            <button type="button" class="profile-tab scorecard-tab" data-scorecard-tab="completed">Completed campaigns</button>
+            <button type="button" class="profile-tab scorecard-tab" data-scorecard-tab="levels">Highest levels</button>
+            <button type="button" class="profile-tab scorecard-tab" data-scorecard-tab="characters">Characters</button>
+          </div>
+          <div id="scorecard-panel-achievements" class="scorecard-panel">
+            <div id="scorecard-achievements" class="list"></div>
+          </div>
+          <div id="scorecard-panel-completed" class="scorecard-panel hidden">
+            <div id="scorecard-completed" class="list"></div>
+          </div>
+          <div id="scorecard-panel-levels" class="scorecard-panel hidden">
+            <div id="scorecard-levels" class="list"></div>
+          </div>
+          <div id="scorecard-panel-characters" class="scorecard-panel hidden">
+            <div id="scorecard-characters" class="list"></div>
+          </div>
+        </div>
+        <div id="profile-panel-friends" class="profile-panel hidden">
+          <p class="hint">Find players by their gamer tag, send a friend request, and invite friends to play your campaigns with you.</p>
+          <div class="row">
+            <input type="text" id="friends-search" placeholder="Search by gamer tag" autocomplete="off">
+            <button type="button" id="friends-search-btn">Search</button>
+          </div>
+          <div id="friends-search-results" class="list"></div>
+          <h3>Your friends</h3>
+          <div id="friends-list" class="list"></div>
+        </div>
+        <div id="profile-panel-notifications" class="profile-panel hidden">
+          <p class="hint">Friend requests and campaign invites land here. Accept to join in, decline to pass.</p>
+          <div id="notifications-list" class="list"></div>
         </div>
         <div id="profile-panel-vault" class="profile-panel hidden">
           <p class="hint">Characters in your vault belong to no campaign yet. Build one here, then bring it into a campaign when you join one.</p>
@@ -792,6 +832,14 @@
             <div class="row">
               <button type="button" id="campaign-invite-save">Save invite settings</button>
             </div>
+          </div>
+          <div id="campaign-invite-friend" class="hidden">
+            <label for="campaign-invite-friend-select">Invite a friend to this campaign</label>
+            <div class="row">
+              <select id="campaign-invite-friend-select"></select>
+              <button type="button" id="campaign-invite-friend-btn">Send invite</button>
+            </div>
+            <p class="hint" id="campaign-invite-friend-note"></p>
           </div>
           <p class="hint" id="campaign-invite-note"></p>
         </div>
@@ -1750,6 +1798,6 @@
 
 <script type="module" src="dice3d.js?v=48"></script>
 <script src="random-class-data.js?v=1"></script>
-<script src="app.js?v=261"></script>
+<script src="app.js?v=262"></script>
 </body>
 </html>
